@@ -1,0 +1,226 @@
+<?php
+
+namespace App\Libraries;
+
+use CodeIgniter\HTTP\Files\UploadedFile;
+
+/**
+ * Pembayaran manual: QRIS (dari QRIS statis DANA/merchant, dibuat dinamis per invoice)
+ * dan transfer bank. Pelanggan mengunggah bukti bayar → admin memverifikasi → paket aktif.
+ */
+final class ManualPayment
+{
+    public const PROOF_MAX = 5 * 1024 * 1024;
+
+    public static function proofDir(): string
+    {
+        return rtrim(WRITEPATH, '/') . '/payments';
+    }
+
+    public static function qrisPayload(): ?string
+    {
+        $payload = trim((string) Settings::get('billing.qris_payload'));
+        if ($payload === '') {
+            return null;
+        }
+        try {
+            Qris::validate($payload);
+
+            return $payload;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** @return list<array{bank:string, number:string, name:string}> */
+    public static function banks(): array
+    {
+        $out = [];
+        foreach (preg_split('/\R/', (string) Settings::get('billing.bank_accounts')) as $line) {
+            $parts = array_map('trim', explode('|', $line));
+            if (count($parts) >= 2 && $parts[0] !== '' && $parts[1] !== '') {
+                $out[] = ['bank' => mb_substr($parts[0], 0, 40), 'number' => mb_substr($parts[1], 0, 40), 'name' => mb_substr($parts[2] ?? '', 0, 80)];
+            }
+            if (count($out) >= 6) {
+                break;
+            }
+        }
+
+        return $out;
+    }
+
+    public static function configured(): bool
+    {
+        return Settings::get('billing.gateway') === 'manual' && (self::qrisPayload() !== null || self::banks() !== []);
+    }
+
+    /** Buat (atau pakai ulang) invoice manual yang masih menunggu pembayaran. */
+    public static function createInvoice(array $ws, array $plan, int $months, int $amount, array $user): array
+    {
+        $db = db_connect();
+        $existing = $db->table('invoices')->where(['workspace_id' => $ws['id'], 'plan_id' => $plan['id'], 'months' => $months, 'status' => 'open', 'gateway' => 'manual'])
+            ->where('proof_uploaded_at IS NULL')->where('due_at >', Util::now(3600))->orderBy('id', 'DESC')->get()->getRowArray();
+        if ($existing && (int) $existing['amount_minor'] - (int) $existing['unique_code'] === $amount) {
+            return $existing;
+        }
+        $code = 0;
+        if (Settings::get('billing.unique_code')) {
+            // Kode unik 1–999 agar mutasi rekening/QRIS mudah dicocokkan; hindari bentrok dengan invoice terbuka lain.
+            $taken = array_map('intval', array_column($db->table('invoices')->select('amount_minor')->where(['status' => 'open', 'gateway' => 'manual'])->get()->getResultArray(), 'amount_minor'));
+            for ($try = 0; $try < 50; $try++) {
+                $code = random_int(1, 999);
+                if (! in_array($amount + $code, $taken, true)) {
+                    break;
+                }
+            }
+        }
+        $hours = max(1, min(168, (int) Settings::get('billing.payment_hours')));
+        $number = 'INV-' . gmdate('ymd') . '-' . strtoupper(Util::token(3));
+        $db->table('invoices')->insert([
+            'workspace_id' => $ws['id'], 'plan_id' => $plan['id'], 'invoice_number' => $number, 'amount_minor' => $amount + $code, 'currency' => 'IDR',
+            'status' => 'open', 'gateway' => 'manual', 'months' => $months, 'unique_code' => $code ?: null,
+            'due_at' => Util::now($hours * 3600), 'created_at' => Util::now(), 'created_by' => $user['id'],
+        ]);
+
+        return $db->table('invoices')->where('id', $db->insertID())->get()->getRowArray();
+    }
+
+    /** Tampilan invoice untuk pelanggan. */
+    public static function view(array $inv): array
+    {
+        $plan = db_connect()->table('plans')->select('code, name')->where('id', $inv['plan_id'])->get()->getRowArray();
+        $qris = self::qrisPayload();
+        $state = match (true) {
+            $inv['status'] === 'paid' => 'paid',
+            $inv['status'] !== 'open' => 'closed',
+            $inv['proof_uploaded_at'] !== null => 'review',
+            default => 'awaiting_payment',
+        };
+
+        return [
+            'invoice_number' => $inv['invoice_number'], 'status' => $inv['status'], 'state' => $state, 'gateway' => $inv['gateway'],
+            'amount_minor' => (int) $inv['amount_minor'], 'unique_code' => (int) ($inv['unique_code'] ?? 0), 'currency' => $inv['currency'],
+            'months' => (int) $inv['months'], 'plan' => $plan, 'due_at' => $inv['due_at'], 'paid_at' => $inv['paid_at'], 'created_at' => $inv['created_at'],
+            'proof_uploaded_at' => $inv['proof_uploaded_at'], 'pay_method' => $inv['pay_method'], 'review_note' => $inv['review_note'],
+            'qris' => $qris ? ['merchant' => Qris::validate($qris)['merchant']] : null,
+            'banks' => self::banks(), 'instructions' => (string) Settings::get('billing.manual_instructions'),
+        ];
+    }
+
+    /**
+     * Simpan bukti bayar: gambar di-encode ulang (buang metadata/payload tersembunyi), PDF dicek tanda tangannya.
+     * @return array{stored:string, mime:string}
+     */
+    public static function storeProof(UploadedFile $file): array
+    {
+        if (! $file->isValid()) {
+            throw new ApiException('Unggahan gagal: ' . $file->getErrorString(), 422);
+        }
+        if ($file->getSize() < 100 || $file->getSize() > self::PROOF_MAX) {
+            throw new ApiException('Ukuran bukti bayar maksimal 5 MB.', 422);
+        }
+        $tmp = $file->getTempName();
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($tmp) ?: '';
+        $dir = self::proofDir();
+        if (! is_dir($dir)) {
+            mkdir($dir, 0750, true);
+        }
+        if (in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            $info = @getimagesize($tmp);
+            if (! $info || $info[0] * $info[1] > 40_000_000) {
+                throw new ApiException('Gambar bukti bayar tidak valid.', 422);
+            }
+            $img = @imagecreatefromstring((string) file_get_contents($tmp));
+            if (! $img) {
+                throw new ApiException('Gambar bukti bayar tidak dapat dibaca.', 422);
+            }
+            $max = 2000;
+            $w = imagesx($img);
+            $h = imagesy($img);
+            if (max($w, $h) > $max) {
+                $ratio = $max / max($w, $h);
+                $img = imagescale($img, (int) round($w * $ratio), (int) round($h * $ratio)) ?: $img;
+            }
+            $stored = Util::token(20) . '.jpg';
+            $canvas = imagecreatetruecolor(imagesx($img), imagesy($img));
+            imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
+            imagecopy($canvas, $img, 0, 0, 0, 0, imagesx($img), imagesy($img));
+            imagejpeg($canvas, $dir . '/' . $stored, 85);
+
+            return ['stored' => $stored, 'mime' => 'image/jpeg'];
+        }
+        if ($mime === 'application/pdf') {
+            $head = (string) file_get_contents($tmp, false, null, 0, 5);
+            if ($head !== '%PDF-') {
+                throw new ApiException('PDF bukti bayar tidak valid.', 422);
+            }
+            $stored = Util::token(20) . '.pdf';
+            if (! copy($tmp, $dir . '/' . $stored)) {
+                throw new ApiException('Gagal menyimpan bukti bayar.', 500);
+            }
+
+            return ['stored' => $stored, 'mime' => 'application/pdf'];
+        }
+        throw new ApiException('Bukti bayar harus gambar (JPG/PNG/WEBP) atau PDF.', 422);
+    }
+
+    public static function deleteProof(?string $stored): void
+    {
+        if ($stored) {
+            @unlink(self::proofDir() . '/' . basename($stored));
+        }
+    }
+
+    /** Admin mengonfirmasi pembayaran: invoice lunas, paket aktif, tercatat di payment_events & audit. */
+    public static function confirm(array $inv, array $admin, string $note): array
+    {
+        $db = db_connect();
+        $db->transStart();
+        $updated = $db->table('invoices')->where(['id' => $inv['id'], 'status' => 'open'])
+            ->update(['status' => 'paid', 'paid_at' => Util::now(), 'reviewed_by' => $admin['id'], 'reviewed_at' => Util::now(), 'review_note' => $note ?: null]);
+        if (! $updated || ! $db->affectedRows()) {
+            $db->transComplete();
+            throw new ApiException('Invoice sudah diproses.', 409);
+        }
+        $period = Billing::activate((int) $inv['workspace_id'], (int) $inv['plan_id'], (int) $inv['months']);
+        $db->table('payment_events')->insert([
+            'provider' => 'manual', 'event_id' => $inv['invoice_number'], 'event_type' => 'manual.confirmed', 'status' => 'processed',
+            'payload' => json_encode(['invoice' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor'], 'method' => $inv['pay_method'], 'by' => (int) $admin['id'], 'note' => $note], JSON_UNESCAPED_UNICODE),
+            'received_at' => Util::now(),
+        ]);
+        $db->transComplete();
+        Audit::log((int) $admin['id'], 'billing.manual_confirm', 'workspace', (int) $inv['workspace_id'], ['invoice' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor']]);
+        self::notifyCustomer($inv, 'Pembayaran diterima — ' . $inv['invoice_number'],
+            "Terima kasih! Pembayaran invoice {$inv['invoice_number']} sebesar Rp " . number_format((int) $inv['amount_minor'], 0, ',', '.') . " telah kami terima.\n\nPaket Anda aktif hingga " . $period['current_period_end'] . " UTC.");
+
+        return $period;
+    }
+
+    /** Admin menolak bukti bayar: invoice tetap terbuka agar pelanggan dapat mengunggah ulang. */
+    public static function reject(array $inv, array $admin, string $reason): void
+    {
+        db_connect()->table('invoices')->where('id', $inv['id'])->update([
+            'proof_stored' => null, 'proof_mime' => null, 'proof_uploaded_at' => null, 'review_note' => $reason,
+            'reviewed_by' => $admin['id'], 'reviewed_at' => Util::now(), 'due_at' => max((string) $inv['due_at'], Util::now(86400)),
+        ]);
+        self::deleteProof($inv['proof_stored']);
+        Audit::log((int) $admin['id'], 'billing.manual_reject', 'workspace', (int) $inv['workspace_id'], ['invoice' => $inv['invoice_number'], 'reason' => $reason]);
+        self::notifyCustomer($inv, 'Bukti bayar perlu diperbaiki — ' . $inv['invoice_number'],
+            "Bukti bayar untuk invoice {$inv['invoice_number']} belum dapat kami verifikasi.\n\nAlasan: {$reason}\n\nSilakan unggah ulang bukti yang benar dari halaman Workspace → Tagihan.");
+    }
+
+    private static function notifyCustomer(array $inv, string $subject, string $body): void
+    {
+        if (! Mailer::configured() || ! $inv['created_by']) {
+            return;
+        }
+        $email = db_connect()->table('users')->select('email')->where('id', $inv['created_by'])->get()->getRowArray()['email'] ?? null;
+        if ($email) {
+            try {
+                Mailer::send($email, $subject, $body);
+            } catch (\Throwable $e) {
+                log_message('warning', '[billing] email pelanggan gagal: {e}', ['e' => $e->getMessage()]);
+            }
+        }
+    }
+}

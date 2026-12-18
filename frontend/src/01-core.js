@@ -50,6 +50,7 @@ const ADMIN_ROUTES = Object.freeze({
   '/dashboard/provider': 'providers',
   '/dashboard/model': 'models',
   '/dashboard/billing': 'billing',
+  '/dashboard/pembayaran': 'payments',
   '/dashboard/audit': 'audit',
   '/dashboard/sistem': 'system',
   '/dashboard/skill': 'skills',

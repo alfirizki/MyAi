@@ -39,7 +39,8 @@ final class Billing
         $grace = $db->affectedRows();
         $db->table('subscriptions')->whereIn('status', ['grace', 'past_due'])->where('grace_ends_at <', $now)->update(['status' => 'expired', 'updated_at' => $now]);
         $expired = $db->affectedRows();
-        $db->table('invoices')->where('status', 'open')->where('due_at <', $now)->update(['status' => 'void']);
+        // Invoice manual yang buktinya sedang diverifikasi tidak dibatalkan otomatis.
+        $db->table('invoices')->where('status', 'open')->where('due_at <', $now)->where('proof_uploaded_at IS NULL')->update(['status' => 'void']);
 
         return ['to_grace' => $grace, 'expired' => $expired, 'voided_invoices' => $db->affectedRows()];
     }

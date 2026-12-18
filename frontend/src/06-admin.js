@@ -12,6 +12,7 @@ const ADMIN_PAGES = [
   { page: 'skills', label: 'Skill AI', icon: 'wand-magic-sparkles', desc: 'Mode khusus: instruksi sistem, format keluaran, dan kapabilitas (gambar, riset web).' },
   { group: 'Analitik & bisnis' },
   { page: 'report', label: 'Laporan token', icon: 'chart-column', desc: 'Pemakaian token aktual per pengguna, provider, dan model (UTC).' },
+  { page: 'payments', label: 'Pembayaran', icon: 'qrcode', desc: 'Verifikasi bukti bayar QRIS / transfer bank lalu aktifkan paket pelanggan.' },
   { page: 'billing', label: 'Billing', icon: 'credit-card', desc: 'Paket, langganan workspace, invoice, dan event pembayaran.' },
   { group: 'Operasi' },
   { page: 'audit', label: 'Audit & operasi', icon: 'clipboard-list', desc: 'Health, backup & uji restore, verifikasi, metrics, migrasi, dan audit log admin.' },
@@ -65,7 +66,7 @@ function mountAdmin() {
     document.title = meta.label + ' · Admin · Chat AI';
     renderNav();
     content.replaceChildren(h('div', { class: 'section-title' }, h('div', null, h('h2', { text: meta.label }), h('p', { text: meta.desc }))), skeletonRows(6));
-    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills };
+    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills };
     try {
       await adminData();
       renderNav();

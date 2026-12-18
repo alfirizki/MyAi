@@ -46,6 +46,15 @@ class OpsApi extends BaseApi
             if (in_array($key, ['research.url', 'alerts.webhook_url'], true) && (string) $value !== '' && ! str_starts_with((string) $value, 'https://')) {
                 throw new ApiException(Settings::SCHEMA[$key][0] . ' harus https://', 422);
             }
+            if ($key === 'billing.qris_payload' && trim((string) $value) !== '') {
+                $info = \App\Libraries\Qris::validate((string) $value);
+                if ($info['has_amount']) {
+                    throw new ApiException('Gunakan QRIS statis (tanpa nominal), bukan QR dari satu transaksi.', 422);
+                }
+            }
+            if ($key === 'billing.bank_accounts' && trim((string) $value) !== '' && ! (function ($v) { foreach (preg_split('/\R/', $v) as $l) { if (trim($l) !== '' && count(array_filter(array_map('trim', explode('|', $l)))) < 2) { return false; } } return true; })((string) $value)) {
+                throw new ApiException('Format rekening: Bank | Nomor | Atas nama (satu rekening per baris).', 422);
+            }
             if (in_array($key, ['mail.from_email', 'alerts.email', 'app.support_email'], true) && (string) $value !== '' && ! Util::validEmail((string) $value)) {
                 throw new ApiException(Settings::SCHEMA[$key][0] . ' tidak valid.', 422);
             }
@@ -156,7 +165,9 @@ class OpsApi extends BaseApi
         $metricsRows = $db->table('api_metrics')->where('bucket >=', gmdate('Y-m-d H:i:s', time() - 86400))->countAllResults();
         $alertChannel = Settings::get('alerts.webhook_url') !== '' || (Settings::get('alerts.email') !== '' && Mailer::configured());
         $alertRun = $last('alert');
-        $gateway = Settings::get('billing.gateway') === 'midtrans' && Settings::get('billing.midtrans_server_key') !== '';
+        $midtransOn = Settings::get('billing.gateway') === 'midtrans' && Settings::get('billing.midtrans_server_key') !== '';
+        $manualOn = \App\Libraries\ManualPayment::configured();
+        $gateway = $midtransOn || $manualOn;
         $mail = Mailer::configured();
         $migBad = count(array_filter(Ops::migrationStatus(), static fn ($m) => $m['state'] !== 'applied'));
         $pwa = is_file(FCPATH . 'manifest.webmanifest') && is_file(FCPATH . 'sw.js');
@@ -176,7 +187,8 @@ class OpsApi extends BaseApi
                 $S('observability', $metricsRows && $alertChannel && $alertRun ? 'done' : 'partial', 'Observability & alerting',
                     'Metrik per menit + /metrics' . ($alertChannel ? ', alert ' . ($alertRun ? 'aktif' : 'siap (pasang cron chatai:alert)') : '; atur webhook/email alert'), '/dashboard/sistem'),
                 $S('billing', $gateway ? 'done' : 'partial', 'Billing & subscription',
-                    $gateway ? 'Midtrans ' . (Settings::get('billing.midtrans_production') ? 'produksi' : 'sandbox') . ' · checkout & webhook aktif' : 'Paket & entitlement aktif; isi Midtrans di Pengaturan sistem', '/dashboard/sistem'),
+                    $manualOn ? 'Pembayaran manual aktif (' . implode(' + ', array_filter([\App\Libraries\ManualPayment::qrisPayload() ? 'QRIS' : null, \App\Libraries\ManualPayment::banks() ? 'transfer bank' : null])) . ') · verifikasi di Dashboard → Pembayaran'
+                        : ($midtransOn ? 'Midtrans ' . (Settings::get('billing.midtrans_production') ? 'produksi' : 'sandbox') . ' · checkout & webhook aktif' : 'Paket & entitlement aktif; isi QRIS DANA / rekening bank di Pengaturan sistem'), '/dashboard/sistem'),
                 $S('ratelimit', RateLimiter::backend() === 'db' ? 'done' : 'partial', 'Shared rate limit',
                     RateLimiter::backend() === 'db' ? 'Dibagi antar server via MariaDB (tanpa Redis)' : 'Backend cache — pastikan cache.handler = redis', null),
             ]],

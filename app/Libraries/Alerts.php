@@ -27,6 +27,25 @@ final class Alerts
         return array_values(array_unique($alerts));
     }
 
+    /** Pemberitahuan satu kali ke kanal alert (mis. bukti bayar baru). Gagal kirim tidak menggagalkan permintaan. */
+    public static function info(string $message): void
+    {
+        $app = config(\Config\ChatAI::class)->appName;
+        $text = "[{$app}] " . $message;
+        $hook = (string) Settings::get('alerts.webhook_url');
+        if ($hook !== '') {
+            try {
+                SafeHttp::send('POST', $hook, ['Content-Type: application/json'], json_encode(['text' => $text, 'content' => $text], JSON_UNESCAPED_UNICODE), 5, false, null, 'http.alert_webhook');
+            } catch (\Throwable $e) {
+                log_message('warning', '[alert] info gagal: {e}', ['e' => $e->getMessage()]);
+            }
+        }
+        $to = (string) Settings::get('alerts.email');
+        if ($to !== '' && Mailer::configured()) {
+            Mailer::send($to, '[INFO] ' . $app, $text);
+        }
+    }
+
     /** @return array{sent:bool, alerts:list<string>, channels:list<string>, reason:string} */
     public static function notify(bool $force = false): array
     {

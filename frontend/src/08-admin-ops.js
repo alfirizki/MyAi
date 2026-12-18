@@ -28,6 +28,10 @@ async function adminSystem(ctx) {
       const labels = opts.labels || {};
       node = selectEl((s.options || []).map((o) => [o, labels[o] || o || '(tanpa)']), s.value);
       get = () => node.value;
+    } else if (s.type === 'textarea') {
+      node = h('textarea', { class: 'settings-textarea', rows: opts.rows || 3, placeholder: opts.placeholder || '', spellcheck: 'false' });
+      node.value = s.value ?? '';
+      get = () => node.value.trim();
     } else if (s.type === 'secret') {
       const inp = passwordInput({ autocomplete: 'new-password', placeholder: s.has_value ? '•••••••• (tersimpan — kosongkan bila tidak diubah)' : 'Belum diisi' });
       const clear = s.has_value ? btn('Hapus', { class: 'sm ghost', icon: 'trash', onClick: () => { clears.add(key); clear.disabled = true; inp.input.placeholder = 'Akan dihapus saat disimpan'; } }) : null;
@@ -37,7 +41,7 @@ async function adminSystem(ctx) {
       node = input(s.type === 'int' ? 'number' : (/email/.test(key) ? 'email' : 'text'), { value: s.value ?? '', placeholder: opts.placeholder || '' });
       get = () => (s.type === 'int' ? Number(node.value || 0) : node.value.trim());
     }
-    controls.set(key, { get, initial: s.type === 'secret' ? '' : s.value, type: s.type });
+    controls.set(key, { get, initial: s.type === 'secret' ? '' : s.value, type: s.type, node });
     if (s.type === 'bool') return h('div', { class: 'field' + (opts.span ? ' span-2' : '') }, node, opts.hint ? h('small', { text: opts.hint }) : null);
     const wrapped = field(s.label, node, opts.hint);
     if (opts.span) wrapped.classList.add('span-2');
@@ -79,6 +83,25 @@ async function adminSystem(ctx) {
     mail.status === 'configured' ? callout('success', 'circle-check', 'SMTP aktif', 'Sumber konfigurasi: ' + (mail.source === 'settings' ? 'pengaturan ini' : '.env')) : callout('warning', 'envelope', 'SMTP belum dikonfigurasi', 'Verifikasi email, reset kata sandi, undangan, dan alert email belum terkirim.'),
     h('div', { class: 'copy-field' }, testTo, testMail));
 
+  // Unggah gambar QR DANA → baca isinya di server → isi kolom QRIS statis.
+  const qrisFile = input('file', { accept: 'image/png,image/jpeg,image/webp', hidden: true, 'aria-label': 'Gambar QRIS' });
+  const qrisInfo = h('div');
+  const qrisBtn = btn('Unggah gambar QRIS DANA', { icon: 'qrcode', onClick: () => qrisFile.click() });
+  qrisFile.addEventListener('change', () => runBusy(qrisBtn, async () => {
+    const file = qrisFile.files?.[0];
+    qrisFile.value = '';
+    if (!file) return;
+    const result = await uploadForm('admin_qris_decode', {}, 'image', file);
+    const c = controls.get('billing.qris_payload');
+    if (c) c.node.value = result.payload;
+    qrisInfo.replaceChildren(callout('success', 'circle-check', 'QRIS terbaca: ' + (result.merchant || 'merchant'), (result.city ? result.city + ' · ' : '') + 'Klik Simpan untuk memakai QRIS ini. Nominal akan diisi otomatis per invoice.'));
+  }));
+  const current = byKey.get('billing.qris_payload')?.value;
+  const manualExtra = h('div', { class: 'stack' },
+    callout('info', 'circle-info', 'Cara kerja', 'Pelanggan memilih paket → mendapat invoice dengan QRIS ber-nominal (dibuat dari QRIS statis DANA Anda) dan/atau rekening bank → mengunggah bukti → Anda verifikasi di Dashboard → Pembayaran. Di aplikasi DANA: Profil → DANA Bisnis / QRIS Saya → simpan gambar QR.'),
+    h('div', { class: 'row wrap' }, qrisFile, qrisBtn, current ? badge('QRIS tersimpan', 'success') : badge('QRIS belum diisi', '')),
+    qrisInfo);
+
   const notifyUrl = data.notify_url_midtrans;
   const midtransExtra = h('div', { class: 'stack' },
     callout('info', 'circle-info', 'URL notifikasi Midtrans', 'Isi di Dashboard Midtrans → Settings → Configuration → Payment Notification URL.'),
@@ -96,7 +119,13 @@ async function adminSystem(ctx) {
   return [
     section('Umum', 'Registrasi dan kontak publik.', [['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
     section('Email (SMTP)', 'Menimpa konfigurasi .env bila diisi. Password disimpan terenkripsi.', ['mail.host', 'mail.port', ['mail.crypto', { labels: { tls: 'STARTTLS (587)', ssl: 'SSL/TLS (465)', '': 'Tanpa enkripsi' } }], 'mail.user', 'mail.pass', 'mail.from_email', 'mail.from_name'], mailExtra),
-    section('Pembayaran', 'Checkout otomatis via Midtrans Snap. Paket aktif otomatis setelah notifikasi pembayaran terverifikasi.', [['billing.gateway', { labels: { none: 'Nonaktif', midtrans: 'Midtrans' } }], 'billing.midtrans_production', 'billing.midtrans_server_key', 'billing.midtrans_client_key', 'billing.yearly_discount_pct'], midtransExtra),
+    section('Pembayaran', 'QRIS DANA dan transfer bank dengan verifikasi bukti bayar oleh admin.', [
+      ['billing.gateway', { labels: { manual: 'Manual — QRIS & transfer bank', midtrans: 'Midtrans (otomatis)', none: 'Nonaktif' } }], 'billing.yearly_discount_pct',
+      ['billing.qris_payload', { span: true, rows: 3, placeholder: '000201010211…6304XXXX' }],
+      ['billing.bank_accounts', { span: true, rows: 3, placeholder: 'BCA | 1234567890 | PT Nama Usaha' }],
+      'billing.unique_code', 'billing.payment_hours',
+      ['billing.manual_instructions', { span: true, rows: 2, placeholder: 'mis. Verifikasi pukul 08.00–21.00 WIB.' }]], manualExtra),
+    section('Midtrans (opsional)', 'Checkout otomatis via Midtrans Snap — dipakai bila metode pembayaran = Midtrans.', ['billing.midtrans_production', 'billing.midtrans_server_key', 'billing.midtrans_client_key'], midtransExtra),
     h('div', { class: 'grid cols-2' },
       section('Riset web', 'Dipakai skill Riset untuk sumber terkini.', [['research.provider', { labels: { none: 'Nonaktif', searxng: 'SearXNG (self-host)', tavily: 'Tavily', brave: 'Brave Search' } }], ['research.url', { span: true, placeholder: 'https://search.contoh.id' }], 'research.key', 'research.max_results']),
       section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size'])),

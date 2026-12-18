@@ -5,10 +5,13 @@ namespace App\Api;
 use App\Libraries\ApiException;
 use App\Libraries\Audit;
 use App\Libraries\Billing;
+use App\Libraries\ManualPayment;
+use App\Libraries\Qris;
 use App\Libraries\Midtrans;
 use App\Libraries\RateLimiter;
 use App\Libraries\Settings;
 use App\Libraries\Util;
+use CodeIgniter\HTTP\ResponseInterface;
 
 /** Checkout paket (Midtrans Snap) dan pengelolaan paket/langganan oleh admin. */
 class BillingApi extends BaseApi
@@ -30,8 +33,9 @@ class BillingApi extends BaseApi
         if (! in_array($ws['role'], ['owner', 'admin'], true)) {
             throw new ApiException('Hanya owner/admin workspace yang dapat mengubah paket.', 403);
         }
-        if (! Midtrans::configured()) {
-            throw new ApiException('Checkout belum aktif. Admin perlu mengisi Midtrans di Pengaturan sistem.', 503);
+        $manual = ManualPayment::configured();
+        if (! $manual && ! Midtrans::configured()) {
+            throw new ApiException('Pembayaran belum aktif. Admin perlu mengisi QRIS / rekening bank di Pengaturan sistem.', 503);
         }
         RateLimiter::hit('checkout', (string) $user['id']);
         $months = (int) $this->int('months', 1);
@@ -43,9 +47,15 @@ class BillingApi extends BaseApi
             throw new ApiException('Paket tidak dapat dibeli.', 422);
         }
         if ($plan['currency'] !== 'IDR') {
-            throw new ApiException('Midtrans hanya mendukung IDR.', 422);
+            throw new ApiException('Pembayaran hanya mendukung IDR.', 422);
         }
         $amount = self::price($plan, $months);
+        if ($manual) {
+            $inv = ManualPayment::createInvoice($ws, $plan, $months, $amount, $user);
+            Audit::log((int) $user['id'], 'billing.checkout_manual', 'workspace', (int) $ws['id'], ['invoice' => $inv['invoice_number'], 'plan' => $plan['code'], 'months' => $months, 'amount' => (int) $inv['amount_minor']]);
+
+            return ['ok' => true, 'mode' => 'manual', 'order_id' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor'], 'invoice' => ManualPayment::view($inv)];
+        }
         $orderId = 'CAI-' . gmdate('ymdHis') . '-' . strtoupper(Util::token(3));
         $finish = rtrim(base_url(), '/') . '/?view=workspace&checkout=' . rawurlencode($orderId);
         $snap = Midtrans::createTransaction($orderId, $amount, $plan['name'] . ' ' . $months . ' bulan · ' . $ws['name'], $user['email'], $finish);
@@ -79,6 +89,181 @@ class BillingApi extends BaseApi
         }
 
         return ['invoice' => ['invoice_number' => $inv['invoice_number'], 'status' => $inv['status'], 'amount_minor' => (int) $inv['amount_minor'], 'currency' => $inv['currency'], 'paid_at' => $inv['paid_at']]];
+    }
+
+    /** Invoice milik workspace yang dapat diakses pengguna (owner/admin). */
+    private function ownInvoice(string $number): array
+    {
+        $user = $this->user();
+        $inv = $this->db->table('invoices i')->select('i.*')->join('workspace_members m', 'm.workspace_id = i.workspace_id')
+            ->where(['i.invoice_number' => $number, 'm.user_id' => $user['id']])->whereIn('m.role', ['owner', 'admin'])->get()->getRowArray();
+        if (! $inv) {
+            throw new ApiException('Invoice tidak ditemukan.', 404);
+        }
+
+        return $inv;
+    }
+
+    public function invoiceDetail(): array
+    {
+        return ['invoice' => ManualPayment::view($this->ownInvoice($this->str('invoice_number', 60)))];
+    }
+
+    /** Gambar QRIS dinamis (nominal sudah terisi) untuk invoice manual yang belum dibayar. */
+    public function invoiceQris(): ResponseInterface
+    {
+        $inv = $this->ownInvoice($this->str('invoice_number', 60));
+        $static = ManualPayment::qrisPayload();
+        if ($inv['gateway'] !== 'manual' || $inv['status'] !== 'open' || ! $static) {
+            throw new ApiException('QRIS tidak tersedia untuk invoice ini.', 404);
+        }
+        $png = Qris::png(Qris::withAmount($static, (int) $inv['amount_minor']));
+
+        return service('response')->setHeader('Content-Type', 'image/png')->setHeader('Cache-Control', 'private, no-store')
+            ->setHeader('Content-Disposition', 'inline; filename="qris-' . $inv['invoice_number'] . '.png"')->setBody($png);
+    }
+
+    /** Unggah bukti bayar (multipart: invoice_number, method, note, proof). */
+    public function proofUpload(): array
+    {
+        $user = $this->user();
+        RateLimiter::hit('upload', (string) $user['id']);
+        $number = (string) $this->request->getPost('invoice_number');
+        $inv = $this->ownInvoice(mb_substr($number, 0, 60));
+        if ($inv['gateway'] !== 'manual' || $inv['status'] !== 'open') {
+            throw new ApiException('Invoice ini tidak menerima bukti bayar.', 409);
+        }
+        $method = (string) $this->request->getPost('method');
+        if (! in_array($method, ['qris', 'transfer'], true)) {
+            throw new ApiException('Pilih metode pembayaran: QRIS atau transfer.', 422);
+        }
+        $note = mb_substr(trim((string) $this->request->getPost('note')), 0, 255);
+        $file = $this->request->getFile('proof');
+        if (! $file) {
+            throw new ApiException('Lampirkan bukti bayar.', 422);
+        }
+        $proof = ManualPayment::storeProof($file);
+        ManualPayment::deleteProof($inv['proof_stored']);
+        $this->db->table('invoices')->where('id', $inv['id'])->update([
+            'proof_stored' => $proof['stored'], 'proof_mime' => $proof['mime'], 'proof_uploaded_at' => Util::now(),
+            'pay_method' => $method, 'payer_note' => $note ?: null, 'review_note' => null,
+        ]);
+        Audit::log((int) $user['id'], 'billing.proof_upload', 'workspace', (int) $inv['workspace_id'], ['invoice' => $inv['invoice_number'], 'method' => $method]);
+        \App\Libraries\Alerts::info('Bukti bayar baru: ' . $inv['invoice_number'] . ' (Rp ' . number_format((int) $inv['amount_minor'], 0, ',', '.') . ', ' . $method . ') menunggu verifikasi.');
+
+        return ['ok' => true, 'invoice' => ManualPayment::view($this->db->table('invoices')->where('id', $inv['id'])->get()->getRowArray())];
+    }
+
+    public function invoiceCancel(): array
+    {
+        $user = $this->user();
+        $inv = $this->ownInvoice($this->str('invoice_number', 60));
+        if ($inv['status'] !== 'open' || $inv['proof_uploaded_at'] !== null) {
+            throw new ApiException('Invoice tidak dapat dibatalkan (sudah dibayar atau sedang diverifikasi).', 409);
+        }
+        $this->db->table('invoices')->where('id', $inv['id'])->update(['status' => 'void']);
+        Audit::log((int) $user['id'], 'billing.invoice_cancel', 'workspace', (int) $inv['workspace_id'], ['invoice' => $inv['invoice_number']]);
+
+        return ['ok' => true];
+    }
+
+    /* ---------- admin: verifikasi pembayaran manual */
+
+    private function adminInvoice(): array
+    {
+        $inv = $this->db->table('invoices')->where(['id' => (int) $this->int('id', 0), 'gateway' => 'manual'])->get()->getRowArray();
+        if (! $inv) {
+            throw new ApiException('Invoice tidak ditemukan.', 404);
+        }
+
+        return $inv;
+    }
+
+    public function paymentList(): array
+    {
+        $this->user();
+        $filter = $this->str('filter', 20) ?: 'review';
+        $b = $this->db->table('invoices i')->select('i.id, i.invoice_number, i.amount_minor, i.unique_code, i.currency, i.status, i.months, i.due_at, i.paid_at, i.created_at,
+                i.proof_uploaded_at, i.proof_mime, i.pay_method, i.payer_note, i.review_note, i.reviewed_at, w.name AS workspace, p.name AS plan, u.email AS customer')
+            ->join('workspaces w', 'w.id = i.workspace_id')->join('plans p', 'p.id = i.plan_id', 'left')->join('users u', 'u.id = i.created_by', 'left')
+            ->where('i.gateway', 'manual');
+        match ($filter) {
+            'review' => $b->where('i.status', 'open')->where('i.proof_uploaded_at IS NOT NULL'),
+            'open' => $b->where('i.status', 'open')->where('i.proof_uploaded_at IS NULL'),
+            'paid' => $b->where('i.status', 'paid'),
+            default => null,
+        };
+        $rows = $b->orderBy('i.proof_uploaded_at IS NULL', 'ASC', false)->orderBy('i.id', 'DESC')->limit(100)->get()->getResultArray();
+        foreach ($rows as &$r) {
+            $r['id'] = (int) $r['id'];
+            $r['amount_minor'] = (int) $r['amount_minor'];
+            $r['unique_code'] = (int) $r['unique_code'];
+        }
+        $count = $this->db->table('invoices')->where(['gateway' => 'manual', 'status' => 'open'])->where('proof_uploaded_at IS NOT NULL')->countAllResults();
+
+        return ['invoices' => $rows, 'awaiting_review' => $count, 'configured' => ManualPayment::configured()];
+    }
+
+    public function paymentProof(): ResponseInterface
+    {
+        $this->user();
+        $inv = $this->adminInvoice();
+        $path = ManualPayment::proofDir() . '/' . basename((string) $inv['proof_stored']);
+        if (! $inv['proof_stored'] || ! is_file($path)) {
+            throw new ApiException('Bukti bayar tidak tersedia.', 404);
+        }
+
+        return service('response')->setHeader('Content-Type', $inv['proof_mime'] === 'application/pdf' ? 'application/pdf' : 'image/jpeg')
+            ->setHeader('Cache-Control', 'private, no-store')->setHeader('Content-Disposition', 'inline')->setBody((string) file_get_contents($path));
+    }
+
+    public function paymentConfirm(): array
+    {
+        $admin = $this->user();
+        $inv = $this->adminInvoice();
+        if ($inv['status'] !== 'open') {
+            throw new ApiException('Invoice sudah diproses.', 409);
+        }
+        $period = ManualPayment::confirm($inv, $admin, mb_substr(trim($this->str('note', 255)), 0, 255));
+
+        return ['ok' => true, 'current_period_end' => $period['current_period_end']];
+    }
+
+    public function paymentReject(): array
+    {
+        $admin = $this->user();
+        $inv = $this->adminInvoice();
+        $reason = trim($this->str('reason', 255));
+        if ($inv['status'] !== 'open' || ! $inv['proof_uploaded_at']) {
+            throw new ApiException('Tidak ada bukti bayar yang menunggu verifikasi.', 409);
+        }
+        if (mb_strlen($reason) < 5) {
+            throw new ApiException('Tuliskan alasan penolakan (min. 5 karakter).', 422);
+        }
+        ManualPayment::reject($inv, $admin, $reason);
+
+        return ['ok' => true];
+    }
+
+    /** Baca QRIS dari gambar QR yang diunggah admin (tidak menyimpan gambar). */
+    public function qrisDecode(): array
+    {
+        $this->user();
+        $file = $this->request->getFile('image');
+        if (! $file || ! $file->isValid() || $file->getSize() > 5 * 1024 * 1024) {
+            throw new ApiException('Unggah gambar QR (maks. 5 MB).', 422);
+        }
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($file->getTempName()) ?: '';
+        if (! in_array($mime, ['image/png', 'image/jpeg', 'image/webp'], true)) {
+            throw new ApiException('Format gambar harus PNG/JPG/WEBP.', 422);
+        }
+        $payload = Qris::decodeImage($file->getTempName());
+        $info = Qris::validate($payload);
+        if ($info['has_amount']) {
+            throw new ApiException('Ini QR transaksi (sudah berisi nominal). Unggah QRIS statis merchant Anda.', 422);
+        }
+
+        return ['payload' => $payload] + $info;
     }
 
     public function planSave(): array

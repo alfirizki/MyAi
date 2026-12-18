@@ -30,6 +30,7 @@ Isi migrasi baru:
 
 - `000008`: tabel `settings`, `rate_limits`, `api_metrics`, `skills`; kolom skill/sumber di pesan, jenis dokumen, dan data checkout di invoice.
 - `000009`: 7 skill bawaan beserta fitur paket `image_generation` dan `web_research`.
+- `000010`: umpan balik jawaban, opsi model (dapat dipilih pengguna, urutan cadangan), dan kolom pembayaran manual di invoice (kode unik, bukti bayar, verifikasi).
 
 Seeder aman dijalankan ulang: ia hanya melengkapi data yang belum ada.
 
@@ -70,11 +71,15 @@ Buka **Dashboard → Pengaturan sistem**:
 | Bagian | Yang diisi | Membuka item kesiapan |
 |---|---|---|
 | Email (SMTP) | host, port, user, password, pengirim → **Kirim email uji** | Verifikasi email, reset via email |
-| Pembayaran | Midtrans server/client key; salin URL notifikasi ke dashboard Midtrans | Billing |
+| Pembayaran | Metode *Manual*: **Unggah gambar QRIS DANA**, rekening bank (`Bank \| Nomor \| Atas nama`). Midtrans opsional. | Billing |
 | Riset web | SearXNG / Tavily / Brave | Skill Riset dengan sumber |
 | Pembuatan gambar | nama model gambar provider (mis. `gpt-image-1`) | Skill Gambar |
 | Alert | webhook Slack/Discord dan/atau email → **Kirim alert uji** | Observability |
 | Metrics | token untuk `/metrics` (Prometheus) | Observability |
+
+Buka **Dashboard → Model**: centang **Dapat dipilih** pada model yang boleh dipilih pengguna dan atur **Cadangan #1/#2** untuk failover otomatis.
+
+Pembayaran yang masuk diverifikasi di **Dashboard → Pembayaran**.
 
 Lalu buka **Dashboard → Audit & operasi**: klik **Buat backup**, **Uji restore**, dan **Jalankan verifikasi**. Papan **Kesiapan produksi** di Ringkasan dihitung langsung dari kondisi server, dan setiap item mengarah ke halaman tempat memperbaikinya.
 

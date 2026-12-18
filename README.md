@@ -19,9 +19,11 @@ Semua API dipanggil lewat satu pintu, `?action=<nama>`. Kontraknya sama dengan a
 | **Landing page** | Halaman publik di `/` untuk pengunjung (hero, daftar skill dari DB, fitur, harga dari tabel paket, FAQ, CTA). `/masuk` dan `/daftar` membuka aplikasi. Pengguna yang sudah login langsung masuk ke chat. |
 | **Skill AI** | 7 skill bawaan: **UI Frontend** (HTML siap pratinjau), **Presentasi** (PPTX), **Office** (DOCX/XLSX), **Riset** (pencarian web + sitasi), **Gambar** (`/images/generations`), **Backend**, **Analisis File**. Admin dapat mengubah instruksi, format default, menonaktifkan, atau membuat skill baru di `/dashboard/skill`. |
 | **Streaming** | Jawaban dikirim token demi token lewat SSE (`chat_stream`), dengan fallback otomatis ke `chat` biasa bila proxy memblokir stream. |
+| **Chat** | Tombol **Stop** (atau Esc) dengan jawaban parsial tetap tersimpan; **buat ulang** jawaban terakhir; **edit** pesan lalu kirim ulang (jawaban lama baru diganti setelah jawaban baru berhasil); **pilih model** di composer; **failover** otomatis ke model cadangan bila provider gagal sebelum teks pertama; 👍/👎 per jawaban; pencarian judul **dan isi** percakapan; ekspor Markdown; nama model dan waktu di setiap jawaban. |
 | **Pratinjau** | PDF, gambar, TXT dan HTML (iframe ter-sandbox dengan CSP sendiri), serta PPTX/DOCX/XLSX dari isi jawaban. Lampiran gambar/PDF bisa dipratinjau sebelum dikirim. |
 | **PWA** | Manifest, ikon, service worker (cangkang statis + halaman offline, API tidak pernah di-cache), tombol pasang aplikasi, dan notifikasi saat jawaban siap ketika tab tidak aktif. |
-| **Billing** | Paket free/pro/business beserta entitlement (termasuk kuota gambar dan riset web). **Checkout Midtrans Snap** bulanan/tahunan, notifikasi diverifikasi signature SHA512 **dan** dicek ulang ke Status API, idempoten; paket aktif/diperpanjang otomatis. Lifecycle grace → expired, edit harga/fitur paket dan penetapan paket manual dari admin. Webhook generik ber-HMAC tetap tersedia. |
+| **Pembayaran manual** | **QRIS DANA** (QRIS statis diubah menjadi QRIS dinamis dengan nominal otomatis per invoice, CRC16 tervalidasi) dan **transfer bank**, kode unik 3 digit, unggah bukti bayar (gambar di-encode ulang, PDF dicek), verifikasi admin di `/dashboard/pembayaran` → paket aktif, email ke pelanggan, alert ke admin. |
+| **Billing** | Paket free/pro/business beserta entitlement (termasuk kuota gambar dan riset web). Checkout opsional **Midtrans Snap** bulanan/tahunan, notifikasi diverifikasi signature SHA512 **dan** dicek ulang ke Status API, idempoten; paket aktif/diperpanjang otomatis. Lifecycle grace → expired, edit harga/fitur paket dan penetapan paket manual dari admin. Webhook generik ber-HMAC tetap tersedia. |
 | **Kuota** | Kuota token bulanan (UTC) per pengguna dan per paket. Reservasi atomik (`SELECT … FOR UPDATE`). Kunci *in-flight* punya TTL; kunci stale direkonsiliasi otomatis, lewat cron, atau dari tombol admin. Pengguna biasa hanya melihat persentase. |
 | **Provider** | Provider OpenAI-compatible; API key dienkripsi (AES lewat CI4 Encrypter). Sinkron `/models`, aktivasi model, satu model default; pengguna tidak memilih model. Klien provider dilindungi SSRF: hanya https, IP privat ditolak, DNS dipin, redirect dimatikan, ukuran respons dibatasi. |
 | **Chat** | URL percakapan berbasis UUID dengan cek kepemilikan. Riwayat, ganti nama, sematkan, arsip, hapus, pencarian. **Share** berupa snapshot hanya-baca bertoken yang bisa kedaluwarsa dan dicabut. |
@@ -32,7 +34,7 @@ Semua API dipanggil lewat satu pintu, `?action=<nama>`. Kontraknya sama dengan a
 | **Observability** | Header `X-Correlation-ID` (diteruskan ke provider sebagai `X-Request-Id`), log API terstruktur, **metrics per menit** (request, error rate, latensi, panggilan provider) di dashboard dan endpoint **Prometheus `/metrics`** (Bearer token), serta **alert** via webhook (Slack/Discord-compatible) dan email dengan dedupe & notifikasi pulih. |
 | **Operasi** | Backup terverifikasi (sha256, jumlah baris per tabel) memakai mysqldump atau dumper PHP bawaan; **uji restore otomatis** (impor ke database uji dan bandingkan jumlah baris); restore produksi **hanya lewat CLI** dengan maintenance dan backup pengaman; **self-test end-to-end** (`chatai:verify`) dari CLI atau dashboard. |
 | **Rate limit bersama** | Default memakai tabel MariaDB (atomik, berlaku lintas server) tanpa perlu Redis. |
-| **Pengaturan sistem** | SMTP, Midtrans, riset web, model gambar, alert, token metrics, dan registrasi diatur dari `/dashboard/sistem`; rahasia disimpan terenkripsi dan tidak pernah dikirim balik ke browser. |
+| **Pengaturan sistem** | SMTP, pembayaran (QRIS/transfer/Midtrans), riset web, model gambar, alert, token metrics, dan registrasi diatur dari `/dashboard/sistem`; rahasia disimpan terenkripsi dan tidak pernah dikirim balik ke browser. |
 | **Privasi** | Ekspor data akun (JSON). Hapus akun, kecuali admin terakhir atau owner tunggal yang masih punya anggota. |
 | **Keamanan HTTP** | CSP `script-src 'self'`, HSTS (di https), X-Frame-Options DENY, nosniff, Referrer-Policy, Permissions-Policy, COOP. |
 
@@ -163,9 +165,20 @@ php spark chatai:restore 20261210T021500Z-abc123def456 --force
 
 Urutan restore: verifikasi sha256, aktifkan maintenance (API membalas 503 kecuali untuk admin), buat backup pengaman, import, `migrate`, lalu matikan maintenance. Bila gagal, maintenance tetap aktif sampai file `writable/maintenance.flag` dihapus.
 
-### Pembayaran Midtrans
+### Pembayaran QRIS DANA & transfer bank (default)
 
-1. Di **Dashboard → Pengaturan sistem → Pembayaran**: pilih gateway Midtrans, isi server key & client key (sandbox dulu), simpan.
+1. Di aplikasi **DANA**: buka QRIS merchant Anda (DANA Bisnis / QRIS Saya) lalu simpan gambar QR-nya. QRIS merchant lain (GoPay Merchant, bank, dsb.) juga bisa — yang penting **QRIS statis** (tanpa nominal).
+2. **Dashboard → Pengaturan sistem → Pembayaran**: metode = *Manual*, klik **Unggah gambar QRIS DANA** (server membaca isi QR dan memvalidasi checksum), isi rekening bank (`Bank | Nomor | Atas nama`, satu per baris), atur kode unik dan batas waktu, lalu **Simpan**.
+3. Pelanggan memilih paket di halaman **Workspace** → muncul invoice dengan QRIS bernominal (bisa dibayar dari DANA, GoPay, OVO, ShopeePay, m-banking) dan/atau daftar rekening → pelanggan mengunggah bukti bayar.
+4. Admin membuka **Dashboard → Pembayaran**, mencocokkan nominal (termasuk kode unik) dengan mutasi DANA Bisnis / rekening, lalu **Konfirmasi** (paket aktif seketika) atau **Tolak** dengan alasan (pelanggan bisa unggah ulang). Bila SMTP aktif, pelanggan menerima email; bukti baru juga dikirim ke kanal alert.
+
+Bukti bayar disimpan privat di `writable/payments/` dan hanya bisa dibuka admin. Invoice yang belum dibayar dibatalkan otomatis oleh `chatai:retention` setelah batas waktu; invoice yang sedang diverifikasi tidak ikut dibatalkan.
+
+> Catatan: QRIS dinamis di sini dibuat dari QRIS statis Anda, jadi dana masuk ke akun merchant Anda sendiri dan **pencocokan tetap manual** (tidak ada notifikasi otomatis dari DANA). Untuk konfirmasi otomatis gunakan payment gateway resmi (mis. Midtrans di bawah).
+
+### Pembayaran Midtrans (opsional)
+
+1. Di **Dashboard → Pengaturan sistem → Pembayaran**: pilih metode Midtrans, isi server key & client key (sandbox dulu), simpan.
 2. Di dashboard Midtrans → Settings → Configuration, isi **Payment Notification URL** dengan `https://domain-anda/webhooks/midtrans` (ditampilkan juga di halaman pengaturan).
 3. Owner/admin workspace membeli paket di halaman **Workspace** (bulanan atau tahunan dengan diskon). Setelah pembayaran, notifikasi diverifikasi (signature + Status API) dan paket aktif otomatis; pembayar diarahkan kembali ke aplikasi dan status invoice dicek.
 4. Uji dengan kartu/VA sandbox, lalu centang **mode produksi** dan ganti ke server key produksi.
@@ -232,14 +245,16 @@ Di MariaDB 10.11 + PHP 8.3, dengan provider tiruan (`tools/mock-provider.php`, m
 
 - **API:** semua action. Termasuk login salah dan benar, CSRF ditolak, rate limit 429, registrasi dan kebijakan kata sandi, alur 2FA (enable, login, kode replay ditolak, recovery code), kuota habis (429), entitlement paket free (share 403), undangan, ekspor dan hapus akun, sesi gugur saat akun dinonaktifkan, webhook (diproses, duplikat, tanda tangan salah), dan rekonsiliasi kunci stale.
 - **Skill & streaming:** `chat_stream` mengirim event delta lalu done; skill UI Frontend menghasilkan HTML, Presentasi menghasilkan PPTX, Gambar menghasilkan PNG, Riset jatuh ke fallback tanpa mesin pencari; skill tidak dikenal → 422.
+- **Chat:** stop di tengah streaming (jawaban parsial tersimpan dengan penanda), buat ulang, edit pesan pertama (pesan sesudahnya terganti), model tidak tersedia → 422, failover dari model gagal (503) ke cadangan dengan pemakaian token tercatat pada model yang benar, umpan balik, pencarian isi pesan, ekspor Markdown.
+- **QRIS & transfer:** baca QR dari gambar, checksum salah ditolak, QRIS dinamis berisi nominal invoice (didekode ulang dari PNG), kode unik, invoice dipakai ulang, bukti palsu ditolak, tolak → unggah ulang → konfirmasi → paket aktif, konfirmasi ganda 409, event & audit tercatat.
 - **Midtrans:** pending tetap open, jumlah tidak cocok ditolak, settlement → paket aktif +12 bulan, idempoten, signature salah ditolak, lifecycle grace/expired.
 - **Operasi:** backup (mysqldump & dumper PHP), uji restore mode impor (jumlah baris identik, trigger audit ikut), `chatai:verify` lulus, `/metrics` Prometheus, alert uji.
 - **Lampiran:** DOCX, PNG, dan PDF scan berhasil di-OCR. TXT, makro, path traversal, EXE berkedok PDF, PDF ber-JavaScript, dan zip bomb **ditolak**.
 - **Dokumen:** TXT, PDF, DOCX, XLSX, PPTX, HTML berhasil dibuat dan diunduh; PPTX dirender ulang via LibreOffice untuk cek visual.
 - **Audit log:** DELETE ditolak oleh trigger.
-- **UI (Playwright):** landing page (desktop & mobile), `/masuk`, `/daftar`, tautan reset dari email, skill picker, streaming, pratinjau HTML/PPTX/gambar/lampiran, riwayat dengan badge skill, pengaturan sistem, skill admin, verifikasi, billing, workspace; ditambah 26 langkah UI lama. **0 error konsol dan 0 pelanggaran CSP.**
+- **UI (Playwright):** pemilih model, stop, buat ulang, edit, umpan balik, failover, tombol gulir, ekspor, pencarian; alur bayar QRIS/transfer lengkap (pengaturan → invoice → unggah bukti → verifikasi admin → lunas) di desktop dan mobile; landing page (desktop & mobile), `/masuk`, `/daftar`, tautan reset dari email, skill picker, streaming, pratinjau HTML/PPTX/gambar/lampiran, riwayat dengan badge skill, pengaturan sistem, skill admin, verifikasi, billing, workspace; ditambah 26 langkah UI lama. **0 error konsol dan 0 pelanggaran CSP.**
 
-Belum bisa diuji dari lingkungan pengembangan: transaksi Midtrans sandbox sungguhan dan mesin pencari riset sungguhan (keduanya butuh kunci dan akses jaringan publik). Lakukan di staging.
+Belum bisa diuji dari lingkungan pengembangan: pembayaran QRIS sungguhan dari aplikasi DANA (uji di produksi dengan nominal kecil), transaksi Midtrans sandbox sungguhan dan mesin pencari riset sungguhan (keduanya butuh kunci dan akses jaringan publik). Lakukan di staging.
 
 ## Belum termasuk
 

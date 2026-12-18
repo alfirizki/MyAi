@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-18T10:17:30Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-18T10:23:02Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -52,6 +52,7 @@ const ADMIN_ROUTES = Object.freeze({
   '/dashboard/provider': 'providers',
   '/dashboard/model': 'models',
   '/dashboard/billing': 'billing',
+  '/dashboard/pembayaran': 'payments',
   '/dashboard/audit': 'audit',
   '/dashboard/sistem': 'system',
   '/dashboard/skill': 'skills',
@@ -2245,18 +2246,19 @@ function planCard(plan, currentCode, footer = null) {
 }
 
 /** Tombol checkout per paket (bulanan/tahunan) → halaman pembayaran gateway. */
-function checkoutButtons(plan, billing, currentCode) {
+function checkoutButtons(plan, billing, currentCode, onChange) {
   if (!billing?.checkout_enabled || !(Number(plan.price_minor) > 0)) return null;
   const discount = Number(billing.yearly_discount_pct) || 0;
   const yearly = Math.round(Number(plan.price_minor) * 12 * (100 - Math.min(50, discount)) / 100);
   const go = async (months) => {
     const result = await api('billing_checkout', { plan_code: plan.code, months });
+    if (result.mode === 'manual') { paymentDialog(result.invoice, onChange); onChange?.(); return; }
     sessionStorage.setItem('chatai-checkout', result.order_id);
     location.href = result.redirect_url;
   };
   const renew = plan.code === currentCode;
   return h('div', { class: 'plan-actions' },
-    btn((renew ? 'Perpanjang' : 'Pilih') + ' 1 bulan', { icon: 'credit-card', class: 'sm ' + (renew ? '' : 'primary'), onClick: () => go(1) }),
+    btn((renew ? 'Perpanjang' : 'Pilih') + ' 1 bulan', { icon: billing.checkout_mode === 'manual' ? 'qrcode' : 'credit-card', class: 'sm ' + (renew ? '' : 'primary'), onClick: () => go(1) }),
     btn('12 bulan · ' + fmtMoney(yearly, plan.currency) + (discount ? ' (hemat ' + discount + '%)' : ''), { icon: 'calendar', class: 'sm ghost', onClick: () => go(12) }));
 }
 
@@ -2342,6 +2344,7 @@ async function showWorkspacePage() {
   });
 
   const sub = billing?.subscription;
+  const reloadPage = () => { showWorkspacePage().catch(reportError); };
   body.replaceChildren(h('div', { class: 'stack lg' },
     h('div', { class: 'section-title' },
       h('div', null, h('h2', { text: data.workspace.name }), h('p', null, 'Peran Anda: ', badge(data.workspace.role, 'accent', true), ' · ', String((data.members || []).length), ' anggota · ', String((wsList.workspaces || []).length), ' workspace tersedia')),
@@ -2354,14 +2357,16 @@ async function showWorkspacePage() {
       } })),
     canManage && billing ? card('Paket langganan', sub ? 'Status: ' + sub.status + (sub.current_period_end ? ' · periode berakhir ' + fmtDate(sub.current_period_end, false) : '') : 'Workspace belum memiliki paket.', h('div', { class: 'stack' },
       !billing.checkout_enabled ? callout('info', 'credit-card', 'Checkout belum aktif', 'Gateway pembayaran: ' + billing.gateway_status + '. Hubungi admin untuk perubahan paket.') : null,
-      h('div', { class: 'plan-grid' }, (billing.plans || []).map((plan) => planCard(plan, sub?.plan_code, checkoutButtons(plan, billing, sub?.plan_code)))),
+      billing.checkout_mode === 'manual' ? callout('info', 'qrcode', 'Bayar dengan QRIS atau transfer bank', 'Pilih paket → bayar via QRIS (DANA, GoPay, OVO, m-banking) atau transfer → unggah bukti. Paket aktif setelah diverifikasi admin.') : null,
+      h('div', { class: 'plan-grid' }, (billing.plans || []).map((plan) => planCard(plan, sub?.plan_code, checkoutButtons(plan, billing, sub?.plan_code, reloadPage)))),
       (billing.invoices || []).length ? table([
         { label: 'Invoice', render: (r) => h('code', { class: 'mono', text: r.invoice_number }) },
         { label: 'Periode', render: (r) => (r.months || 1) + ' bulan' },
         { label: 'Jumlah', num: true, render: (r) => fmtMoney(r.amount_minor, r.currency) },
-        { label: 'Status', render: (r) => badge({ paid: 'Lunas', open: 'Menunggu bayar', void: 'Batal', refunded: 'Refund' }[r.status] || r.status, { paid: 'success', open: 'info', refunded: 'warning' }[r.status] || '') },
+        { label: 'Status', render: (r) => r.gateway === 'manual' ? badge(...PAY_STATE[invoiceState(r)]) : badge({ paid: 'Lunas', open: 'Menunggu bayar', void: 'Batal', refunded: 'Refund' }[r.status] || r.status, { paid: 'success', open: 'info', refunded: 'warning' }[r.status] || '') },
         { label: 'Dibuat', render: (r) => fmtDate(r.created_at, false) },
-        { label: '', render: (r) => r.status === 'open' && /^https:\/\//.test(r.checkout_url || '') ? h('a', { class: 'btn sm primary', href: r.checkout_url, rel: 'noopener' }, icon('credit-card'), h('span', { text: 'Lanjutkan bayar' })) : null },
+        { label: '', render: (r) => r.gateway === 'manual' ? btn(r.status === 'open' && !r.proof_uploaded_at ? 'Bayar' : 'Detail', { icon: r.status === 'open' && !r.proof_uploaded_at ? 'qrcode' : 'receipt', class: 'sm ' + (r.status === 'open' && !r.proof_uploaded_at ? 'primary' : 'ghost'), onClick: () => openInvoice(r.invoice_number, reloadPage) })
+          : r.status === 'open' && /^https:\/\//.test(r.checkout_url || '') ? h('a', { class: 'btn sm primary', href: r.checkout_url, rel: 'noopener' }, icon('credit-card'), h('span', { text: 'Lanjutkan bayar' })) : null },
       ], billing.invoices) : null)) : null,
     card('Anggota', 'Owner terakhir tidak dapat dikeluarkan.', membersTable),
     canManage ? card('Undang anggota', 'Buat token undangan untuk rekan tim.', inviteForm) : null,
@@ -2381,6 +2386,7 @@ const ADMIN_PAGES = [
   { page: 'skills', label: 'Skill AI', icon: 'wand-magic-sparkles', desc: 'Mode khusus: instruksi sistem, format keluaran, dan kapabilitas (gambar, riset web).' },
   { group: 'Analitik & bisnis' },
   { page: 'report', label: 'Laporan token', icon: 'chart-column', desc: 'Pemakaian token aktual per pengguna, provider, dan model (UTC).' },
+  { page: 'payments', label: 'Pembayaran', icon: 'qrcode', desc: 'Verifikasi bukti bayar QRIS / transfer bank lalu aktifkan paket pelanggan.' },
   { page: 'billing', label: 'Billing', icon: 'credit-card', desc: 'Paket, langganan workspace, invoice, dan event pembayaran.' },
   { group: 'Operasi' },
   { page: 'audit', label: 'Audit & operasi', icon: 'clipboard-list', desc: 'Health, backup & uji restore, verifikasi, metrics, migrasi, dan audit log admin.' },
@@ -2434,7 +2440,7 @@ function mountAdmin() {
     document.title = meta.label + ' · Admin · Chat AI';
     renderNav();
     content.replaceChildren(h('div', { class: 'section-title' }, h('div', null, h('h2', { text: meta.label }), h('p', { text: meta.desc }))), skeletonRows(6));
-    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills };
+    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills };
     try {
       await adminData();
       renderNav();
@@ -3328,6 +3334,10 @@ async function adminSystem(ctx) {
       const labels = opts.labels || {};
       node = selectEl((s.options || []).map((o) => [o, labels[o] || o || '(tanpa)']), s.value);
       get = () => node.value;
+    } else if (s.type === 'textarea') {
+      node = h('textarea', { class: 'settings-textarea', rows: opts.rows || 3, placeholder: opts.placeholder || '', spellcheck: 'false' });
+      node.value = s.value ?? '';
+      get = () => node.value.trim();
     } else if (s.type === 'secret') {
       const inp = passwordInput({ autocomplete: 'new-password', placeholder: s.has_value ? '•••••••• (tersimpan — kosongkan bila tidak diubah)' : 'Belum diisi' });
       const clear = s.has_value ? btn('Hapus', { class: 'sm ghost', icon: 'trash', onClick: () => { clears.add(key); clear.disabled = true; inp.input.placeholder = 'Akan dihapus saat disimpan'; } }) : null;
@@ -3337,7 +3347,7 @@ async function adminSystem(ctx) {
       node = input(s.type === 'int' ? 'number' : (/email/.test(key) ? 'email' : 'text'), { value: s.value ?? '', placeholder: opts.placeholder || '' });
       get = () => (s.type === 'int' ? Number(node.value || 0) : node.value.trim());
     }
-    controls.set(key, { get, initial: s.type === 'secret' ? '' : s.value, type: s.type });
+    controls.set(key, { get, initial: s.type === 'secret' ? '' : s.value, type: s.type, node });
     if (s.type === 'bool') return h('div', { class: 'field' + (opts.span ? ' span-2' : '') }, node, opts.hint ? h('small', { text: opts.hint }) : null);
     const wrapped = field(s.label, node, opts.hint);
     if (opts.span) wrapped.classList.add('span-2');
@@ -3379,6 +3389,25 @@ async function adminSystem(ctx) {
     mail.status === 'configured' ? callout('success', 'circle-check', 'SMTP aktif', 'Sumber konfigurasi: ' + (mail.source === 'settings' ? 'pengaturan ini' : '.env')) : callout('warning', 'envelope', 'SMTP belum dikonfigurasi', 'Verifikasi email, reset kata sandi, undangan, dan alert email belum terkirim.'),
     h('div', { class: 'copy-field' }, testTo, testMail));
 
+  // Unggah gambar QR DANA → baca isinya di server → isi kolom QRIS statis.
+  const qrisFile = input('file', { accept: 'image/png,image/jpeg,image/webp', hidden: true, 'aria-label': 'Gambar QRIS' });
+  const qrisInfo = h('div');
+  const qrisBtn = btn('Unggah gambar QRIS DANA', { icon: 'qrcode', onClick: () => qrisFile.click() });
+  qrisFile.addEventListener('change', () => runBusy(qrisBtn, async () => {
+    const file = qrisFile.files?.[0];
+    qrisFile.value = '';
+    if (!file) return;
+    const result = await uploadForm('admin_qris_decode', {}, 'image', file);
+    const c = controls.get('billing.qris_payload');
+    if (c) c.node.value = result.payload;
+    qrisInfo.replaceChildren(callout('success', 'circle-check', 'QRIS terbaca: ' + (result.merchant || 'merchant'), (result.city ? result.city + ' · ' : '') + 'Klik Simpan untuk memakai QRIS ini. Nominal akan diisi otomatis per invoice.'));
+  }));
+  const current = byKey.get('billing.qris_payload')?.value;
+  const manualExtra = h('div', { class: 'stack' },
+    callout('info', 'circle-info', 'Cara kerja', 'Pelanggan memilih paket → mendapat invoice dengan QRIS ber-nominal (dibuat dari QRIS statis DANA Anda) dan/atau rekening bank → mengunggah bukti → Anda verifikasi di Dashboard → Pembayaran. Di aplikasi DANA: Profil → DANA Bisnis / QRIS Saya → simpan gambar QR.'),
+    h('div', { class: 'row wrap' }, qrisFile, qrisBtn, current ? badge('QRIS tersimpan', 'success') : badge('QRIS belum diisi', '')),
+    qrisInfo);
+
   const notifyUrl = data.notify_url_midtrans;
   const midtransExtra = h('div', { class: 'stack' },
     callout('info', 'circle-info', 'URL notifikasi Midtrans', 'Isi di Dashboard Midtrans → Settings → Configuration → Payment Notification URL.'),
@@ -3396,7 +3425,13 @@ async function adminSystem(ctx) {
   return [
     section('Umum', 'Registrasi dan kontak publik.', [['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
     section('Email (SMTP)', 'Menimpa konfigurasi .env bila diisi. Password disimpan terenkripsi.', ['mail.host', 'mail.port', ['mail.crypto', { labels: { tls: 'STARTTLS (587)', ssl: 'SSL/TLS (465)', '': 'Tanpa enkripsi' } }], 'mail.user', 'mail.pass', 'mail.from_email', 'mail.from_name'], mailExtra),
-    section('Pembayaran', 'Checkout otomatis via Midtrans Snap. Paket aktif otomatis setelah notifikasi pembayaran terverifikasi.', [['billing.gateway', { labels: { none: 'Nonaktif', midtrans: 'Midtrans' } }], 'billing.midtrans_production', 'billing.midtrans_server_key', 'billing.midtrans_client_key', 'billing.yearly_discount_pct'], midtransExtra),
+    section('Pembayaran', 'QRIS DANA dan transfer bank dengan verifikasi bukti bayar oleh admin.', [
+      ['billing.gateway', { labels: { manual: 'Manual — QRIS & transfer bank', midtrans: 'Midtrans (otomatis)', none: 'Nonaktif' } }], 'billing.yearly_discount_pct',
+      ['billing.qris_payload', { span: true, rows: 3, placeholder: '000201010211…6304XXXX' }],
+      ['billing.bank_accounts', { span: true, rows: 3, placeholder: 'BCA | 1234567890 | PT Nama Usaha' }],
+      'billing.unique_code', 'billing.payment_hours',
+      ['billing.manual_instructions', { span: true, rows: 2, placeholder: 'mis. Verifikasi pukul 08.00–21.00 WIB.' }]], manualExtra),
+    section('Midtrans (opsional)', 'Checkout otomatis via Midtrans Snap — dipakai bila metode pembayaran = Midtrans.', ['billing.midtrans_production', 'billing.midtrans_server_key', 'billing.midtrans_client_key'], midtransExtra),
     h('div', { class: 'grid cols-2' },
       section('Riset web', 'Dipakai skill Riset untuk sumber terkini.', [['research.provider', { labels: { none: 'Nonaktif', searxng: 'SearXNG (self-host)', tavily: 'Tavily', brave: 'Brave Search' } }], ['research.url', { span: true, placeholder: 'https://search.contoh.id' }], 'research.key', 'research.max_results']),
       section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size'])),
@@ -3539,6 +3574,222 @@ async function serverReadiness() {
           if (i.route) { li.tabIndex = 0; li.setAttribute('role', 'link'); li.addEventListener('click', () => navigate(i.route)); li.addEventListener('keydown', (e) => { if (e.key === 'Enter') navigate(i.route); }); }
           return li;
         })))))));
+}
+/* ================================================================
+ * Pembayaran manual: QRIS (DANA/merchant, nominal otomatis) dan transfer bank.
+ * Pelanggan: dialog bayar + unggah bukti. Admin: verifikasi bukti → paket aktif.
+ * ================================================================ */
+
+async function uploadForm(action, fields, fileField, file) {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(fields)) data.append(key, value);
+  data.append(fileField, file, file.name);
+  const response = await fetch('?action=' + action, {
+    method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': state.csrf }, body: data,
+  });
+  const result = await parseApiResponse(response);
+  if (result && typeof result.csrf === 'string' && result.csrf) state.csrf = result.csrf;
+  return result;
+}
+
+const PAY_STATE = {
+  awaiting_payment: ['Menunggu pembayaran', 'info'],
+  review: ['Bukti sedang diverifikasi', 'warning'],
+  paid: ['Lunas', 'success'],
+  closed: ['Dibatalkan / kedaluwarsa', ''],
+};
+
+function invoiceState(r) {
+  if (r.status === 'paid') return 'paid';
+  if (r.status !== 'open') return 'closed';
+  return r.proof_uploaded_at ? 'review' : 'awaiting_payment';
+}
+
+/** Dialog pembayaran manual untuk satu invoice. onChange dipanggil setelah bukti terkirim / invoice dibatalkan. */
+function paymentDialog(inv, onChange) {
+  const urls = [];
+  let method = inv.qris ? 'qris' : 'transfer';
+  const amountText = String(inv.amount_minor);
+  const [stateLabel, stateTone] = PAY_STATE[inv.state] || [inv.state, ''];
+
+  const amount = h('div', { class: 'pay-amount' },
+    h('small', { text: 'Total bayar' }),
+    h('div', { class: 'pay-amount-row' },
+      h('strong', { text: fmtMoney(inv.amount_minor, inv.currency) }),
+      btn('Salin nominal', { icon: 'copy', class: 'sm ghost', onClick: () => copyText(amountText, 'Nominal ' + amountText + ' disalin.') })),
+    inv.unique_code ? h('small', { class: 'muted', text: 'Termasuk kode unik ' + fmtMoney(inv.unique_code, inv.currency) + ' — bayar tepat sampai 3 digit terakhir agar cepat terverifikasi.' }) : null,
+    h('div', { class: 'row wrap' }, badge(stateLabel, stateTone), inv.plan ? badge(inv.plan.name + ' · ' + inv.months + ' bulan', 'accent', true) : null,
+      inv.state === 'awaiting_payment' ? h('small', { class: 'muted', text: 'Bayar sebelum ' + fmtDate(inv.due_at) }) : null));
+
+  const notes = [];
+  if (inv.state === 'review') notes.push(callout('info', 'hourglass-half', 'Bukti bayar sedang diverifikasi', 'Admin akan memeriksa pembayaran Anda. Paket aktif otomatis setelah dikonfirmasi.'));
+  if (inv.state === 'paid') notes.push(callout('success', 'circle-check', 'Pembayaran diterima', 'Terima kasih! Paket workspace sudah aktif.'));
+  if (inv.state === 'closed') notes.push(callout('warning', 'ban', 'Invoice tidak aktif', 'Invoice ini dibatalkan atau kedaluwarsa. Pilih paket lagi untuk membuat invoice baru.'));
+  if (inv.state === 'awaiting_payment' && inv.review_note) notes.push(callout('danger', 'triangle-exclamation', 'Bukti sebelumnya ditolak', inv.review_note));
+
+  /* --- QRIS */
+  const qrImg = h('img', { class: 'qris-img', alt: 'Kode QRIS untuk ' + fmtMoney(inv.amount_minor, inv.currency), width: 260, height: 260 });
+  const qrBox = h('div', { class: 'qris-box' }, h('div', { class: 'qris-frame' }, qrImg, h('span', { class: 'qris-loading', text: 'Memuat QRIS…' })));
+  let qrBlob = null;
+  const qrPane = inv.qris ? h('div', { class: 'pay-pane' },
+    qrBox,
+    h('div', { class: 'stack sm' },
+      h('strong', { text: inv.qris.merchant || 'QRIS' }),
+      h('ol', { class: 'pay-steps' },
+        h('li', { text: 'Buka DANA, GoPay, OVO, ShopeePay, atau m-banking.' }),
+        h('li', { text: 'Pilih Scan / Bayar QRIS, lalu pindai kode ini.' }),
+        h('li', { text: 'Nominal sudah terisi otomatis — periksa lalu bayar.' }),
+        h('li', { text: 'Simpan tangkapan layar bukti bayar dan unggah di bawah.' })),
+      btn('Unduh QRIS', { icon: 'download', class: 'sm ghost', onClick: () => { if (qrBlob) downloadBlob(qrBlob, 'qris-' + inv.invoice_number + '.png'); } }))) : null;
+  if (qrPane && inv.state === 'awaiting_payment') {
+    apiBlob('billing_qris', { invoice_number: inv.invoice_number }).then((r) => r.blob()).then((blob) => {
+      qrBlob = blob;
+      const url = URL.createObjectURL(blob);
+      urls.push(url);
+      qrImg.src = url;
+      qrBox.classList.add('is-ready');
+    }).catch((error) => { qrBox.replaceChildren(callout('danger', 'circle-exclamation', 'QRIS gagal dimuat', error.message)); });
+  } else if (qrPane) qrBox.replaceChildren(h('p', { class: 'muted', text: 'QRIS hanya ditampilkan untuk invoice yang belum dibayar.' }));
+
+  /* --- transfer bank */
+  const bankPane = inv.banks?.length ? h('div', { class: 'pay-pane bank-list' }, inv.banks.map((b) => h('div', { class: 'bank-row' },
+    h('div', { class: 'bank-logo', 'aria-hidden': 'true' }, icon('building-columns')),
+    h('div', { class: 'stack xs' }, h('strong', { text: b.bank }), h('code', { class: 'mono', text: b.number }), b.name ? h('small', { class: 'muted', text: 'a.n. ' + b.name }) : null),
+    btn('Salin', { icon: 'copy', class: 'sm ghost', onClick: () => copyText(b.number.replace(/\s+/g, ''), 'Nomor rekening ' + b.bank + ' disalin.') })))) : null;
+
+  const panes = h('div', { class: 'pay-panes' });
+  const seg = h('div', { class: 'seg', role: 'tablist' });
+  function show(which) {
+    method = which;
+    panes.replaceChildren(which === 'qris' ? qrPane : bankPane);
+    seg.replaceChildren(...[['qris', 'QRIS', qrPane], ['transfer', 'Transfer bank', bankPane]].filter(([, , pane]) => pane).map(([key, label]) =>
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(method === key), class: method === key ? 'is-active' : '', onclick: () => { show(key); if (methodSel) methodSel.value = key; } }, label)));
+  }
+
+  /* --- unggah bukti */
+  let methodSel = null;
+  let uploadCard = null;
+  if (inv.state === 'awaiting_payment') {
+    methodSel = selectEl([...(qrPane ? [['qris', 'QRIS']] : []), ...(bankPane ? [['transfer', 'Transfer bank']] : [])], method);
+    const fileInp = input('file', { accept: 'image/jpeg,image/png,image/webp,application/pdf', 'aria-label': 'File bukti bayar' });
+    const note = input('text', { maxLength: 255, placeholder: 'mis. dibayar dari DANA a.n. Budi' });
+    const send = btn('Kirim bukti bayar', { icon: 'paper-plane', class: 'primary', onClick: async () => {
+      const file = fileInp.files?.[0];
+      if (!file) { toast('Pilih file bukti bayar terlebih dahulu.', 'warning'); return; }
+      if (file.size > 5 * 1024 * 1024) { toast('Ukuran maksimal 5 MB.', 'warning'); return; }
+      const result = await uploadForm('billing_proof_upload', { invoice_number: inv.invoice_number, method: methodSel.value, note: note.value.trim() }, 'proof', file);
+      toast('Bukti bayar terkirim. Kami akan memverifikasi secepatnya.', 'success');
+      modal.close();
+      onChange?.(result.invoice);
+    } });
+    uploadCard = h('div', { class: 'pay-upload stack' },
+      h('h3', { text: 'Sudah bayar? Unggah bukti' }),
+      h('div', { class: 'settings-grid' }, field('Metode', methodSel), field('Catatan (opsional)', note), h('div', { class: 'span-2' }, field('Bukti bayar (JPG/PNG/PDF, maks. 5 MB)', fileInp))),
+      h('div', { class: 'form-actions' }, send));
+  }
+
+  if (qrPane || bankPane) show(method);
+  const body = h('div', { class: 'stack' },
+    amount, ...notes,
+    inv.state === 'awaiting_payment' && (qrPane || bankPane) ? h('div', { class: 'stack' }, qrPane && bankPane ? seg : null, panes) : null,
+    inv.state === 'awaiting_payment' && !qrPane && !bankPane ? callout('warning', 'circle-exclamation', 'Metode pembayaran belum diatur', 'Hubungi admin.') : null,
+    inv.instructions ? h('p', { class: 'pay-instructions', text: inv.instructions }) : null,
+    uploadCard);
+
+  const actions = [];
+  if (inv.state === 'awaiting_payment') actions.push({ label: 'Batalkan invoice', class: 'ghost danger-text', onClick: async () => {
+    if (!(await confirmDialog({ title: 'Batalkan invoice?', text: 'Invoice ' + inv.invoice_number + ' tidak dapat dipakai lagi. Anda bisa membuat invoice baru kapan saja.', confirmLabel: 'Batalkan invoice', danger: true }))) return false;
+    await api('billing_invoice_cancel', { invoice_number: inv.invoice_number });
+    toast('Invoice dibatalkan.', 'success');
+    onChange?.(null);
+    return true;
+  } });
+  actions.push({ label: 'Tutup', class: 'ghost' });
+  const modal = openModal({
+    title: 'Invoice ' + inv.invoice_number, desc: 'Bayar via QRIS (DANA & e-wallet lain) atau transfer bank.', icon: 'qrcode', wide: true, body, actions,
+    onClose: () => urls.forEach((url) => URL.revokeObjectURL(url)),
+  });
+  return modal;
+}
+
+async function openInvoice(number, onChange) {
+  const { invoice } = await api('billing_invoice', { invoice_number: number });
+  paymentDialog(invoice, onChange);
+}
+
+/* ---------- admin: verifikasi pembayaran */
+async function adminPayments(ctx) {
+  let filter = 'review';
+  const holder = h('div', { class: 'stack' });
+  const seg = h('div', { class: 'seg' });
+  const labels = [['review', 'Perlu verifikasi'], ['open', 'Belum bayar'], ['paid', 'Lunas'], ['all', 'Semua']];
+  let data = await api('admin_payment_list', { filter });
+
+  async function load() {
+    data = await api('admin_payment_list', { filter });
+    render();
+  }
+  async function viewProof(r) {
+    const blob = await (await apiBlob('admin_payment_proof', { id: r.id })).blob();
+    const url = URL.createObjectURL(blob);
+    const pdf = blob.type === 'application/pdf';
+    openModal({
+      title: 'Bukti bayar ' + r.invoice_number, desc: (r.customer || '') + ' · ' + fmtMoney(r.amount_minor, r.currency) + (r.pay_method ? ' · ' + (r.pay_method === 'qris' ? 'QRIS' : 'Transfer') : ''),
+      icon: 'receipt', wide: true,
+      body: h('div', { class: 'stack' },
+        r.payer_note ? callout('info', 'comment', 'Catatan pelanggan', r.payer_note) : null,
+        pdf ? h('iframe', { class: 'proof-frame', src: url, title: 'Bukti bayar PDF' }) : h('img', { class: 'proof-img', src: url, alt: 'Bukti bayar ' + r.invoice_number })),
+      actions: [
+        { label: 'Unduh', icon: 'download', class: 'ghost', onClick: () => { downloadBlob(blob, 'bukti-' + r.invoice_number + (pdf ? '.pdf' : '.jpg')); return false; } },
+        { label: 'Tutup', class: 'ghost' },
+      ],
+      onClose: () => URL.revokeObjectURL(url),
+    });
+  }
+  async function confirmPay(r) {
+    const ok = await confirmDialog({
+      title: 'Konfirmasi pembayaran?', iconName: 'circle-check',
+      text: 'Pastikan dana ' + fmtMoney(r.amount_minor, r.currency) + ' sudah masuk (cek mutasi DANA/rekening). Paket ' + (r.plan || '') + ' ' + r.months + ' bulan untuk ' + r.workspace + ' akan langsung aktif.',
+      confirmLabel: 'Ya, sudah diterima',
+    });
+    if (!ok) return;
+    const result = await api('admin_payment_confirm', { id: r.id });
+    toast('Pembayaran dikonfirmasi. Paket aktif hingga ' + fmtDate(result.current_period_end, false) + '.', 'success');
+    await load();
+  }
+  async function rejectPay(r) {
+    const reason = await promptDialog({ title: 'Tolak bukti bayar', label: 'Alasan (dikirim ke pelanggan)', placeholder: 'mis. Nominal tidak sesuai / bukti tidak terbaca', confirmLabel: 'Tolak bukti', maxLength: 255 });
+    if (!reason) return;
+    await api('admin_payment_reject', { id: r.id, reason });
+    toast('Bukti ditolak. Pelanggan dapat mengunggah ulang.', 'success');
+    await load();
+  }
+
+  function render() {
+    seg.replaceChildren(...labels.map(([value, label]) => h('button', { type: 'button', class: filter === value ? 'is-active' : '', onclick: () => { filter = value; load().catch(reportError); } },
+      label + (value === 'review' && data.awaiting_review ? ' (' + data.awaiting_review + ')' : ''))));
+    if (!data.invoices.length) {
+      holder.replaceChildren(emptyState('receipt', filter === 'review' ? 'Tidak ada bukti bayar yang menunggu' : 'Belum ada invoice', filter === 'review' ? 'Bukti bayar baru dari pelanggan akan muncul di sini.' : null));
+      return;
+    }
+    holder.replaceChildren(table([
+      { label: 'Invoice', render: (r) => h('div', { class: 'stack xs' }, h('code', { class: 'mono', text: r.invoice_number }), h('small', { class: 'muted', text: r.customer || '—' })) },
+      { label: 'Workspace · paket', render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: r.workspace }), h('small', { class: 'muted', text: (r.plan || '—') + ' · ' + r.months + ' bln' })) },
+      { label: 'Jumlah', num: true, render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: fmtMoney(r.amount_minor, r.currency) }), r.unique_code ? h('small', { class: 'muted', text: 'kode unik ' + r.unique_code }) : null) },
+      { label: 'Metode', render: (r) => r.pay_method ? badge(r.pay_method === 'qris' ? 'QRIS' : 'Transfer', 'accent', true) : '—' },
+      { label: 'Status', render: (r) => { const [label, tone] = PAY_STATE[invoiceState(r)]; return h('div', { class: 'stack xs' }, badge(label, tone), r.proof_uploaded_at ? h('small', { class: 'muted', text: 'bukti ' + relTime(r.proof_uploaded_at) }) : r.review_note ? h('small', { class: 'muted', text: 'ditolak: ' + r.review_note }) : null); } },
+      { label: '', render: (r) => h('div', { class: 'row end' },
+        r.proof_mime ? btn('Bukti', { icon: 'eye', class: 'sm ghost', onClick: () => viewProof(r) }) : null,
+        invoiceState(r) === 'review' ? btn('Tolak', { icon: 'xmark', class: 'sm ghost', onClick: () => rejectPay(r) }) : null,
+        r.status === 'open' ? btn('Konfirmasi', { icon: 'check', class: 'sm primary', onClick: () => confirmPay(r) }) : null) },
+    ], data.invoices));
+  }
+  render();
+  return [
+    !data.configured ? callout('warning', 'qrcode', 'Pembayaran manual belum aktif', 'Isi QRIS DANA dan/atau rekening bank di Pengaturan sistem → Pembayaran, dan pilih metode "Manual".') : null,
+    callout('info', 'circle-info', 'Cara verifikasi', 'Cocokkan nominal (termasuk kode unik) dengan mutasi DANA Bisnis / rekening bank Anda, lalu klik Konfirmasi. "Belum bayar" juga dapat dikonfirmasi bila dana masuk tanpa bukti.'),
+    card('Invoice pembayaran manual', 'Bukti bayar disimpan privat dan hanya dapat dilihat admin.', h('div', { class: 'stack' }, h('div', { class: 'toolbar' }, seg, h('div', { class: 'spacer' }), btn('Muat ulang', { icon: 'rotate', class: 'sm ghost', onClick: load })), holder)),
+  ].filter(Boolean);
 }
 /* ---------------------------------------------------------------- boot & router */
 

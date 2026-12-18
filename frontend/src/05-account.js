@@ -326,18 +326,19 @@ function planCard(plan, currentCode, footer = null) {
 }
 
 /** Tombol checkout per paket (bulanan/tahunan) → halaman pembayaran gateway. */
-function checkoutButtons(plan, billing, currentCode) {
+function checkoutButtons(plan, billing, currentCode, onChange) {
   if (!billing?.checkout_enabled || !(Number(plan.price_minor) > 0)) return null;
   const discount = Number(billing.yearly_discount_pct) || 0;
   const yearly = Math.round(Number(plan.price_minor) * 12 * (100 - Math.min(50, discount)) / 100);
   const go = async (months) => {
     const result = await api('billing_checkout', { plan_code: plan.code, months });
+    if (result.mode === 'manual') { paymentDialog(result.invoice, onChange); onChange?.(); return; }
     sessionStorage.setItem('chatai-checkout', result.order_id);
     location.href = result.redirect_url;
   };
   const renew = plan.code === currentCode;
   return h('div', { class: 'plan-actions' },
-    btn((renew ? 'Perpanjang' : 'Pilih') + ' 1 bulan', { icon: 'credit-card', class: 'sm ' + (renew ? '' : 'primary'), onClick: () => go(1) }),
+    btn((renew ? 'Perpanjang' : 'Pilih') + ' 1 bulan', { icon: billing.checkout_mode === 'manual' ? 'qrcode' : 'credit-card', class: 'sm ' + (renew ? '' : 'primary'), onClick: () => go(1) }),
     btn('12 bulan · ' + fmtMoney(yearly, plan.currency) + (discount ? ' (hemat ' + discount + '%)' : ''), { icon: 'calendar', class: 'sm ghost', onClick: () => go(12) }));
 }
 
@@ -423,6 +424,7 @@ async function showWorkspacePage() {
   });
 
   const sub = billing?.subscription;
+  const reloadPage = () => { showWorkspacePage().catch(reportError); };
   body.replaceChildren(h('div', { class: 'stack lg' },
     h('div', { class: 'section-title' },
       h('div', null, h('h2', { text: data.workspace.name }), h('p', null, 'Peran Anda: ', badge(data.workspace.role, 'accent', true), ' · ', String((data.members || []).length), ' anggota · ', String((wsList.workspaces || []).length), ' workspace tersedia')),
@@ -435,14 +437,16 @@ async function showWorkspacePage() {
       } })),
     canManage && billing ? card('Paket langganan', sub ? 'Status: ' + sub.status + (sub.current_period_end ? ' · periode berakhir ' + fmtDate(sub.current_period_end, false) : '') : 'Workspace belum memiliki paket.', h('div', { class: 'stack' },
       !billing.checkout_enabled ? callout('info', 'credit-card', 'Checkout belum aktif', 'Gateway pembayaran: ' + billing.gateway_status + '. Hubungi admin untuk perubahan paket.') : null,
-      h('div', { class: 'plan-grid' }, (billing.plans || []).map((plan) => planCard(plan, sub?.plan_code, checkoutButtons(plan, billing, sub?.plan_code)))),
+      billing.checkout_mode === 'manual' ? callout('info', 'qrcode', 'Bayar dengan QRIS atau transfer bank', 'Pilih paket → bayar via QRIS (DANA, GoPay, OVO, m-banking) atau transfer → unggah bukti. Paket aktif setelah diverifikasi admin.') : null,
+      h('div', { class: 'plan-grid' }, (billing.plans || []).map((plan) => planCard(plan, sub?.plan_code, checkoutButtons(plan, billing, sub?.plan_code, reloadPage)))),
       (billing.invoices || []).length ? table([
         { label: 'Invoice', render: (r) => h('code', { class: 'mono', text: r.invoice_number }) },
         { label: 'Periode', render: (r) => (r.months || 1) + ' bulan' },
         { label: 'Jumlah', num: true, render: (r) => fmtMoney(r.amount_minor, r.currency) },
-        { label: 'Status', render: (r) => badge({ paid: 'Lunas', open: 'Menunggu bayar', void: 'Batal', refunded: 'Refund' }[r.status] || r.status, { paid: 'success', open: 'info', refunded: 'warning' }[r.status] || '') },
+        { label: 'Status', render: (r) => r.gateway === 'manual' ? badge(...PAY_STATE[invoiceState(r)]) : badge({ paid: 'Lunas', open: 'Menunggu bayar', void: 'Batal', refunded: 'Refund' }[r.status] || r.status, { paid: 'success', open: 'info', refunded: 'warning' }[r.status] || '') },
         { label: 'Dibuat', render: (r) => fmtDate(r.created_at, false) },
-        { label: '', render: (r) => r.status === 'open' && /^https:\/\//.test(r.checkout_url || '') ? h('a', { class: 'btn sm primary', href: r.checkout_url, rel: 'noopener' }, icon('credit-card'), h('span', { text: 'Lanjutkan bayar' })) : null },
+        { label: '', render: (r) => r.gateway === 'manual' ? btn(r.status === 'open' && !r.proof_uploaded_at ? 'Bayar' : 'Detail', { icon: r.status === 'open' && !r.proof_uploaded_at ? 'qrcode' : 'receipt', class: 'sm ' + (r.status === 'open' && !r.proof_uploaded_at ? 'primary' : 'ghost'), onClick: () => openInvoice(r.invoice_number, reloadPage) })
+          : r.status === 'open' && /^https:\/\//.test(r.checkout_url || '') ? h('a', { class: 'btn sm primary', href: r.checkout_url, rel: 'noopener' }, icon('credit-card'), h('span', { text: 'Lanjutkan bayar' })) : null },
       ], billing.invoices) : null)) : null,
     card('Anggota', 'Owner terakhir tidak dapat dikeluarkan.', membersTable),
     canManage ? card('Undang anggota', 'Buat token undangan untuk rekan tim.', inviteForm) : null,

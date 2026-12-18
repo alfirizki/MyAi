@@ -66,6 +66,9 @@ $RECYCLE.BIN/
 /writable/uploads/*
 !/writable/uploads/index.html
 
+/writable/payments/*
+!/writable/payments/index.html
+
 /writable/debugbar/*
 !/writable/debugbar/index.html
 
