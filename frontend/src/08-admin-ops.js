@@ -69,6 +69,13 @@ async function adminSystem(ctx) {
     if (!Object.keys(values).length && !clear.length) { toast('Tidak ada perubahan.', 'info'); return; }
     await api('admin_settings_save', { values, clear });
     toast('Pengaturan disimpan.', 'success');
+    if ('app.name' in values) {
+      const ses = await api('session');
+      state.app = ses.app || state.app;
+      if (ses.csrf) state.csrf = ses.csrf;
+      adminUI = null;
+      return renderRoute();
+    }
     state.mail = null;
     ctx.reload();
   }
@@ -123,7 +130,10 @@ async function adminSystem(ctx) {
   const metricsExtra = h('div', { class: 'stack' }, callout('info', 'chart-line', 'Endpoint Prometheus', 'GET ' + location.origin + '/metrics dengan header "Authorization: Bearer <token>". Kosong = endpoint nonaktif (404).'));
 
   return [
-    section('Umum', 'Registrasi dan kontak publik.', [['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
+    section('Aplikasi', 'Nama aplikasi tampil di judul halaman, landing page, menu, email, PWA, dokumen, dan kwitansi. Versi terpasang: ' + (appVersion() || '—') + '.', [
+      ['app.name', { placeholder: 'Chat AI', hint: 'Maks. 40 karakter. Kosongkan untuk memakai nama bawaan.' }],
+      ['app.tagline', { span: true, placeholder: 'Asisten AI untuk dokumen, riset, kode & gambar', hint: 'Judul besar dan deskripsi landing page (maks. 160 karakter).' }],
+      ['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
     section('Login Google', 'Tombol "Masuk dengan Google" tampil di halaman masuk & daftar setelah Client ID dan Secret diisi.', [['auth.google_client_id', { span: true, placeholder: '1234567890-abc.apps.googleusercontent.com' }], ['auth.google_client_secret', { span: true }]], googleExtra),
     section('Email (SMTP)', 'Menimpa konfigurasi .env bila diisi. Password disimpan terenkripsi.', ['mail.host', 'mail.port', ['mail.crypto', { labels: { tls: 'STARTTLS (587)', ssl: 'SSL/TLS (465)', '': 'Tanpa enkripsi' } }], 'mail.user', 'mail.pass', 'mail.from_email', 'mail.from_name'], mailExtra),
     section('Pembayaran', 'QRIS DANA dan transfer bank dengan verifikasi bukti bayar oleh admin.', [

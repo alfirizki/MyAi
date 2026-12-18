@@ -68,7 +68,7 @@ final class Mailer
             'protocol' => $c['protocol'], 'SMTPHost' => $c['SMTPHost'], 'SMTPPort' => $c['SMTPPort'], 'SMTPUser' => $c['SMTPUser'],
             'SMTPPass' => $c['SMTPPass'], 'SMTPCrypto' => $c['SMTPCrypto'], 'SMTPTimeout' => 15, 'mailType' => 'text', 'charset' => 'UTF-8', 'CRLF' => "\r\n", 'newline' => "\r\n",
         ]);
-        $email->setFrom($c['fromEmail'], $c['fromName'] ?: config(\Config\ChatAI::class)->appName);
+        $email->setFrom($c['fromEmail'], $c['fromName'] ?: \App\Libraries\Util::appName());
         $email->setTo($to);
         $email->setSubject($subject);
         $email->setMessage($text);

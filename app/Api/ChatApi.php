@@ -15,6 +15,7 @@ use App\Libraries\StreamStopped;
 use App\Libraries\Skills;
 use App\Libraries\RateLimiter;
 use App\Libraries\Util;
+use App\Libraries\Workspaces;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\ChatAI;
 
@@ -256,11 +257,12 @@ class ChatApi extends BaseApi
     /** Daftar skill aktif untuk composer. */
     public function skills(): array
     {
-        $this->user();
+        $user = $this->user();
         $rows = $this->db->table('skills')->where('active', 1)->orderBy('sort_order')->get()->getResultArray();
+        $ws = Workspaces::current($user);
 
         return ['skills' => array_map([Skills::class, 'publicView'], $rows), 'research_live' => Research::configured(), 'image_ready' => Settings::get('image.model') !== '',
-            'models' => self::selectableModels()];
+            'models' => self::selectableModels(), 'model_choice' => Entitlements::feature((int) $ws['id'], 'model_choice')['enabled']];
     }
 
     /** Model yang boleh dipilih pengguna (aktif, provider aktif, ditandai dapat dipilih). */
@@ -428,6 +430,9 @@ class ChatApi extends BaseApi
             ->join('providers p', 'p.id = m.provider_id')->where(['m.active' => 1, 'p.active' => 1]);
         $modelId = (int) $this->int('model_id', 0);
         $model = null;
+        if ($modelId > 0 && ! Entitlements::feature($wsId, 'model_choice')['enabled']) {
+            throw new ApiException('Pilih model tidak tersedia di paket workspace Anda — model dipilih otomatis. Tingkatkan paket untuk memilih model.', 403, ['feature' => 'model_choice']);
+        }
         if ($modelId > 0) {
             $model = $models()->where('m.id', $modelId)->groupStart()->where('m.user_selectable', 1)->orWhere('m.is_default', 1)->groupEnd()->get()->getRowArray();
             if (! $model) {

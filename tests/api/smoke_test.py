@@ -130,6 +130,9 @@ def main():
         'billing.bank_accounts': 'BCA | 1234567890 | PT Uji', 'billing.business_name': 'PT Uji Otomatis'}})
     check(code == 200, 'simpan pengaturan pembayaran', j)
 
+    code, j = A.call('admin_settings_save', {'values': {'app.name': '<b>x</b>'}})
+    check(code == 422, 'nama aplikasi dengan tanda < > ditolak', j)
+
     # ---------------------------------------------------------------- provider tiruan & chat
     code, j = A.call('admin_list')
     mock = [m for m in j.get('models', []) if m.get('upstream') == 'mock-chat']
@@ -141,6 +144,16 @@ def main():
     if mock:
         code, j = A.call('model_default', {'id': mock[0]['id']})
         check(code == 200, 'set model default', j)
+    code, body, _ = A._open(urllib.request.Request(BASE + 'manifest.webmanifest'))
+    try:
+        man = json.loads(body)
+    except ValueError:
+        man = {}
+    check(code == 200 and man.get('name'), 'manifest dinamis memakai nama aplikasi', body[:200])
+    code, body, _ = Client()._open(urllib.request.Request(BASE))
+    html = body.decode('utf-8', 'replace')
+    check(code == 200 and 'landing-data' in html and 'id="harga"' in html and (not mock or str(mock[0].get('label') or mock[0].get('name') or '') in html),
+          'landing page memuat paket & model dari admin', code)
     code, j = A.call('chat', {'text': 'Halo dari tes otomatis', 'attachment_ids': []})
     check(code == 200 and j.get('uuid') and 'Halo dari tes otomatis' in (j.get('answer') or ''), 'chat admin dijawab provider', j)
 
@@ -215,6 +228,19 @@ def main():
           and next(f for f in d['features'] if f['key'] == 'api_access')['enabled'] is False, 'dasbor member', d)
     code, q = U.call('token_status')
     check(code == 200 and q.get('workspace', {}).get('limit') == 100000 and q['workspace']['wallet'] >= pack['tokens'], 'kuota sidebar: paket workspace', q)
+
+    # paket Free: tidak bisa memilih model dan tidak bisa membuat API key
+    code, j = U.call('skill_list')
+    check(code == 200 and j.get('model_choice') is False, 'Free: model_choice nonaktif', j)
+    if mock:
+        code, j = U.call('chat', {'text': 'pilih model', 'attachment_ids': [], 'model_id': mock[0]['id']})
+        check(code == 403 and j.get('feature') == 'model_choice', 'Free: chat dengan model pilihan ditolak 403', j)
+    code, j = U.call('chat', {'text': 'Halo dengan model default', 'attachment_ids': []})
+    check(code == 200 and j.get('answer'), 'Free: chat tanpa memilih model tetap jalan', j)
+    code, j = U.call('api_key_create', {'name': 'kunci free'})
+    check(code == 403, 'Free: membuat API key ditolak 403', j)
+    code, j = U.call('session', get=True)
+    check(code == 200 and (j.get('app') or {}).get('version'), 'sesi menyertakan versi aplikasi', j.get('app'))
 
     # batas per workspace: voucher yang sama untuk paket lain di workspace ini ditolak
     code, j = U.call('store_buy_tokens', {'pack_code': next((p['code'] for p in store['packs'] if p['code'] != pack['code']), pack['code']), 'voucher': vcode})

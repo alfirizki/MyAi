@@ -18,7 +18,7 @@ class AuthApi extends BaseApi
     public function session(): array
     {
         return ['csrf' => Csrf::token(), 'user' => Auth::publicUser(Auth::user()),
-            'app' => ['name' => config(\Config\ChatAI::class)->appName, 'registration_open' => (bool) \App\Libraries\Settings::get('app.registration_open'),
+            'app' => ['name' => \App\Libraries\Util::appName(), 'version' => \App\Libraries\Version::current(), 'registration_open' => (bool) \App\Libraries\Settings::get('app.registration_open'),
                 'google_login' => \App\Libraries\GoogleAuth::configured()]];
     }
 
@@ -205,9 +205,9 @@ class AuthApi extends BaseApi
         ]);
         $link = rtrim(base_url(), '/') . '/#' . $type . '=' . $token;
         if ($type === 'reset') {
-            Mailer::send($user['email'], 'Reset kata sandi ' . $cfg->appName, "Kami menerima permintaan reset kata sandi.\n\nBuka tautan berikut (berlaku 1 jam, sekali pakai):\n{$link}\n\nAbaikan email ini jika Anda tidak memintanya.");
+            Mailer::send($user['email'], 'Reset kata sandi ' . \App\Libraries\Util::appName(), "Kami menerima permintaan reset kata sandi.\n\nBuka tautan berikut (berlaku 1 jam, sekali pakai):\n{$link}\n\nAbaikan email ini jika Anda tidak memintanya.");
         } else {
-            Mailer::send($user['email'], 'Verifikasi email ' . $cfg->appName, "Konfirmasi alamat email Anda dengan membuka tautan berikut (berlaku 24 jam):\n{$link}");
+            Mailer::send($user['email'], 'Verifikasi email ' . \App\Libraries\Util::appName(), "Konfirmasi alamat email Anda dengan membuka tautan berikut (berlaku 24 jam):\n{$link}");
         }
     }
 

@@ -175,6 +175,17 @@ final class Updater
         return $data;
     }
 
+    /** Isi satu file teks dari repo pada commit tertentu (maks. 256 KiB). */
+    private static function githubFile(string $path, string $sha, array $cfg): string
+    {
+        $data = self::github('/contents/' . $path . '?ref=' . rawurlencode($sha), $cfg, 10);
+        if (($data['encoding'] ?? '') !== 'base64' || (int) ($data['size'] ?? 0) > 262144) {
+            return '';
+        }
+
+        return (string) base64_decode((string) ($data['content'] ?? ''), false);
+    }
+
     private static function commitView(array $c, array $cfg): array
     {
         $msg = (string) ($c['commit']['message'] ?? '');
@@ -217,6 +228,18 @@ final class Updater
             } else {
                 $list = self::github('/commits?sha=' . rawurlencode($cfg['branch']) . '&per_page=10', $cfg);
                 $result['commits'] = array_map(static fn ($c) => self::commitView($c, $cfg), array_values(array_filter($list, 'is_array')));
+            }
+            // Versi (file VERSION) dan catatan rilis (CHANGELOG.md) di commit terbaru; opsional.
+            $result['latest']['version'] = null;
+            $result['notes'] = [];
+            try {
+                $ver = trim(self::githubFile('VERSION', $latest['sha'], $cfg));
+                if (Version::valid($ver)) {
+                    $result['latest']['version'] = $ver;
+                    $result['notes'] = Version::notesBetween(self::githubFile('CHANGELOG.md', $latest['sha'], $cfg), Version::current(), $ver);
+                }
+            } catch (\Throwable $e) {
+                // repo tanpa VERSION/CHANGELOG: tetap pakai daftar commit
             }
         } catch (ApiException $e) {
             $state = self::patchState(static function ($s) use ($e) {
@@ -272,7 +295,7 @@ final class Updater
         return [
             'repo' => $cfg['repo'], 'branch' => $cfg['branch'], 'method' => self::method(), 'web_enabled' => $cfg['web'],
             'token_set' => $cfg['token'] !== '', 'auto_check' => $cfg['auto'],
-            'installed' => ['sha' => $installed] + array_intersect_key($state['installed'] ?? [], array_flip(['title', 'date', 'installed_at'])),
+            'installed' => ['sha' => $installed, 'version' => Version::current()] + array_intersect_key($state['installed'] ?? [], array_flip(['title', 'date', 'installed_at'])),
             'check' => $check, 'available' => $available,
             'job' => self::jobView($state['job'] ?? null),
             'snapshots' => self::snapshots(),

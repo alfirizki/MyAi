@@ -1,7 +1,7 @@
 /* ---------------------------------------------------------------- boot & router */
 
 function bootScreen() {
-  appRoot.replaceChildren(h('div', { class: 'boot' }, h('div', { class: 'boot-inner' }, h('div', { class: 'spinner' }), h('span', { text: 'Memuat Chat AI…' }))));
+  appRoot.replaceChildren(h('div', { class: 'boot' }, h('div', { class: 'boot-inner' }, h('div', { class: 'spinner' }), h('span', { text: 'Memuat…' }))));
 }
 
 function fatalScreen(error, retry) {

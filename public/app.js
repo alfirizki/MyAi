@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-18T14:50:01Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-18T15:19:22Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -425,6 +425,10 @@ async function mailStatus(force = false) {
   return state.mail;
 }
 
+/** Nama & versi aplikasi dari server (Pengaturan sistem → Aplikasi). */
+function appName() { return state.app?.name || 'Chat AI'; }
+function appVersion() { return state.app?.version ? 'v' + state.app.version : ''; }
+
 /** Menormalkan bentuk kuota (token_status / result.quota). */
 function normalizeQuota(value) {
   const q = normalizeQuotaBase(value);
@@ -836,7 +840,7 @@ function renderMarkdown(source) {
 
 function authShell(content) {
   const hero = h('aside', { class: 'auth-hero' },
-    h('a', { class: 'logo', href: '/', title: 'Beranda' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), 'Chat AI'),
+    h('a', { class: 'logo', href: '/', title: 'Beranda' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), appName()),
     h('div', null,
       h('h1', { text: 'Asisten AI untuk tim Anda — aman, terukur, siap kerja.' }),
       h('p', { class: 'lead', text: 'Ajukan pertanyaan, analisis dokumen, dan hasilkan file kerja dalam satu percakapan.' })),
@@ -845,7 +849,7 @@ function authShell(content) {
       heroFeature('wand-magic-sparkles', 'Skill AI spesialis', 'UI frontend, presentasi, Office, riset web, gambar, backend, dan analisis file.'),
       heroFeature('file-export', 'Hasilkan file siap pakai', 'Buat TXT, PDF, DOCX, XLSX, PPTX, atau HTML langsung dari chat.'),
       heroFeature('shield-halved', 'Keamanan berlapis', 'Enkripsi kunci provider, 2FA Authenticator, dan kontrol sesi perangkat.')),
-    h('div', { class: 'hero-foot', text: '© ' + new Date().getFullYear() + ' Chat AI · Data Anda privat dan hanya dapat diakses pemiliknya.' }));
+    h('div', { class: 'hero-foot', text: '© ' + new Date().getFullYear() + ' ' + appName() + ' · Data Anda privat dan hanya dapat diakses pemiliknya.' }));
   const panel = h('main', { class: 'auth-panel' }, themeToggleButton(), content);
   appRoot.replaceChildren(h('div', { class: 'auth-page' }, hero, panel));
 }
@@ -856,7 +860,7 @@ function heroFeature(iconName, title, text) {
 
 function authCardBase(title, subtitle) {
   return h('div', { class: 'auth-card' },
-    h('div', { class: 'logo mobile-logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), 'Chat AI'),
+    h('div', { class: 'logo mobile-logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), appName()),
     h('h2', { text: title }), h('p', { text: subtitle }));
 }
 
@@ -1041,13 +1045,14 @@ async function mountChat() {
     skill: null,
     streamOk: true,
     models: skillData.models || [],
+    modelChoice: skillData.model_choice !== false,
     modelId: null,
     abort: null,
     searchResults: null,
   };
   {
     const saved = Number(localStorage.getItem(MODEL_KEY) || 0);
-    ui.modelId = ui.models.some((m) => m.id === saved) ? saved : null;
+    ui.modelId = ui.modelChoice && ui.models.some((m) => m.id === saved) ? saved : null;
   }
   const skillByCode = (code) => ui.skills.find((item) => item.code === code) || null;
 
@@ -1063,7 +1068,7 @@ async function mountChat() {
   const sidebar = h('aside', { class: 'sidebar', id: 'chat-sidebar' },
     h('div', { class: 'sidebar-top' },
       h('div', { class: 'sidebar-brand' },
-        h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), 'Chat AI'),
+        h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), appName()),
         themeToggleButton()),
       wsButton,
       btn('Percakapan baru', { icon: 'pen-to-square', class: 'primary block new-chat', onClick: () => newConversation() })),
@@ -1082,6 +1087,7 @@ async function mountChat() {
   const modelBtn = h('button', { type: 'button', class: 'model-pill model-btn', 'aria-haspopup': 'menu', title: 'Pilih model AI' });
   modelBtn.addEventListener('click', () => {
     if (ui.models.length < 2) return;
+    if (!ui.modelChoice) { modelUpgradePrompt(); return; }
     const def = ui.models.find((m) => m.is_default);
     openMenu(modelBtn, [
       { label: 'Otomatis' + (def ? ' (' + def.name + ')' : ''), icon: ui.modelId ? 'circle' : 'circle-check', onClick: () => setModel(null) },
@@ -1089,6 +1095,15 @@ async function mountChat() {
       ...ui.models.map((m) => ({ label: m.name + (m.vision ? ' · gambar' : ''), icon: ui.modelId === m.id ? 'circle-check' : 'circle', onClick: () => setModel(m.id) })),
     ]);
   });
+  function modelUpgradePrompt() {
+    openModal({
+      title: 'Pilih model di paket berbayar', icon: 'lock', desc: 'Paket workspace Anda memakai model otomatis yang dipilih admin.',
+      body: h('div', { class: 'stack' },
+        h('p', { class: 'muted', text: 'Tingkatkan paket untuk memilih sendiri model AI untuk setiap percakapan:' }),
+        h('ul', { class: 'check-list' }, ui.models.map((m) => h('li', null, icon('microchip'), h('span', { text: m.name + (m.vision ? ' · bisa membaca gambar' : '') + (m.is_default ? ' · model otomatis' : '') }))))),
+      actions: [{ label: 'Nanti', class: 'ghost' }, { label: 'Lihat paket', icon: 'crown', class: 'primary', onClick: () => navigate('/?view=toko&tab=plan') }],
+    });
+  }
   function setModel(id) {
     ui.modelId = id;
     if (id) localStorage.setItem(MODEL_KEY, String(id)); else localStorage.removeItem(MODEL_KEY);
@@ -1096,9 +1111,11 @@ async function mountChat() {
   }
   function renderModel() {
     const chosen = ui.models.find((m) => m.id === ui.modelId);
-    modelBtn.replaceChildren(icon('microchip'), h('span', { class: 'pill-text', text: chosen ? chosen.name : 'Model otomatis' }), ui.models.length > 1 ? icon('chevron-down', 'xs') : null);
+    const locked = !ui.modelChoice && ui.models.length > 1;
+    modelBtn.replaceChildren(icon('microchip'), h('span', { class: 'pill-text', text: chosen ? chosen.name : 'Model otomatis' }), locked ? icon('lock', 'xs') : ui.models.length > 1 ? icon('chevron-down', 'xs') : null);
     modelBtn.classList.toggle('is-static', ui.models.length < 2);
-    modelBtn.title = ui.models.length < 2 ? 'Model AI dipilih otomatis oleh admin' : 'Pilih model AI';
+    modelBtn.classList.toggle('is-locked', locked);
+    modelBtn.title = ui.models.length < 2 ? 'Model AI dipilih otomatis oleh admin' : locked ? 'Pilih model tersedia di paket berbayar' : 'Pilih model AI';
   }
   const top = h('header', { class: 'chat-top' }, menuToggle, titleEl, h('div', { class: 'spacer' }), modelBtn, convMenuBtn);
   const messagesInner = h('div', { class: 'messages-inner' });
@@ -1174,7 +1191,7 @@ async function mountChat() {
   userChip.addEventListener('click', () => {
     const pref = getThemePref();
     openMenu(userChip, [
-      { head: { title: state.user.email, sub: state.user.role === 'admin' ? 'Administrator' : 'Pengguna' } },
+      { head: { title: state.user.email, sub: (state.user.role === 'admin' ? 'Administrator' : 'Pengguna') + ' · ' + appName() + (appVersion() ? ' ' + appVersion() : '') } },
       { sep: true },
       { label: 'Dasbor saya', icon: 'chart-pie', onClick: () => navigate('/?view=dasbor') },
       { label: 'Pengaturan akun', icon: 'user-gear', onClick: () => navigate('/?view=akun') },
@@ -1567,7 +1584,7 @@ async function mountChat() {
     }
     if (!uuid) {
       messagesInner.replaceChildren(welcome());
-      document.title = 'Chat AI';
+      document.title = appName();
       return;
     }
     messagesInner.replaceChildren(skeletonRows(4));
@@ -1585,7 +1602,7 @@ async function mountChat() {
         { id: m.id, skill: m.skill, sources: m.sources, feedback: m.feedback, stopped: m.stopped, model: m.model, created_at: m.created_at })));
       if (!result.messages?.length) messagesInner.replaceChildren(welcome());
       refreshActions();
-      document.title = (conv?.title || 'Percakapan') + ' · Chat AI';
+      document.title = (conv?.title || 'Percakapan') + ' · ' + appName();
       scrollBottom(true);
     } catch (error) {
       if (token !== loadToken) return;
@@ -1846,7 +1863,7 @@ async function mountChat() {
         if (pills) fresh.querySelector('.msg-content').after(pills);
         userEl.replaceWith(fresh);
       }
-      notifyAnswer('Jawaban siap · ' + (titleEl.textContent || 'Chat AI'), result.answer, conversationUrl(ui.currentUuid));
+      notifyAnswer('Jawaban siap · ' + (titleEl.textContent || appName()), result.answer, conversationUrl(ui.currentUuid));
     } catch (error) {
       typing.remove();
       if (error.live) { markBroken(error.live, error); return; }
@@ -1907,7 +1924,7 @@ async function mountChat() {
       adoptConversation(result.id, result.uuid);
       adoptUserId(result.user_message_id);
       finishAnswer(result, typing, usedSkill?.code);
-      if (!result.stopped) notifyAnswer('Jawaban siap · ' + (titleEl.textContent || 'Chat AI'), result.answer, conversationUrl(ui.currentUuid));
+      if (!result.stopped) notifyAnswer('Jawaban siap · ' + (titleEl.textContent || appName()), result.answer, conversationUrl(ui.currentUuid));
     } catch (error) {
       typing.remove();
       if (error.live) { markBroken(error.live, error); return; }
@@ -1919,6 +1936,7 @@ async function mountChat() {
         autosize();
       } else sentRef.querySelector('.msg-body').append(h('div', { class: 'msg-error' }, icon('circle-exclamation'), 'Gagal dikirim.'));
       if (error.status === 402 && error.data?.store) { setStatus('warn', error.message); storePrompt(error.message); }
+      else if (error.data?.feature === 'model_choice') { ui.modelChoice = false; setModel(null); setStatus('warn', error.message); }
       else setStatus('error', error.message + ' Jika koneksi terputus, periksa riwayat sebelum mengirim ulang — jawaban mungkin sudah tersimpan.');
       if (wasNew && !messagesInner.childElementCount) messagesInner.replaceChildren(welcome());
     } finally {
@@ -2018,7 +2036,7 @@ async function accountProfile() {
           : callout('warning', 'envelope-circle-check', 'Layanan email belum dikonfigurasi', 'Pengiriman tautan verifikasi dinonaktifkan sampai SMTP/provider email diatur admin.'),
       verified ? null : h('div', null, sendVerify))),
     card('Tampilan', 'Tema disimpan di perangkat ini.', themeSeg),
-    card('Aplikasi & notifikasi', 'Pasang Chat AI sebagai aplikasi (PWA) dan terima notifikasi saat jawaban siap ketika tab tidak aktif.', h('div', { class: 'stack' },
+    card('Aplikasi & notifikasi', 'Pasang ' + appName() + ' sebagai aplikasi (PWA) dan terima notifikasi saat jawaban siap ketika tab tidak aktif.', h('div', { class: 'stack' },
       notificationsSupported()
         ? switchEl(notificationsEnabled(), async (on) => { await setNotifications(on); toast(on ? 'Notifikasi diaktifkan di perangkat ini.' : 'Notifikasi dinonaktifkan.', 'success'); }, 'Notifikasi jawaban di perangkat ini')
         : callout('info', 'bell-slash', 'Notifikasi tidak didukung', 'Browser ini tidak mendukung notifikasi web.'),
@@ -2120,7 +2138,7 @@ function setupTotpDialog() {
       h('div', { class: 'recovery-grid' }, codes.map((c) => h('span', { text: c }))));
     ctx.setActions([
       { label: 'Salin', class: 'ghost', icon: 'copy', onClick: () => { copyText(codes.join('\n'), 'Recovery code disalin.'); return false; } },
-      { label: 'Unduh .txt', class: 'ghost', icon: 'download', onClick: () => { downloadBlob(new Blob(['Recovery code Chat AI (' + state.user.email + ')\n\n' + codes.join('\n') + '\n'], { type: 'text/plain' }), 'chatai-recovery-codes.txt'); return false; } },
+      { label: 'Unduh .txt', class: 'ghost', icon: 'download', onClick: () => { downloadBlob(new Blob(['Recovery code ' + appName() + ' (' + state.user.email + ')\n\n' + codes.join('\n') + '\n'], { type: 'text/plain' }), 'chatai-recovery-codes.txt'); return false; } },
       { label: 'Saya sudah menyimpannya', class: 'primary', onClick: () => { rerenderAccount('keamanan'); } },
     ]);
   }
@@ -2249,16 +2267,17 @@ const FEATURE_LABELS = {
   image_generation: ['Pembuatan gambar', 'image'],
   web_research: ['Riset web', 'magnifying-glass-chart'],
   api_access: ['Akses API (request)', 'key'],
+  model_choice: ['Pilih model AI', 'microchip'],
 };
 function featureText(f) {
   const [label] = FEATURE_LABELS[f.feature_key] || [f.feature_key];
   if (!Number(f.enabled)) return label;
-  if (f.quota_limit === null || f.quota_limit === undefined) return label + (f.feature_key === 'conversation_share' || f.feature_key === 'chat' ? '' : ' · tanpa batas');
+  if (f.quota_limit === null || f.quota_limit === undefined) return label + (['conversation_share', 'chat', 'model_choice'].includes(f.feature_key) ? '' : ' · tanpa batas');
   const value = f.feature_key === 'attachment_bytes' ? fmtBytes(Number(f.quota_limit)) : fmtNum(f.quota_limit);
   return label + ' · ' + value + (f.quota_period === 'month' && f.feature_key !== 'members' ? '/bulan' : '');
 }
 function planCard(plan, currentCode, footer = null) {
-  const order = ['tokens', 'chat', 'attachments', 'attachment_bytes', 'ocr', 'generated_documents', 'image_generation', 'web_research', 'api_access', 'members', 'conversation_share'];
+  const order = ['tokens', 'chat', 'attachments', 'attachment_bytes', 'ocr', 'generated_documents', 'image_generation', 'web_research', 'model_choice', 'api_access', 'members', 'conversation_share'];
   const features = (plan.features || []).slice().sort((a, b) => order.indexOf(a.feature_key) - order.indexOf(b.feature_key));
   const price = Number(plan.price_minor) > 0 ? fmtMoney(plan.price_minor, plan.currency) : 'Gratis';
   return h('article', { class: 'plan' + (plan.code === currentCode ? ' is-current' : '') },
@@ -2457,7 +2476,7 @@ function mountAdmin() {
     const upd = state.updateStatus;
     if (upd?.available) counts.update = upd.check?.behind ? String(upd.check.behind) : 'baru';
     nav.replaceChildren(
-      h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), h('div', null, 'Chat AI', h('small', { text: 'Pusat kendali admin' }))),
+      h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), h('div', null, appName(), h('small', { text: 'Pusat kendali admin' + (appVersion() ? ' · ' + appVersion() : '') }))),
       ...ADMIN_PAGES.map((item) => item.group ? h('div', { class: 'nav-group', text: item.group }) :
         h('button', {
           type: 'button', class: 'nav-link' + (item.page === current ? ' is-active' : ''), 'aria-current': item.page === current ? 'page' : null,
@@ -2472,7 +2491,7 @@ function mountAdmin() {
     current = page;
     const meta = ADMIN_PAGES.find((item) => item.page === page) || ADMIN_PAGES[1];
     crumb.replaceChildren(h('span', { text: 'Admin' }), icon('chevron-right'), h('strong', { text: meta.label }));
-    document.title = meta.label + ' · Admin · Chat AI';
+    document.title = meta.label + ' · Admin · ' + appName();
     renderNav();
     content.replaceChildren(h('div', { class: 'section-title' }, h('div', null, h('h2', { text: meta.label }), h('p', { text: meta.desc }))), skeletonRows(6));
     const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills, api: adminApiKeys, update: adminUpdate, store: adminStore };
@@ -3473,6 +3492,13 @@ async function adminSystem(ctx) {
     if (!Object.keys(values).length && !clear.length) { toast('Tidak ada perubahan.', 'info'); return; }
     await api('admin_settings_save', { values, clear });
     toast('Pengaturan disimpan.', 'success');
+    if ('app.name' in values) {
+      const ses = await api('session');
+      state.app = ses.app || state.app;
+      if (ses.csrf) state.csrf = ses.csrf;
+      adminUI = null;
+      return renderRoute();
+    }
     state.mail = null;
     ctx.reload();
   }
@@ -3527,7 +3553,10 @@ async function adminSystem(ctx) {
   const metricsExtra = h('div', { class: 'stack' }, callout('info', 'chart-line', 'Endpoint Prometheus', 'GET ' + location.origin + '/metrics dengan header "Authorization: Bearer <token>". Kosong = endpoint nonaktif (404).'));
 
   return [
-    section('Umum', 'Registrasi dan kontak publik.', [['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
+    section('Aplikasi', 'Nama aplikasi tampil di judul halaman, landing page, menu, email, PWA, dokumen, dan kwitansi. Versi terpasang: ' + (appVersion() || '—') + '.', [
+      ['app.name', { placeholder: 'Chat AI', hint: 'Maks. 40 karakter. Kosongkan untuk memakai nama bawaan.' }],
+      ['app.tagline', { span: true, placeholder: 'Asisten AI untuk dokumen, riset, kode & gambar', hint: 'Judul besar dan deskripsi landing page (maks. 160 karakter).' }],
+      ['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
     section('Login Google', 'Tombol "Masuk dengan Google" tampil di halaman masuk & daftar setelah Client ID dan Secret diisi.', [['auth.google_client_id', { span: true, placeholder: '1234567890-abc.apps.googleusercontent.com' }], ['auth.google_client_secret', { span: true }]], googleExtra),
     section('Email (SMTP)', 'Menimpa konfigurasi .env bila diisi. Password disimpan terenkripsi.', ['mail.host', 'mail.port', ['mail.crypto', { labels: { tls: 'STARTTLS (587)', ssl: 'SSL/TLS (465)', '': 'Tanpa enkripsi' } }], 'mail.user', 'mail.pass', 'mail.from_email', 'mail.from_name'], mailExtra),
     section('Pembayaran', 'QRIS DANA dan transfer bank dengan verifikasi bukti bayar oleh admin.', [
@@ -4044,11 +4073,11 @@ async function renderApiPage(container) {
   const activeKeys = keys.filter((k) => k.status === 'active');
   const bill = data.billing;
   const credit = bill.mode === 'credit';
-  const blocked = !data.enabled ? 'service' : !credit && !data.plan.enabled ? 'plan' : null;
+  const blocked = !data.enabled ? 'service' : !data.plan.enabled ? 'plan' : null;
   const defaultModel = (data.models.find((m) => m.is_default) || data.models[0] || { name: 'auto' }).name;
   const createBtn = btn('Buat API key', { icon: 'plus', class: 'primary', disabled: Boolean(blocked) || activeKeys.length >= data.limits.max_keys, onClick: () => createApiKeyDialog(data) });
 
-  const planText = !data.plan.enabled ? 'Belum termasuk paket ini' + (credit ? ' · request dibayar dari saldo API' : '')
+  const planText = !data.plan.enabled ? 'Belum termasuk paket ini'
     : data.plan.limit === null ? fmtNum(data.plan.used) + ' request bulan ini · tanpa batas paket'
     : fmtNum(data.plan.used) + ' / ' + fmtNum(data.plan.limit) + ' request bulan ini';
   const notices = [];
@@ -4226,7 +4255,7 @@ function updateBanner(status) {
   const node = h('div', { class: 'update-banner', role: 'status' },
     h('span', { class: 'ub-icon' }, icon('cloud-arrow-down')),
     h('div', { class: 'ub-text' },
-      h('strong', { text: 'Pembaruan tersedia' + (n ? ' · ' + n + ' commit baru' : '') }),
+      h('strong', { text: 'Pembaruan tersedia' + (c.latest?.version ? ' · v' + c.latest.version : '') + (n ? ' · ' + n + ' commit baru' : '') }),
       h('small', { text: (c.latest?.title || '') + (c.latest?.date ? ' · ' + relTime(c.latest.date) : '') })),
     btn('Lihat & update', { icon: 'arrow-right', class: 'sm primary', onClick: () => navigate(adminPath('update')) }));
   return node;
@@ -4253,7 +4282,7 @@ function updateApplyDialog(status, onStarted) {
     'Bila gagal, file dikembalikan otomatis ke versi sebelumnya.',
   ].filter(Boolean);
   openModal({
-    title: 'Update ke ' + shortSha(c.latest?.sha), icon: 'cloud-arrow-down',
+    title: 'Update ke ' + (c.latest?.version ? 'v' + c.latest.version : shortSha(c.latest?.sha)), icon: 'cloud-arrow-down',
     desc: c.latest?.title || '',
     body: [h('ul', { class: 'check-list' }, notes.map((t) => h('li', null, icon('check'), h('span', { text: t })))),
       field('Kata sandi admin', pw, 'Konfirmasi untuk menjalankan pembaruan.')],
@@ -4322,15 +4351,15 @@ async function adminUpdate(ctx) {
     } });
     const applyBtn = s.available && s.web_enabled ? btn('Update sekarang', { icon: 'cloud-arrow-down', class: 'primary', disabled: running, onClick: () => updateApplyDialog(s, () => load(false)) }) : null;
 
-    const versionBox = (label, sha, title, sub) => h('div', { class: 'version-box' },
+    const versionBox = (label, sha, title, sub, version) => h('div', { class: 'version-box' },
       h('small', { class: 'muted', text: label }),
-      h('div', { class: 'row' }, icon('code-commit'), h('code', { class: 'mono', text: shortSha(sha) })),
+      h('div', { class: 'row' }, version ? h('strong', { class: 'version-tag', text: 'v' + version }) : null, icon('code-commit'), h('code', { class: 'mono', text: shortSha(sha) })),
       title ? h('strong', { text: title }) : null, sub ? h('small', { class: 'muted', text: sub }) : null);
     const installed = s.installed || {};
     const versions = h('div', { class: 'grid cols-2 version-grid' },
       versionBox('Terpasang', installed.sha, installed.sha ? (installed.title || (c?.latest?.sha === installed.sha ? c.latest.title : '')) : 'Belum diketahui',
-        installed.installed_at ? 'Dipasang ' + relTime(installed.installed_at) : s.method === 'git' ? 'Dibaca dari .git' : 'Instalasi manual'),
-      versionBox('Terbaru di GitHub', c?.latest?.sha, c?.latest?.title, c?.latest?.date ? relTime(c.latest.date) : null));
+        installed.installed_at ? 'Dipasang ' + relTime(installed.installed_at) : s.method === 'git' ? 'Dibaca dari .git' : 'Instalasi manual', installed.version),
+      versionBox('Terbaru di GitHub', c?.latest?.sha, c?.latest?.title, c?.latest?.date ? relTime(c.latest.date) : null, c?.latest?.version));
 
     const notices = [];
     if (c?.failed) notices.push(callout('danger', 'circle-exclamation', 'Cek pembaruan gagal', c.error));
@@ -4366,6 +4395,11 @@ async function adminUpdate(ctx) {
       }
     }
 
+    const notes = s.available ? (c?.notes || []) : [];
+    const releaseNotes = notes.length ? card('Catatan rilis', 'Yang baru sejak v' + (installed.version || '?') + ' (dari CHANGELOG.md).',
+      h('div', { class: 'stack release-notes' }, notes.map((r) => h('section', null,
+        h('div', { class: 'row' }, h('strong', { class: 'version-tag', text: 'v' + r.version }), r.date ? h('small', { class: 'muted', text: fmtDate(r.date + ' 00:00:00', false) }) : null),
+        h('ul', null, r.items.map((t) => h('li', { text: t }))))))) : null;
     const commits = c?.commits || [];
     const changelog = s.available || commits.length ? card(s.available ? 'Perubahan baru' : 'Commit terakhir', s.available ? 'Commit yang akan dipasang, terbaru di atas.' : 'Riwayat terbaru di GitHub.',
       commits.length ? h('div', { class: 'list-rows' }, commits.slice(0, 30).map(commitRow)) : emptyState('code-commit', 'Daftar perubahan tidak tersedia')) : null;
@@ -4391,7 +4425,7 @@ async function adminUpdate(ctx) {
 
     const help = callout('info', 'circle-info', 'Cara kerja', 'Dashboard mengecek GitHub otomatis tiap 6 jam (atur token repo privat di Pengaturan sistem → Pembaruan aplikasi). Tambahkan cron "php spark chatai:update --check" untuk notifikasi email/webhook walau dashboard tidak dibuka.');
 
-    wrap.replaceChildren(...[statusCard, jobCard, changelog, h('div', { class: 'grid cols-2' }, pre, h('div', { class: 'stack' }, snaps, hist, help))].filter(Boolean));
+    wrap.replaceChildren(...[statusCard, jobCard, releaseNotes, changelog, h('div', { class: 'grid cols-2' }, pre, h('div', { class: 'stack' }, snaps, hist, help))].filter(Boolean));
   }
 
   await load(true);
@@ -4876,7 +4910,7 @@ function invoicesCard(d, reload) {
 function apiCard(d) {
   const a = d.api;
   const rows = [];
-  const status = !a.service ? ['Layanan dinonaktifkan admin', 'warning'] : a.enabled ? ['Aktif', 'success'] : a.credit ? ['Bayar dari saldo', 'info'] : ['Tidak termasuk paket', ''];
+  const status = !a.service ? ['Layanan dinonaktifkan admin', 'warning'] : a.enabled ? [a.credit ? 'Aktif · bayar dari saldo' : 'Aktif', 'success'] : ['Tidak termasuk paket', ''];
   rows.push(h('div', { class: 'usage-head' }, h('span', null, icon('plug'), ' Status'), badge(status[0], status[1])));
   rows.push(h('div', { class: 'usage-head' }, h('span', null, icon('key'), ' API key aktif'), h('span', { text: fmtNum(a.keys) })));
   rows.push(h('div', { class: 'usage-head' }, h('span', null, icon('arrow-right-arrow-left'), ' Request bulan ini'),
@@ -4917,7 +4951,7 @@ async function showDashboardPage() {
 /* ---------------------------------------------------------------- boot & router */
 
 function bootScreen() {
-  appRoot.replaceChildren(h('div', { class: 'boot' }, h('div', { class: 'boot-inner' }, h('div', { class: 'spinner' }), h('span', { text: 'Memuat Chat AI…' }))));
+  appRoot.replaceChildren(h('div', { class: 'boot' }, h('div', { class: 'boot-inner' }, h('div', { class: 'spinner' }), h('span', { text: 'Memuat…' }))));
 }
 
 function fatalScreen(error, retry) {

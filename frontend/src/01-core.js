@@ -423,6 +423,10 @@ async function mailStatus(force = false) {
   return state.mail;
 }
 
+/** Nama & versi aplikasi dari server (Pengaturan sistem → Aplikasi). */
+function appName() { return state.app?.name || 'Chat AI'; }
+function appVersion() { return state.app?.version ? 'v' + state.app.version : ''; }
+
 /** Menormalkan bentuk kuota (token_status / result.quota). */
 function normalizeQuota(value) {
   const q = normalizeQuotaBase(value);

@@ -20,6 +20,9 @@ final class FreshInstallTest extends DbTestCase
         $this->assertSame('0', (string) $f['free']['api_access']['enabled'], 'paket Free tanpa akses API');
         $this->assertSame('20000', (string) $f['pro']['api_access']['quota_limit']);
         $this->assertNull($f['business']['api_access']['quota_limit']);
+        $this->assertSame('0', (string) $f['free']['model_choice']['enabled'], 'paket Free tidak bisa pilih model');
+        $this->assertSame('1', (string) $f['pro']['model_choice']['enabled']);
+        $this->assertSame('1', (string) $f['business']['model_choice']['enabled']);
         foreach (['free', 'pro', 'business'] as $plan) {
             $this->assertArrayHasKey('image_generation', $f[$plan]);
             $this->assertArrayHasKey('web_research', $f[$plan]);

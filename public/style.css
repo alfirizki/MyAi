@@ -974,3 +974,10 @@ button.quota:focus-visible { outline: none; box-shadow: var(--focus); }
   .dash-page .kpi .kpi-icon { width: 28px; height: 28px; }
   .daychart-cols { gap: 1px; }
 }
+
+/* ---------- versi */
+.version-tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.release-notes section { display: grid; gap: 6px; }
+.release-notes ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13.5px; color: var(--text-2); }
+.app-version { font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.model-btn.is-locked .fa-lock { color: var(--text-3); }

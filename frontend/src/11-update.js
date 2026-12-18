@@ -20,7 +20,7 @@ function updateBanner(status) {
   const node = h('div', { class: 'update-banner', role: 'status' },
     h('span', { class: 'ub-icon' }, icon('cloud-arrow-down')),
     h('div', { class: 'ub-text' },
-      h('strong', { text: 'Pembaruan tersedia' + (n ? ' · ' + n + ' commit baru' : '') }),
+      h('strong', { text: 'Pembaruan tersedia' + (c.latest?.version ? ' · v' + c.latest.version : '') + (n ? ' · ' + n + ' commit baru' : '') }),
       h('small', { text: (c.latest?.title || '') + (c.latest?.date ? ' · ' + relTime(c.latest.date) : '') })),
     btn('Lihat & update', { icon: 'arrow-right', class: 'sm primary', onClick: () => navigate(adminPath('update')) }));
   return node;
@@ -47,7 +47,7 @@ function updateApplyDialog(status, onStarted) {
     'Bila gagal, file dikembalikan otomatis ke versi sebelumnya.',
   ].filter(Boolean);
   openModal({
-    title: 'Update ke ' + shortSha(c.latest?.sha), icon: 'cloud-arrow-down',
+    title: 'Update ke ' + (c.latest?.version ? 'v' + c.latest.version : shortSha(c.latest?.sha)), icon: 'cloud-arrow-down',
     desc: c.latest?.title || '',
     body: [h('ul', { class: 'check-list' }, notes.map((t) => h('li', null, icon('check'), h('span', { text: t })))),
       field('Kata sandi admin', pw, 'Konfirmasi untuk menjalankan pembaruan.')],
@@ -116,15 +116,15 @@ async function adminUpdate(ctx) {
     } });
     const applyBtn = s.available && s.web_enabled ? btn('Update sekarang', { icon: 'cloud-arrow-down', class: 'primary', disabled: running, onClick: () => updateApplyDialog(s, () => load(false)) }) : null;
 
-    const versionBox = (label, sha, title, sub) => h('div', { class: 'version-box' },
+    const versionBox = (label, sha, title, sub, version) => h('div', { class: 'version-box' },
       h('small', { class: 'muted', text: label }),
-      h('div', { class: 'row' }, icon('code-commit'), h('code', { class: 'mono', text: shortSha(sha) })),
+      h('div', { class: 'row' }, version ? h('strong', { class: 'version-tag', text: 'v' + version }) : null, icon('code-commit'), h('code', { class: 'mono', text: shortSha(sha) })),
       title ? h('strong', { text: title }) : null, sub ? h('small', { class: 'muted', text: sub }) : null);
     const installed = s.installed || {};
     const versions = h('div', { class: 'grid cols-2 version-grid' },
       versionBox('Terpasang', installed.sha, installed.sha ? (installed.title || (c?.latest?.sha === installed.sha ? c.latest.title : '')) : 'Belum diketahui',
-        installed.installed_at ? 'Dipasang ' + relTime(installed.installed_at) : s.method === 'git' ? 'Dibaca dari .git' : 'Instalasi manual'),
-      versionBox('Terbaru di GitHub', c?.latest?.sha, c?.latest?.title, c?.latest?.date ? relTime(c.latest.date) : null));
+        installed.installed_at ? 'Dipasang ' + relTime(installed.installed_at) : s.method === 'git' ? 'Dibaca dari .git' : 'Instalasi manual', installed.version),
+      versionBox('Terbaru di GitHub', c?.latest?.sha, c?.latest?.title, c?.latest?.date ? relTime(c.latest.date) : null, c?.latest?.version));
 
     const notices = [];
     if (c?.failed) notices.push(callout('danger', 'circle-exclamation', 'Cek pembaruan gagal', c.error));
@@ -160,6 +160,11 @@ async function adminUpdate(ctx) {
       }
     }
 
+    const notes = s.available ? (c?.notes || []) : [];
+    const releaseNotes = notes.length ? card('Catatan rilis', 'Yang baru sejak v' + (installed.version || '?') + ' (dari CHANGELOG.md).',
+      h('div', { class: 'stack release-notes' }, notes.map((r) => h('section', null,
+        h('div', { class: 'row' }, h('strong', { class: 'version-tag', text: 'v' + r.version }), r.date ? h('small', { class: 'muted', text: fmtDate(r.date + ' 00:00:00', false) }) : null),
+        h('ul', null, r.items.map((t) => h('li', { text: t }))))))) : null;
     const commits = c?.commits || [];
     const changelog = s.available || commits.length ? card(s.available ? 'Perubahan baru' : 'Commit terakhir', s.available ? 'Commit yang akan dipasang, terbaru di atas.' : 'Riwayat terbaru di GitHub.',
       commits.length ? h('div', { class: 'list-rows' }, commits.slice(0, 30).map(commitRow)) : emptyState('code-commit', 'Daftar perubahan tidak tersedia')) : null;
@@ -185,7 +190,7 @@ async function adminUpdate(ctx) {
 
     const help = callout('info', 'circle-info', 'Cara kerja', 'Dashboard mengecek GitHub otomatis tiap 6 jam (atur token repo privat di Pengaturan sistem → Pembaruan aplikasi). Tambahkan cron "php spark chatai:update --check" untuk notifikasi email/webhook walau dashboard tidak dibuka.');
 
-    wrap.replaceChildren(...[statusCard, jobCard, changelog, h('div', { class: 'grid cols-2' }, pre, h('div', { class: 'stack' }, snaps, hist, help))].filter(Boolean));
+    wrap.replaceChildren(...[statusCard, jobCard, releaseNotes, changelog, h('div', { class: 'grid cols-2' }, pre, h('div', { class: 'stack' }, snaps, hist, help))].filter(Boolean));
   }
 
   await load(true);

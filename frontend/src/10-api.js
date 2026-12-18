@@ -108,11 +108,11 @@ async function renderApiPage(container) {
   const activeKeys = keys.filter((k) => k.status === 'active');
   const bill = data.billing;
   const credit = bill.mode === 'credit';
-  const blocked = !data.enabled ? 'service' : !credit && !data.plan.enabled ? 'plan' : null;
+  const blocked = !data.enabled ? 'service' : !data.plan.enabled ? 'plan' : null;
   const defaultModel = (data.models.find((m) => m.is_default) || data.models[0] || { name: 'auto' }).name;
   const createBtn = btn('Buat API key', { icon: 'plus', class: 'primary', disabled: Boolean(blocked) || activeKeys.length >= data.limits.max_keys, onClick: () => createApiKeyDialog(data) });
 
-  const planText = !data.plan.enabled ? 'Belum termasuk paket ini' + (credit ? ' · request dibayar dari saldo API' : '')
+  const planText = !data.plan.enabled ? 'Belum termasuk paket ini'
     : data.plan.limit === null ? fmtNum(data.plan.used) + ' request bulan ini · tanpa batas paket'
     : fmtNum(data.plan.used) + ' / ' + fmtNum(data.plan.limit) + ' request bulan ini';
   const notices = [];

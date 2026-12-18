@@ -80,7 +80,7 @@ class OpsApi extends BaseApi
         if (! Util::validEmail($to)) {
             throw new ApiException('Email tujuan tidak valid.', 422);
         }
-        $r = Mailer::send($to, 'Uji email ' . config(ChatAI::class)->appName, "Email uji dari " . base_url() . " pada " . gmdate('c') . " UTC.\n\nJika Anda menerima ini, SMTP sudah berfungsi.", true);
+        $r = Mailer::send($to, 'Uji email ' . \App\Libraries\Util::appName(), "Email uji dari " . base_url() . " pada " . gmdate('c') . " UTC.\n\nJika Anda menerima ini, SMTP sudah berfungsi.", true);
         Audit::log((int) $admin['id'], 'test_email', null, null, ['to' => $to, 'ok' => $r === true]);
         if ($r !== true) {
             throw new ApiException((string) $r, 502);

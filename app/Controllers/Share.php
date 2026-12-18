@@ -23,6 +23,6 @@ class Share extends BaseController
             $m['html'] = Markdown::toHtml((string) $m['content']);
         }
 
-        return $this->response->setBody(view('share', ['snapshot' => $snapshot, 'expires' => $row['expires_at'], 'appName' => config(\Config\ChatAI::class)->appName]));
+        return $this->response->setBody(view('share', ['snapshot' => $snapshot, 'expires' => $row['expires_at'], 'appName' => \App\Libraries\Util::appName()]));
     }
 }

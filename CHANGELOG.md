@@ -1,0 +1,58 @@
+# Catatan rilis
+
+Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang/id/)).
+Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
+Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
+
+## [1.11.0] - 2026-12-18
+
+- Versi aplikasi: file `VERSION` dan catatan rilis ini, ditampilkan di Dashboard → Pembaruan (versi terpasang → versi baru), menu pengguna, dan footer.
+- Nama aplikasi dan slogan dapat diubah dari Pengaturan sistem → Aplikasi (judul halaman, landing page, email, PWA, dokumen, kwitansi).
+- Fitur paket baru **Pilih model**: paket Free memakai model otomatis; Pro & Business dapat memilih model. Diatur per paket di Billing.
+- Paket tanpa **Akses API** tidak dapat membuat atau memakai API key, termasuk pada mode bayar per token.
+- Landing page baru yang interaktif: harga bulanan/tahunan, daftar model beserta harga token, kalkulator biaya, paket token, penjelasan fitur per tab, dan demo chat animasi — semuanya dari data yang diatur admin.
+
+## [1.10.0] - 2026-12-18
+
+- Dasbor member (`/?view=dasbor`): paket, sisa token, grafik pemakaian 30 hari, kuota fitur, percakapan terakhir, tagihan, dan status API.
+- Kotak kuota di sidebar chat menampilkan kuota token paket workspace.
+
+## [1.9.0] - 2026-12-18
+
+- Voucher dengan batas waktu dan batas pemakaian, kwitansi PDF, pengingat email, dan tes otomatis (PHPUnit + CI GitHub Actions).
+
+## [1.8.0] - 2026-12-18
+
+- Toko: paket langganan, paket token, dan saldo API.
+
+## [1.7.0] - 2026-12-18
+
+- Pembaruan aplikasi dari GitHub dengan notifikasi dan update sekali klik.
+
+## [1.6.0] - 2026-12-18
+
+- Harga per token per model dan saldo API prabayar.
+
+## [1.5.0] - 2026-12-18
+
+- Layanan API AI kompatibel OpenAI (`/v1`) dengan API key pelanggan.
+
+## [1.4.0] - 2026-12-18
+
+- Skill dan format file dipilih otomatis dari isi pesan.
+
+## [1.3.0] - 2026-12-18
+
+- Login Google, hapus provider, dan edit pesan.
+
+## [1.2.0] - 2026-12-18
+
+- Pembayaran QRIS DANA & transfer bank dengan verifikasi admin.
+
+## [1.1.0] - 2026-12-18
+
+- Chat: stop, buat ulang, edit, pilih model, failover, umpan balik, ekspor.
+
+## [1.0.0] - 2026-12-18
+
+- Rilis pertama: CodeIgniter 4 + JavaScript + MariaDB.

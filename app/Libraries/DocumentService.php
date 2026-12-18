@@ -94,7 +94,7 @@ final class DocumentService
             . 'pre{background:#f3f4f8;padding:8px;font-size:9pt;white-space:pre-wrap}code{font-family:"DejaVu Sans Mono",monospace}blockquote{border-left:3px solid #5b4ff5;margin:6px 0;padding:2px 10px;color:#4a5272}'
             . '.meta{color:#7a819c;font-size:9pt;border-bottom:1px solid #e3e6ef;padding-bottom:6px;margin-bottom:12px}';
         $html = '<!doctype html><html><head><meta charset="utf-8"><style>' . $css . '</style></head><body><div class="meta">'
-            . htmlspecialchars(config(ChatAI::class)->appName . ' · ' . gmdate('d M Y H:i') . ' UTC', ENT_QUOTES, 'UTF-8') . '</div>'
+            . htmlspecialchars(\App\Libraries\Util::appName() . ' · ' . gmdate('d M Y H:i') . ' UTC', ENT_QUOTES, 'UTF-8') . '</div>'
             . Markdown::toHtml($md) . '</body></html>';
         $dompdf->loadHtml($html, 'UTF-8');
         $dompdf->setPaper('A4');
@@ -106,7 +106,7 @@ final class DocumentService
     private static function docx(string $path, string $md, string $title): void
     {
         $word = new PhpWord();
-        $word->getDocInfo()->setTitle($title)->setCreator(config(ChatAI::class)->appName);
+        $word->getDocInfo()->setTitle($title)->setCreator(\App\Libraries\Util::appName());
         $word->setDefaultFontName('Calibri');
         $word->setDefaultFontSize(11);
         foreach ([1 => 20, 2 => 16, 3 => 13, 4 => 12] as $level => $size) {
@@ -180,7 +180,7 @@ final class DocumentService
     private static function xlsx(string $path, string $md, string $title): void
     {
         $book = new Spreadsheet();
-        $book->getProperties()->setTitle($title)->setCreator(config(ChatAI::class)->appName);
+        $book->getProperties()->setTitle($title)->setCreator(\App\Libraries\Util::appName());
         $book->removeSheetByIndex(0);
         $pendingName = null;
         $used = [];
@@ -314,7 +314,7 @@ final class DocumentService
         $accent = 'FF5B4FF5';
         $ink = 'FF151A2D';
         $deck = new PhpPresentation();
-        $deck->getDocumentProperties()->setTitle($deckTitle)->setCreator(config(ChatAI::class)->appName);
+        $deck->getDocumentProperties()->setTitle($deckTitle)->setCreator(\App\Libraries\Util::appName());
         $deck->getLayout()->setDocumentLayout(\PhpOffice\PhpPresentation\DocumentLayout::LAYOUT_SCREEN_16X9);
         $w = 960;
         $hgt = 540;
@@ -327,7 +327,7 @@ final class DocumentService
         $shape->getActiveParagraph()->getAlignment()->setHorizontal(PAlign::HORIZONTAL_LEFT);
         $shape->createTextRun(mb_substr($deckTitle, 0, 120))->getFont()->setBold(true)->setSize(40)->setColor(new PColor('FFFFFFFF'));
         $sub = $cover->createRichTextShape()->setHeight(70)->setWidth($w - 140)->setOffsetX(70)->setOffsetY(330);
-        $sub->createTextRun($deckSub !== '' ? $deckSub : config(ChatAI::class)->appName . ' · ' . gmdate('d M Y'))->getFont()->setSize(18)->setColor(new PColor('FFC7C2FF'));
+        $sub->createTextRun($deckSub !== '' ? $deckSub : \App\Libraries\Util::appName() . ' · ' . gmdate('d M Y'))->getFont()->setSize(18)->setColor(new PColor('FFC7C2FF'));
 
         $total = count(array_slice($final, 0, 50));
         foreach (array_slice($final, 0, 50) as $n => $s) {

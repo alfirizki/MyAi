@@ -34,9 +34,8 @@ final class ApiKeys
         if (Workspaces::role($workspaceId, (int) $user['id']) === null) {
             throw new ApiException('Anda bukan anggota workspace ini.', 403);
         }
-        if (Credit::mode() === 'quota') {
-            Entitlements::assert($workspaceId, 'api_access', 0, 0, 'Akses API');
-        }
+        // Paket tanpa fitur "Akses API" (mis. Free) tidak dapat membuat API key, juga pada mode bayar per token.
+        Entitlements::assert($workspaceId, 'api_access', 0, 0, 'Akses API');
         $max = max(1, (int) Settings::get('api.max_keys'));
         $active = $db->table('api_keys')->where('user_id', $user['id'])->where('revoked_at', null)
             ->groupStart()->where('expires_at', null)->orWhere('expires_at >', Util::now())->groupEnd()->countAllResults();
@@ -190,14 +189,15 @@ final class ApiKeys
             if ($keyLimit > 0 && self::keyUsedThisMonth((int) $key['id']) + (int) $pending['r'] >= $keyLimit) {
                 throw new ApiException('Batas token bulanan untuk API key ini telah habis.', 429, ['code' => 'insufficient_quota']);
             }
+            // Kunci lama tetap ditolak bila workspace turun ke paket tanpa Akses API (mis. Free), di mode apa pun.
+            $api = Entitlements::feature($wsId, 'api_access');
+            if (! $api['enabled']) {
+                throw new ApiException('Paket workspace tidak mencakup akses API. Tingkatkan paket untuk memakai API key.', 403, ['code' => 'plan_no_api']);
+            }
             if (! $credit) {
-                // Mode kuota: API memakai kuota token & fitur paket workspace. Mode saldo: dibayar per token dari saldo.
+                // Mode kuota: API memakai kuota token & batas request paket workspace. Mode saldo: dibayar per token dari saldo.
                 if (! TokenWallet::canUse($wsId)) {
                     throw new ApiException(TokenWallet::exhaustedMessage(), 429, ['code' => 'insufficient_quota']);
-                }
-                $api = Entitlements::feature($wsId, 'api_access');
-                if (! $api['enabled']) {
-                    throw new ApiException('Paket workspace tidak mencakup akses API.', 403, ['code' => 'plan_no_api']);
                 }
                 if ($api['limit'] !== null && self::workspaceRequestsThisMonth($wsId) >= $api['limit']) {
                     throw new ApiException('Batas request API paket workspace bulan ini (' . $api['limit'] . ') telah tercapai.', 429, ['code' => 'insufficient_quota']);

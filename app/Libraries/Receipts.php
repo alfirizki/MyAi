@@ -32,7 +32,7 @@ final class Receipts
         $method = $inv['gateway'] === 'midtrans' ? 'Midtrans' : match ($inv['pay_method'] ?? null) {
             'qris' => 'QRIS', 'transfer' => 'Transfer bank', default => 'Manual',
         };
-        $issuer = trim((string) Settings::get('billing.business_name')) ?: config(ChatAI::class)->appName;
+        $issuer = trim((string) Settings::get('billing.business_name')) ?: \App\Libraries\Util::appName();
         $lines = [['label' => $item, 'amount' => $kind === 'topup' ? (int) $inv['amount_minor'] - (int) ($inv['unique_code'] ?? 0) : ManualPayment::subtotal($inv)]];
         if ((int) ($inv['discount_minor'] ?? 0) > 0) {
             $lines[] = ['label' => 'Diskon voucher' . ($voucher ? ' ' . $voucher : ''), 'amount' => -(int) $inv['discount_minor']];

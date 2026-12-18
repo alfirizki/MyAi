@@ -53,7 +53,7 @@ function mountAdmin() {
     const upd = state.updateStatus;
     if (upd?.available) counts.update = upd.check?.behind ? String(upd.check.behind) : 'baru';
     nav.replaceChildren(
-      h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), h('div', null, 'Chat AI', h('small', { text: 'Pusat kendali admin' }))),
+      h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), h('div', null, appName(), h('small', { text: 'Pusat kendali admin' + (appVersion() ? ' · ' + appVersion() : '') }))),
       ...ADMIN_PAGES.map((item) => item.group ? h('div', { class: 'nav-group', text: item.group }) :
         h('button', {
           type: 'button', class: 'nav-link' + (item.page === current ? ' is-active' : ''), 'aria-current': item.page === current ? 'page' : null,
@@ -68,7 +68,7 @@ function mountAdmin() {
     current = page;
     const meta = ADMIN_PAGES.find((item) => item.page === page) || ADMIN_PAGES[1];
     crumb.replaceChildren(h('span', { text: 'Admin' }), icon('chevron-right'), h('strong', { text: meta.label }));
-    document.title = meta.label + ' · Admin · Chat AI';
+    document.title = meta.label + ' · Admin · ' + appName();
     renderNav();
     content.replaceChildren(h('div', { class: 'section-title' }, h('div', null, h('h2', { text: meta.label }), h('p', { text: meta.desc }))), skeletonRows(6));
     const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills, api: adminApiKeys, update: adminUpdate, store: adminStore };

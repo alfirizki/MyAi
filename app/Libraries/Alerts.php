@@ -30,7 +30,7 @@ final class Alerts
     /** Pemberitahuan satu kali ke kanal alert (mis. bukti bayar baru). Gagal kirim tidak menggagalkan permintaan. */
     public static function info(string $message): void
     {
-        $app = config(\Config\ChatAI::class)->appName;
+        $app = \App\Libraries\Util::appName();
         $text = "[{$app}] " . $message;
         $hook = (string) Settings::get('alerts.webhook_url');
         if ($hook !== '') {
@@ -59,7 +59,7 @@ final class Alerts
         if (! $force && $sig === $prevSig && ($fresh || ! $alerts)) {
             return ['sent' => false, 'alerts' => $alerts, 'channels' => [], 'reason' => 'tidak ada perubahan'];
         }
-        $app = config(\Config\ChatAI::class)->appName;
+        $app = \App\Libraries\Util::appName();
         $host = parse_url(base_url(), PHP_URL_HOST);
         $text = $alerts
             ? "[{$app} · {$host}] " . count($alerts) . " alert:\n- " . implode("\n- ", $alerts)

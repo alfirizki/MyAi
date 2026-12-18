@@ -78,7 +78,7 @@ async function accountProfile() {
           : callout('warning', 'envelope-circle-check', 'Layanan email belum dikonfigurasi', 'Pengiriman tautan verifikasi dinonaktifkan sampai SMTP/provider email diatur admin.'),
       verified ? null : h('div', null, sendVerify))),
     card('Tampilan', 'Tema disimpan di perangkat ini.', themeSeg),
-    card('Aplikasi & notifikasi', 'Pasang Chat AI sebagai aplikasi (PWA) dan terima notifikasi saat jawaban siap ketika tab tidak aktif.', h('div', { class: 'stack' },
+    card('Aplikasi & notifikasi', 'Pasang ' + appName() + ' sebagai aplikasi (PWA) dan terima notifikasi saat jawaban siap ketika tab tidak aktif.', h('div', { class: 'stack' },
       notificationsSupported()
         ? switchEl(notificationsEnabled(), async (on) => { await setNotifications(on); toast(on ? 'Notifikasi diaktifkan di perangkat ini.' : 'Notifikasi dinonaktifkan.', 'success'); }, 'Notifikasi jawaban di perangkat ini')
         : callout('info', 'bell-slash', 'Notifikasi tidak didukung', 'Browser ini tidak mendukung notifikasi web.'),
@@ -180,7 +180,7 @@ function setupTotpDialog() {
       h('div', { class: 'recovery-grid' }, codes.map((c) => h('span', { text: c }))));
     ctx.setActions([
       { label: 'Salin', class: 'ghost', icon: 'copy', onClick: () => { copyText(codes.join('\n'), 'Recovery code disalin.'); return false; } },
-      { label: 'Unduh .txt', class: 'ghost', icon: 'download', onClick: () => { downloadBlob(new Blob(['Recovery code Chat AI (' + state.user.email + ')\n\n' + codes.join('\n') + '\n'], { type: 'text/plain' }), 'chatai-recovery-codes.txt'); return false; } },
+      { label: 'Unduh .txt', class: 'ghost', icon: 'download', onClick: () => { downloadBlob(new Blob(['Recovery code ' + appName() + ' (' + state.user.email + ')\n\n' + codes.join('\n') + '\n'], { type: 'text/plain' }), 'chatai-recovery-codes.txt'); return false; } },
       { label: 'Saya sudah menyimpannya', class: 'primary', onClick: () => { rerenderAccount('keamanan'); } },
     ]);
   }
@@ -309,16 +309,17 @@ const FEATURE_LABELS = {
   image_generation: ['Pembuatan gambar', 'image'],
   web_research: ['Riset web', 'magnifying-glass-chart'],
   api_access: ['Akses API (request)', 'key'],
+  model_choice: ['Pilih model AI', 'microchip'],
 };
 function featureText(f) {
   const [label] = FEATURE_LABELS[f.feature_key] || [f.feature_key];
   if (!Number(f.enabled)) return label;
-  if (f.quota_limit === null || f.quota_limit === undefined) return label + (f.feature_key === 'conversation_share' || f.feature_key === 'chat' ? '' : ' · tanpa batas');
+  if (f.quota_limit === null || f.quota_limit === undefined) return label + (['conversation_share', 'chat', 'model_choice'].includes(f.feature_key) ? '' : ' · tanpa batas');
   const value = f.feature_key === 'attachment_bytes' ? fmtBytes(Number(f.quota_limit)) : fmtNum(f.quota_limit);
   return label + ' · ' + value + (f.quota_period === 'month' && f.feature_key !== 'members' ? '/bulan' : '');
 }
 function planCard(plan, currentCode, footer = null) {
-  const order = ['tokens', 'chat', 'attachments', 'attachment_bytes', 'ocr', 'generated_documents', 'image_generation', 'web_research', 'api_access', 'members', 'conversation_share'];
+  const order = ['tokens', 'chat', 'attachments', 'attachment_bytes', 'ocr', 'generated_documents', 'image_generation', 'web_research', 'model_choice', 'api_access', 'members', 'conversation_share'];
   const features = (plan.features || []).slice().sort((a, b) => order.indexOf(a.feature_key) - order.indexOf(b.feature_key));
   const price = Number(plan.price_minor) > 0 ? fmtMoney(plan.price_minor, plan.currency) : 'Gratis';
   return h('article', { class: 'plan' + (plan.code === currentCode ? ' is-current' : '') },

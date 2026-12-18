@@ -2,7 +2,7 @@
 
 function authShell(content) {
   const hero = h('aside', { class: 'auth-hero' },
-    h('a', { class: 'logo', href: '/', title: 'Beranda' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), 'Chat AI'),
+    h('a', { class: 'logo', href: '/', title: 'Beranda' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), appName()),
     h('div', null,
       h('h1', { text: 'Asisten AI untuk tim Anda — aman, terukur, siap kerja.' }),
       h('p', { class: 'lead', text: 'Ajukan pertanyaan, analisis dokumen, dan hasilkan file kerja dalam satu percakapan.' })),
@@ -11,7 +11,7 @@ function authShell(content) {
       heroFeature('wand-magic-sparkles', 'Skill AI spesialis', 'UI frontend, presentasi, Office, riset web, gambar, backend, dan analisis file.'),
       heroFeature('file-export', 'Hasilkan file siap pakai', 'Buat TXT, PDF, DOCX, XLSX, PPTX, atau HTML langsung dari chat.'),
       heroFeature('shield-halved', 'Keamanan berlapis', 'Enkripsi kunci provider, 2FA Authenticator, dan kontrol sesi perangkat.')),
-    h('div', { class: 'hero-foot', text: '© ' + new Date().getFullYear() + ' Chat AI · Data Anda privat dan hanya dapat diakses pemiliknya.' }));
+    h('div', { class: 'hero-foot', text: '© ' + new Date().getFullYear() + ' ' + appName() + ' · Data Anda privat dan hanya dapat diakses pemiliknya.' }));
   const panel = h('main', { class: 'auth-panel' }, themeToggleButton(), content);
   appRoot.replaceChildren(h('div', { class: 'auth-page' }, hero, panel));
 }
@@ -22,7 +22,7 @@ function heroFeature(iconName, title, text) {
 
 function authCardBase(title, subtitle) {
   return h('div', { class: 'auth-card' },
-    h('div', { class: 'logo mobile-logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), 'Chat AI'),
+    h('div', { class: 'logo mobile-logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), appName()),
     h('h2', { text: title }), h('p', { text: subtitle }));
 }
 

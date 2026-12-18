@@ -36,9 +36,22 @@ Isi migrasi baru:
 - `000014`: harga per token: kolom harga jual/modal di `models`, biaya per request di `token_usage`, `workspaces.credit_micros` (saldo), `invoices.kind` (`subscription`/`topup`), dan tabel `credit_ledger`. Mode penagihan bawaan tetap **Kuota paket**, jadi tidak ada perubahan perilaku sampai admin memilih **Bayar per token**.
 - `000015`: Toko: tabel `token_packs` (3 paket token bawaan), `token_grants` (saldo token per workspace + masa berlaku), `invoices.kind` bertambah `tokens` beserta kolom `token_pack_id`/`tokens`, dan `token_usage.pack_tokens`. Tanpa pembelian, perilaku kuota tidak berubah.
 - `000016`: tabel `vouchers` dan `reminders_sent`, kolom `invoices.voucher_id` & `discount_minor`. Seeder kini juga mengisi fitur paket `api_access` (sebelumnya hanya lewat migrasi 000013).
+- `000017`: fitur paket `model_choice` (**Pilih model AI**): Free nonaktif, Pro & Business aktif. Setelah update, anggota workspace Free memakai model otomatis pilihan admin. Ubah per paket di Dashboard → Billing.
 - `000010`: umpan balik jawaban, opsi model (dapat dipilih pengguna, urutan cadangan), dan kolom pembayaran manual di invoice (kode unik, bukti bayar, verifikasi).
 
 Seeder aman dijalankan ulang: ia hanya melengkapi data yang belum ada.
+
+Catatan versi 1.11.0:
+
+- File `public/manifest.webmanifest` dihapus; manifest kini dibuat oleh route `/manifest.webmanifest` dari nama aplikasi. Bila web server Anda punya aturan khusus untuk file itu, hapus aturannya (file lama yang tertinggal di `public/` boleh dihapus, karena file statis didahulukan oleh web server).
+- Nama aplikasi dan slogan diatur di **Pengaturan sistem → Aplikasi**. Kosong = memakai `appName` di `app/Config/ChatAI.php` seperti sebelumnya.
+- Paket tanpa **Akses API** kini juga tidak bisa membuat API key pada mode bayar per token.
+
+### Merilis versi baru
+
+1. Naikkan nomor di `VERSION` (semver: MAYOR.MINOR.PATCH).
+2. Tambahkan entri `## [x.y.z] - YYYY-MM-DD` di atas `CHANGELOG.md` dengan butir `- ` per perubahan.
+3. Commit & push. Halaman **Pembaruan** di dashboard instalasi lain akan menampilkan versi baru beserta catatan rilisnya.
 
 ## 4. Cron
 

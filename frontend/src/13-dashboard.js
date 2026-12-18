@@ -126,7 +126,7 @@ function invoicesCard(d, reload) {
 function apiCard(d) {
   const a = d.api;
   const rows = [];
-  const status = !a.service ? ['Layanan dinonaktifkan admin', 'warning'] : a.enabled ? ['Aktif', 'success'] : a.credit ? ['Bayar dari saldo', 'info'] : ['Tidak termasuk paket', ''];
+  const status = !a.service ? ['Layanan dinonaktifkan admin', 'warning'] : a.enabled ? [a.credit ? 'Aktif · bayar dari saldo' : 'Aktif', 'success'] : ['Tidak termasuk paket', ''];
   rows.push(h('div', { class: 'usage-head' }, h('span', null, icon('plug'), ' Status'), badge(status[0], status[1])));
   rows.push(h('div', { class: 'usage-head' }, h('span', null, icon('key'), ' API key aktif'), h('span', { text: fmtNum(a.keys) })));
   rows.push(h('div', { class: 'usage-head' }, h('span', null, icon('arrow-right-arrow-left'), ' Request bulan ini'),

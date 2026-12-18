@@ -39,13 +39,14 @@ async function mountChat() {
     skill: null,
     streamOk: true,
     models: skillData.models || [],
+    modelChoice: skillData.model_choice !== false,
     modelId: null,
     abort: null,
     searchResults: null,
   };
   {
     const saved = Number(localStorage.getItem(MODEL_KEY) || 0);
-    ui.modelId = ui.models.some((m) => m.id === saved) ? saved : null;
+    ui.modelId = ui.modelChoice && ui.models.some((m) => m.id === saved) ? saved : null;
   }
   const skillByCode = (code) => ui.skills.find((item) => item.code === code) || null;
 
@@ -61,7 +62,7 @@ async function mountChat() {
   const sidebar = h('aside', { class: 'sidebar', id: 'chat-sidebar' },
     h('div', { class: 'sidebar-top' },
       h('div', { class: 'sidebar-brand' },
-        h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), 'Chat AI'),
+        h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), appName()),
         themeToggleButton()),
       wsButton,
       btn('Percakapan baru', { icon: 'pen-to-square', class: 'primary block new-chat', onClick: () => newConversation() })),
@@ -80,6 +81,7 @@ async function mountChat() {
   const modelBtn = h('button', { type: 'button', class: 'model-pill model-btn', 'aria-haspopup': 'menu', title: 'Pilih model AI' });
   modelBtn.addEventListener('click', () => {
     if (ui.models.length < 2) return;
+    if (!ui.modelChoice) { modelUpgradePrompt(); return; }
     const def = ui.models.find((m) => m.is_default);
     openMenu(modelBtn, [
       { label: 'Otomatis' + (def ? ' (' + def.name + ')' : ''), icon: ui.modelId ? 'circle' : 'circle-check', onClick: () => setModel(null) },
@@ -87,6 +89,15 @@ async function mountChat() {
       ...ui.models.map((m) => ({ label: m.name + (m.vision ? ' · gambar' : ''), icon: ui.modelId === m.id ? 'circle-check' : 'circle', onClick: () => setModel(m.id) })),
     ]);
   });
+  function modelUpgradePrompt() {
+    openModal({
+      title: 'Pilih model di paket berbayar', icon: 'lock', desc: 'Paket workspace Anda memakai model otomatis yang dipilih admin.',
+      body: h('div', { class: 'stack' },
+        h('p', { class: 'muted', text: 'Tingkatkan paket untuk memilih sendiri model AI untuk setiap percakapan:' }),
+        h('ul', { class: 'check-list' }, ui.models.map((m) => h('li', null, icon('microchip'), h('span', { text: m.name + (m.vision ? ' · bisa membaca gambar' : '') + (m.is_default ? ' · model otomatis' : '') }))))),
+      actions: [{ label: 'Nanti', class: 'ghost' }, { label: 'Lihat paket', icon: 'crown', class: 'primary', onClick: () => navigate('/?view=toko&tab=plan') }],
+    });
+  }
   function setModel(id) {
     ui.modelId = id;
     if (id) localStorage.setItem(MODEL_KEY, String(id)); else localStorage.removeItem(MODEL_KEY);
@@ -94,9 +105,11 @@ async function mountChat() {
   }
   function renderModel() {
     const chosen = ui.models.find((m) => m.id === ui.modelId);
-    modelBtn.replaceChildren(icon('microchip'), h('span', { class: 'pill-text', text: chosen ? chosen.name : 'Model otomatis' }), ui.models.length > 1 ? icon('chevron-down', 'xs') : null);
+    const locked = !ui.modelChoice && ui.models.length > 1;
+    modelBtn.replaceChildren(icon('microchip'), h('span', { class: 'pill-text', text: chosen ? chosen.name : 'Model otomatis' }), locked ? icon('lock', 'xs') : ui.models.length > 1 ? icon('chevron-down', 'xs') : null);
     modelBtn.classList.toggle('is-static', ui.models.length < 2);
-    modelBtn.title = ui.models.length < 2 ? 'Model AI dipilih otomatis oleh admin' : 'Pilih model AI';
+    modelBtn.classList.toggle('is-locked', locked);
+    modelBtn.title = ui.models.length < 2 ? 'Model AI dipilih otomatis oleh admin' : locked ? 'Pilih model tersedia di paket berbayar' : 'Pilih model AI';
   }
   const top = h('header', { class: 'chat-top' }, menuToggle, titleEl, h('div', { class: 'spacer' }), modelBtn, convMenuBtn);
   const messagesInner = h('div', { class: 'messages-inner' });
@@ -172,7 +185,7 @@ async function mountChat() {
   userChip.addEventListener('click', () => {
     const pref = getThemePref();
     openMenu(userChip, [
-      { head: { title: state.user.email, sub: state.user.role === 'admin' ? 'Administrator' : 'Pengguna' } },
+      { head: { title: state.user.email, sub: (state.user.role === 'admin' ? 'Administrator' : 'Pengguna') + ' · ' + appName() + (appVersion() ? ' ' + appVersion() : '') } },
       { sep: true },
       { label: 'Dasbor saya', icon: 'chart-pie', onClick: () => navigate('/?view=dasbor') },
       { label: 'Pengaturan akun', icon: 'user-gear', onClick: () => navigate('/?view=akun') },
@@ -565,7 +578,7 @@ async function mountChat() {
     }
     if (!uuid) {
       messagesInner.replaceChildren(welcome());
-      document.title = 'Chat AI';
+      document.title = appName();
       return;
     }
     messagesInner.replaceChildren(skeletonRows(4));
@@ -583,7 +596,7 @@ async function mountChat() {
         { id: m.id, skill: m.skill, sources: m.sources, feedback: m.feedback, stopped: m.stopped, model: m.model, created_at: m.created_at })));
       if (!result.messages?.length) messagesInner.replaceChildren(welcome());
       refreshActions();
-      document.title = (conv?.title || 'Percakapan') + ' · Chat AI';
+      document.title = (conv?.title || 'Percakapan') + ' · ' + appName();
       scrollBottom(true);
     } catch (error) {
       if (token !== loadToken) return;
@@ -844,7 +857,7 @@ async function mountChat() {
         if (pills) fresh.querySelector('.msg-content').after(pills);
         userEl.replaceWith(fresh);
       }
-      notifyAnswer('Jawaban siap · ' + (titleEl.textContent || 'Chat AI'), result.answer, conversationUrl(ui.currentUuid));
+      notifyAnswer('Jawaban siap · ' + (titleEl.textContent || appName()), result.answer, conversationUrl(ui.currentUuid));
     } catch (error) {
       typing.remove();
       if (error.live) { markBroken(error.live, error); return; }
@@ -905,7 +918,7 @@ async function mountChat() {
       adoptConversation(result.id, result.uuid);
       adoptUserId(result.user_message_id);
       finishAnswer(result, typing, usedSkill?.code);
-      if (!result.stopped) notifyAnswer('Jawaban siap · ' + (titleEl.textContent || 'Chat AI'), result.answer, conversationUrl(ui.currentUuid));
+      if (!result.stopped) notifyAnswer('Jawaban siap · ' + (titleEl.textContent || appName()), result.answer, conversationUrl(ui.currentUuid));
     } catch (error) {
       typing.remove();
       if (error.live) { markBroken(error.live, error); return; }
@@ -917,6 +930,7 @@ async function mountChat() {
         autosize();
       } else sentRef.querySelector('.msg-body').append(h('div', { class: 'msg-error' }, icon('circle-exclamation'), 'Gagal dikirim.'));
       if (error.status === 402 && error.data?.store) { setStatus('warn', error.message); storePrompt(error.message); }
+      else if (error.data?.feature === 'model_choice') { ui.modelChoice = false; setModel(null); setStatus('warn', error.message); }
       else setStatus('error', error.message + ' Jika koneksi terputus, periksa riwayat sebelum mengirim ulang — jawaban mungkin sudah tersimpan.');
       if (wasNew && !messagesInner.childElementCount) messagesInner.replaceChildren(welcome());
     } finally {

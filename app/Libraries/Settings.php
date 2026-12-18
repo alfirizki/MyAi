@@ -9,8 +9,13 @@ namespace App\Libraries;
  */
 final class Settings
 {
+    /** Batas panjang khusus untuk teks yang tampil di judul, header, dan email. */
+    public const MAX_LENGTH = ['app.name' => 40, 'app.tagline' => 160];
+
     /** key => [label, type(text|secret|bool|int|select), default, options?] */
     public const SCHEMA = [
+        'app.name'                    => ['Nama aplikasi', 'text', ''],
+        'app.tagline'                 => ['Slogan (judul landing page & meta deskripsi)', 'text', ''],
         'app.registration_open'       => ['Registrasi publik dibuka', 'bool', true],
         'app.support_email'           => ['Email kontak (ditampilkan di landing page)', 'text', ''],
         'auth.google_client_id'       => ['Google OAuth Client ID', 'text', ''],
@@ -107,8 +112,11 @@ final class Settings
             }
         } else {
             $value = trim((string) $value);
-            if (mb_strlen($value) > 2000) {
-                throw new ApiException($schema[0] . ' terlalu panjang.', 422);
+            if (mb_strlen($value) > (self::MAX_LENGTH[$key] ?? 2000)) {
+                throw new ApiException($schema[0] . ' maksimal ' . (self::MAX_LENGTH[$key] ?? 2000) . ' karakter.', 422);
+            }
+            if (isset(self::MAX_LENGTH[$key]) && preg_match('/[\x00-\x1f\x7f<>]/u', $value)) {
+                throw new ApiException($schema[0] . ' tidak boleh berisi baris baru atau tanda < >.', 422);
             }
         }
         $secret = $type === 'secret';

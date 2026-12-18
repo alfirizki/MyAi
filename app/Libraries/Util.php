@@ -86,4 +86,12 @@ final class Util
 
         return mb_substr($text, 0, $max);
     }
+
+    /** Nama aplikasi: Pengaturan sistem → Aplikasi, atau Config\ChatAI::$appName bila kosong. */
+    public static function appName(): string
+    {
+        $name = trim((string) Settings::get('app.name'));
+
+        return $name !== '' ? $name : config(\Config\ChatAI::class)->appName;
+    }
 }

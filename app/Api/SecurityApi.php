@@ -67,7 +67,7 @@ class SecurityApi extends BaseApi
         $secret = Totp::generateSecret();
         $this->db->table('users')->where('id', $user['id'])->update(['totp_pending_secret' => Secrets::encrypt($secret)]);
 
-        return ['secret' => $secret, 'otpauth_uri' => Totp::uri(config(ChatAI::class)->appName, $user['email'], $secret)];
+        return ['secret' => $secret, 'otpauth_uri' => Totp::uri(\App\Libraries\Util::appName(), $user['email'], $secret)];
     }
 
     public function totpQr(): ResponseInterface
@@ -78,7 +78,7 @@ class SecurityApi extends BaseApi
             throw new ApiException('Mulai setup 2FA terlebih dahulu.', 409);
         }
         $options = new QROptions(['outputInterface' => QRGdImagePNG::class, 'outputBase64' => false, 'scale' => 6, 'quietzoneSize' => 2]);
-        $png = (new QRCode($options))->render(Totp::uri(config(ChatAI::class)->appName, $user['email'], $secret));
+        $png = (new QRCode($options))->render(Totp::uri(\App\Libraries\Util::appName(), $user['email'], $secret));
 
         return service('response')->setHeader('Content-Type', 'image/png')->setHeader('Cache-Control', 'no-store')->setBody($png);
     }

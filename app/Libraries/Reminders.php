@@ -121,7 +121,7 @@ final class Reminders
 
     private static function item(int|string $ws, string $kind, string $ref, string $subject, string $body): array
     {
-        $name = config(\Config\ChatAI::class)->appName;
+        $name = \App\Libraries\Util::appName();
 
         return ['workspace_id' => (int) $ws, 'kind' => $kind, 'ref' => $ref, 'subject' => $subject . ' — ' . $name,
             'body' => "Halo,\n\n{$body}\n\nSalam,\n{$name}\n\n(Email otomatis. Atur notifikasi ini dengan menghubungi admin layanan.)"];
