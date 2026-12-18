@@ -170,7 +170,7 @@ class OpsApi extends BaseApi
         $gateway = $midtransOn || $manualOn;
         $mail = Mailer::configured();
         $migBad = count(array_filter(Ops::migrationStatus(), static fn ($m) => $m['state'] !== 'applied'));
-        $pwa = is_file(FCPATH . 'manifest.webmanifest') && is_file(FCPATH . 'sw.js');
+        $pwa = is_file(FCPATH . 'sw.js');
         $skills = $db->table('skills')->where('active', 1)->countAllResults();
         $research = Settings::get('research.provider') !== 'none';
         $image = Settings::get('image.model') !== '';

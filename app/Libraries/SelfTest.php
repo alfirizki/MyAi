@@ -155,7 +155,7 @@ final class SelfTest
             return ($age < 36 * 3600 && $rt && $rt['status'] === 'succeeded') ? $note : ['warn', $note];
         });
         $self->check('mail', 'Email (SMTP)', static fn () => Mailer::configured() ? 'Terkonfigurasi (' . Mailer::config()['source'] . ')' : ['warn', 'Belum dikonfigurasi: verifikasi email & reset kata sandi nonaktif']);
-        $self->check('pwa', 'PWA (manifest & service worker)', static fn () => is_file(FCPATH . 'manifest.webmanifest') && is_file(FCPATH . 'sw.js') ? 'OK' : ['fail', 'manifest.webmanifest / sw.js tidak ada di public/']);
+        $self->check('pwa', 'PWA (manifest & service worker)', static fn () => is_file(FCPATH . 'sw.js') && is_file(FCPATH . 'icons/icon-192.png') ? 'OK (manifest dinamis)' : ['fail', 'sw.js / icons/icon-192.png tidak ada di public/']);
         $self->check('https', 'HTTPS & cookie aman', static function () {
             $https = str_starts_with(base_url(), 'https://');
             $secure = (bool) config(\Config\Cookie::class)->secure;
