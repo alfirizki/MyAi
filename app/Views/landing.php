@@ -97,7 +97,7 @@ $cta = $registrationOpen ? '/daftar' : '/masuk';
       <div class="section-head">
         <span class="eyebrow">Skill AI</span>
         <h2>Satu asisten, keahlian spesialis</h2>
-        <p>Pilih skill di kolom pesan — instruksi, format keluaran dan kemampuan (riset web, pembuatan gambar) menyesuaikan otomatis.</p>
+        <p>Cukup tulis kebutuhan Anda — skill, format file, dan kemampuan (riset web, pembuatan gambar) dipilih otomatis dari isi pesan.</p>
       </div>
       <div class="skill-grid">
         <?php foreach ($skills as $s): ?>

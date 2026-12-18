@@ -419,6 +419,28 @@ class AdminApi extends BaseApi
             'research_live' => \App\Libraries\Research::configured(), 'image_model' => \App\Libraries\Settings::get('image.model')];
     }
 
+    /** Normalisasi daftar kata kunci skill: huruf kecil, dipisah koma, tanpa duplikat, maks 600 karakter. */
+    private static function cleanKeywords(string $raw): ?string
+    {
+        $out = [];
+        foreach (preg_split('/[,\n;]+/u', mb_strtolower($raw)) as $kw) {
+            $kw = trim(preg_replace('/\s+/u', ' ', $kw));
+            if ($kw !== '' && mb_strlen($kw) <= 60 && ! in_array($kw, $out, true)) {
+                $out[] = $kw;
+            }
+        }
+        $joined = '';
+        foreach ($out as $kw) {
+            $next = $joined === '' ? $kw : $joined . ', ' . $kw;
+            if (mb_strlen($next) > 600) {
+                break;
+            }
+            $joined = $next;
+        }
+
+        return $joined !== '' ? $joined : null;
+    }
+
     public function skillSave(): array
     {
         $admin = $this->user();
@@ -430,7 +452,7 @@ class AdminApi extends BaseApi
         if ($this->bool('reset') && $skill) {
             foreach (\App\Libraries\Skills::DEFAULTS as $d) {
                 if ($d[0] === $skill['code']) {
-                    $this->db->table('skills')->where('id', $id)->update(['name' => $d[1], 'icon' => $d[2], 'description' => $d[3], 'system_prompt' => $d[9], 'default_format' => $d[5], 'allowed_formats' => $d[6], 'placeholder' => $d[8], 'updated_at' => Util::now()]);
+                    $this->db->table('skills')->where('id', $id)->update(['name' => $d[1], 'icon' => $d[2], 'description' => $d[3], 'system_prompt' => $d[9], 'default_format' => $d[5], 'allowed_formats' => $d[6], 'placeholder' => $d[8], 'keywords' => \App\Libraries\Skills::DEFAULT_KEYWORDS[$d[0]] ?? null, 'updated_at' => Util::now()]);
                     Audit::log((int) $admin['id'], 'skill_reset', 'skill', $id, ['code' => $skill['code']]);
 
                     return ['ok' => true];
@@ -445,6 +467,7 @@ class AdminApi extends BaseApi
             'description' => mb_substr(trim($this->str('description', 255)), 0, 255),
             'system_prompt' => trim($this->str('system_prompt', 8000)),
             'placeholder' => mb_substr(trim($this->str('placeholder', 160)), 0, 160) ?: null,
+            'keywords' => self::cleanKeywords($this->str('keywords', 2000)),
             'default_format' => in_array($this->str('default_format', 10), $formats, true) ? $this->str('default_format', 10) : null,
             'active' => ($this->bool('active') ?? true) ? 1 : 0,
             'updated_at' => Util::now(),

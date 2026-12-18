@@ -399,15 +399,26 @@ class ChatApi extends BaseApi
             if ($text === '' && ! $attachments) {
                 throw new ApiException('Pesan tidak boleh kosong.', 422);
             }
-            if (! array_key_exists('skill', $this->input) && $reuse['skill_code']) {
+            if (! array_key_exists('skill', $this->input) && $reuse['skill_code'] && ! $editId) {
                 $skill = Skills::find($reuse['skill_code']);
             }
-            if (! array_key_exists('document_format', $this->input)) {
+            if (! array_key_exists('document_format', $this->input) && ! $editId) {
                 $reply = $this->db->table('messages')->select('id, role')->where('conversation_id', $conv['id'])->where('id >', $reuse['id'])->orderBy('id')->limit(1)->get()->getRowArray();
                 $prev = $reply && $reply['role'] === 'assistant'
                     ? $this->db->table('generated_documents')->select('name')->where(['message_id' => $reply['id'], 'kind' => 'document'])->get()->getRowArray() : null;
                 $ext = $prev ? strtolower(pathinfo($prev['name'], PATHINFO_EXTENSION)) : '';
                 $format = isset(DocumentService::FORMATS[$ext]) ? $ext : '';
+            }
+        }
+
+        // Skill & format otomatis dari isi pesan (formulir tidak lagi menampilkan pilihan skill/format).
+        $autoSkill = false;
+        if (! $skill && ! array_key_exists('skill', $this->input) && ! ($reuse && ! $editId)) {
+            $routed = \App\Libraries\SkillRouter::route($text, (bool) $attachments, $wsId);
+            $skill = $routed['skill'];
+            $autoSkill = $skill !== null;
+            if (! array_key_exists('document_format', $this->input) || $this->input['document_format'] === '') {
+                $format = $routed['format'];
             }
         }
 
@@ -450,6 +461,7 @@ class ChatApi extends BaseApi
 
         $ctx = compact('user', 'text', 'format', 'skill', 'capability', 'ids', 'attachments', 'conv', 'wsId', 'model', 'fallbacks', 'reuse');
         $ctx['editText'] = $editId ? $text : null;
+        $ctx['autoSkill'] = $autoSkill;
         $ctx['sources'] = [];
         if ($capability === 'image') {
             $ctx['usageId'] = null;
@@ -547,7 +559,8 @@ class ChatApi extends BaseApi
             }
             if ($emit) {
                 $emit('meta', ['id' => (int) $conv['id'], 'uuid' => $conv['uuid'], 'title' => $conv['title'], 'skill' => $skill['code'] ?? null,
-                    'user_message_id' => $userMessageId, 'replaces_after' => $reuse ? (int) $reuse['id'] : null, 'model' => $model['name']]);
+                    'user_message_id' => $userMessageId, 'replaces_after' => $reuse ? (int) $reuse['id'] : null, 'model' => $model['name'],
+                    'skill_name' => $skill['name'] ?? null, 'capability' => $capability, 'format' => $format ?: null, 'auto' => (bool) ($ctx['autoSkill'] ?? false)]);
             }
 
             if ($capability === 'image') {

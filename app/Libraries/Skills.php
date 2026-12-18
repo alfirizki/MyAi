@@ -32,6 +32,17 @@ final class Skills
             "Anda adalah analis dokumen.\n- Gunakan isi lampiran sebagai sumber utama; sebutkan nama file (dan halaman/bagian bila terlihat) saat mengutip.\n- Untuk ekstraksi data, susun tabel Markdown yang rapi; untuk perbandingan, buat tabel perbedaan.\n- Tandai bagian yang tidak terbaca (mis. hasil OCR buruk) dan jangan menebak angka.\n- Bila diminta konversi, keluarkan konten sesuai format tujuan."],
     ];
 
+    /** Kata kunci pemicu otomatis (dapat diubah admin di /dashboard/skill). */
+    public const DEFAULT_KEYWORDS = [
+        'ui-frontend' => 'landing page, halaman web, website, web page, tampilan web, desain ui, ui ux, user interface, komponen ui, html css, tailwind, react component, komponen react, navbar, dashboard ui, halaman login, form html, mockup',
+        'ppt'         => 'presentasi, slide, powerpoint, pptx, ppt, deck, bahan paparan, pitch deck',
+        'office'      => 'surat, proposal, laporan, notulen, sop, memo, makalah, dokumen word, docx, excel, xlsx, spreadsheet, tabel excel, anggaran, invoice, kuitansi, cv, daftar riwayat hidup, kontrak, perjanjian',
+        'research'    => 'riset, cari di internet, cari di web, berita terbaru, berita terkini, info terbaru, data terbaru, tren, statistik terbaru, harga terbaru, update terbaru, sumber terpercaya, dengan sumber, sitasi, perkembangan terkini',
+        'image'       => 'buat gambar, buatkan gambar, bikin gambar, bikinin gambar, generate gambar, gambarkan, generate image, create image, draw, buat logo, buatkan logo, bikin logo, buat ilustrasi, buatkan ilustrasi, bikin ilustrasi, buat poster, buatkan poster, desain poster, buat foto, lukiskan, buat ikon, buatkan ikon, buat wallpaper',
+        'backend'     => 'api, endpoint, rest api, database, query sql, sql, mysql, mariadb, postgres, codeigniter, laravel, php, node js, express, python, django, flask, golang, backend, server, migrasi database, crud, autentikasi jwt, docker, bug, error, debug, stack trace',
+        'file'        => 'ringkas file, ringkas dokumen, ringkas lampiran, analisis file, analisis dokumen, lampiran, file ini, dokumen ini, pdf ini, ekstrak tabel, bandingkan dokumen',
+    ];
+
     /** Fitur paket untuk skill berkuota: [free, pro, business]. */
     public const PLAN_FEATURES = ['image_generation' => [5, 100, null], 'web_research' => [20, 300, null]];
 
@@ -41,7 +52,7 @@ final class Skills
         foreach (self::DEFAULTS as $i => [$code, $name, $icon, $desc, $cap, $fmt, $allowed, $feature, $placeholder, $prompt]) {
             if (! $db->table('skills')->where('code', $code)->countAllResults()) {
                 $db->table('skills')->insert(['code' => $code, 'name' => $name, 'icon' => $icon, 'description' => $desc, 'system_prompt' => $prompt, 'capability' => $cap,
-                    'default_format' => $fmt, 'allowed_formats' => $allowed, 'plan_feature' => $feature, 'placeholder' => $placeholder, 'active' => 1, 'sort_order' => $i + 1, 'updated_at' => Util::now()]);
+                    'default_format' => $fmt, 'allowed_formats' => $allowed, 'plan_feature' => $feature, 'placeholder' => $placeholder, 'keywords' => self::DEFAULT_KEYWORDS[$code] ?? null, 'active' => 1, 'sort_order' => $i + 1, 'updated_at' => Util::now()]);
             }
         }
         $plans = array_column($db->table('plans')->select('id, code')->get()->getResultArray(), 'id', 'code');

@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-18T10:32:35Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-18T10:47:39Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -1017,8 +1017,6 @@ async function mountChat() {
     showArchived: false,
     pending: false,
     attachments: [],
-    docFormat: '',
-    docFormatExplicit: false,
     skills: skillData.skills || [],
     researchLive: Boolean(skillData.research_live),
     imageReady: Boolean(skillData.image_ready),
@@ -1095,19 +1093,16 @@ async function mountChat() {
   const textarea = h('textarea', { rows: 1, placeholder: 'Tulis pesan untuk asisten AI…', 'aria-label': 'Pesan' });
   const fileInput = input('file', { multiple: true, accept: ATTACHMENT_ACCEPT, hidden: true, 'aria-label': 'Pilih lampiran' });
   const attachBtn = iconBtn('paperclip', 'Lampirkan file', () => fileInput.click());
-  const fmtBtn = h('button', { type: 'button', class: 'fmt-btn', 'aria-haspopup': 'menu', title: 'Format keluaran' });
-  const skillBtn = h('button', { type: 'button', class: 'fmt-btn skill-btn', 'aria-haspopup': 'menu', title: 'Pilih skill AI' });
-  skillBtn.hidden = !ui.skills.length;
   const sendBtn = h('button', { type: 'submit', class: 'btn primary send', 'aria-label': 'Kirim pesan', title: 'Kirim (Enter)' }, icon('arrow-up'));
   const stopBtn = h('button', { type: 'button', class: 'btn send stop', 'aria-label': 'Hentikan jawaban', title: 'Hentikan (Esc)', hidden: true }, icon('stop'));
   stopBtn.addEventListener('click', () => ui.abort?.abort());
   const fileList = h('ul', { class: 'composer-files', 'aria-label': 'Lampiran dipilih', hidden: true });
   const statusEl = h('div', { class: 'composer-status', role: 'status', hidden: true });
   const composer = h('form', { class: 'composer' }, fileList, textarea,
-    h('div', { class: 'composer-tools' }, fileInput, attachBtn, skillBtn, fmtBtn, h('div', { class: 'spacer' }), stopBtn, sendBtn));
+    h('div', { class: 'composer-tools' }, fileInput, attachBtn, h('div', { class: 'spacer' }), stopBtn, sendBtn));
   const composerArea = h('div', { class: 'composer-area' }, h('div', { class: 'composer-inner' }, statusEl, composer,
     h('div', { class: 'composer-foot' },
-      h('span', { class: 'cf-hint', text: 'Enter untuk kirim · Shift+Enter baris baru · tempel atau seret file' }),
+      h('span', { class: 'cf-hint', text: 'Skill & format file dipilih otomatis dari pesan · Enter kirim · Shift+Enter baris baru' }),
       h('span', { text: 'AI dapat keliru — periksa informasi penting.' }))));
 
   const main = h('main', { class: 'chat-main' }, top, messages, toBottom, composerArea);
@@ -1458,42 +1453,51 @@ async function mountChat() {
   function typingEl() {
     return h('article', { class: 'msg assistant', role: 'status' }, h('div', { class: 'msg-avatar', 'aria-hidden': 'true' }, icon('wand-magic-sparkles')),
       h('div', { class: 'msg-body' }, h('div', { class: 'msg-name', text: 'Asisten' }),
-        h('div', { class: 'row' }, h('span', { class: 'typing', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', { class: 'typing-label', text: ui.skill?.capability === 'image' ? 'Membuat gambar…' : ui.skill?.capability === 'research' ? 'Mencari sumber…' : ui.attachments.length || ui.docFormat ? 'Memproses…' : 'Sedang mengetik…' }))));
+        h('div', { class: 'row' }, h('span', { class: 'typing', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', { class: 'typing-label', text: ui.attachments.length ? 'Memproses lampiran…' : 'Sedang mengetik…' }))));
   }
   function scrollBottom(force = false) {
     const near = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 160;
     if (force || near) requestAnimationFrame(() => { messages.scrollTop = messages.scrollHeight; });
   }
+  const SKILL_EXAMPLES = {
+    'ui-frontend': 'Buatkan landing page produk kopi dengan hero, fitur, harga, dan FAQ',
+    ppt: 'Buatkan presentasi 6 slide tentang strategi pemasaran digital',
+    office: 'Buatkan surat penawaran kerja sama resmi untuk PT Maju Jaya',
+    research: 'Cari berita terbaru tentang tren kendaraan listrik di Indonesia',
+    image: 'Buatkan gambar logo kedai kopi bergaya minimalis warna cokelat',
+    backend: 'Buatkan endpoint REST CodeIgniter 4 untuk CRUD produk dengan validasi',
+    file: 'Ringkas file yang saya lampirkan menjadi poin-poin penting',
+  };
+  function useExample(text, needFile) {
+    textarea.value = text;
+    autosize();
+    updateSend();
+    textarea.focus();
+    if (needFile) fileInput.click();
+  }
   function welcome() {
-    const suggestions = [
-      ['file-powerpoint', 'Buat presentasi 5 slide tentang perkembangan AI', 'ppt'],
-      ['file-excel', 'Buat tabel anggaran bulanan sederhana dalam Excel', 'office', 'xlsx'],
-      ['file-pdf', 'Ringkas dokumen PDF yang saya lampirkan', 'file', '', true],
-      ['lightbulb', 'Jelaskan perbedaan machine learning dan deep learning', ''],
-    ];
-    const skillCards = ui.skills.length ? h('div', { class: 'skill-cards' }, ui.skills.map((skill) => {
-      const card = h('button', { type: 'button', class: 'skill-card' }, h('span', { class: 'sk-icon' }, icon(skill.icon || 'wand-magic-sparkles')),
+    const visible = ui.skills.filter((skill) => (skill.capability !== 'image' || ui.imageReady));
+    const skillCards = visible.length ? h('div', { class: 'skill-cards' }, visible.map((skill) => {
+      const example = SKILL_EXAMPLES[skill.code] || String(skill.placeholder || '').replace(/^Contoh:\s*/i, '');
+      const card = h('button', { type: 'button', class: 'skill-card', title: 'Contoh: ' + example }, h('span', { class: 'sk-icon' }, icon(skill.icon || 'wand-magic-sparkles')),
         h('span', { class: 'sk-text' }, h('strong', { text: skill.name }), h('small', { text: skill.description || '' })));
-      card.addEventListener('click', () => { setSkill(skill.code); textarea.focus(); });
+      card.addEventListener('click', () => useExample(example, skill.code === 'file'));
       return card;
     })) : null;
+    const suggestions = [
+      ['file-powerpoint', 'Buat presentasi 5 slide tentang perkembangan AI'],
+      ['file-excel', 'Buat tabel anggaran bulanan sederhana dalam Excel'],
+      ['file-pdf', 'Ringkas dokumen PDF yang saya lampirkan', true],
+      ['lightbulb', 'Jelaskan perbedaan machine learning dan deep learning'],
+    ];
     return h('div', { class: 'welcome' },
       h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')),
       h('h2', { text: 'Apa yang bisa saya bantu hari ini?' }),
-      h('p', { text: 'Pilih skill di bawah, tanyakan apa saja, lampirkan dokumen atau gambar (termasuk OCR), atau minta file DOCX, XLSX, PPTX, PDF, HTML, dan TXT.' }),
+      h('p', { text: 'Tulis saja kebutuhan Anda — skill dan format file (DOCX, XLSX, PPTX, PDF, HTML, TXT) dipilih otomatis dari pesan. Klik kartu di bawah untuk contoh.' }),
       skillCards,
-      h('div', { class: 'suggestions' }, suggestions.map(([ic, text, skillCode, fmt, needFile]) => {
+      h('div', { class: 'suggestions' }, suggestions.map(([ic, text, needFile]) => {
         const chip = h('button', { type: 'button', class: 'chip' }, icon(ic), h('span', { text }));
-        chip.addEventListener('click', () => {
-          textarea.value = text;
-          setSkill(skillByCode(skillCode) ? skillCode : null);
-          if (fmt) setDocFormat(fmt, true);
-          else if (!skillByCode(skillCode) && skillCode === 'ppt') setDocFormat('pptx', true);
-          autosize();
-          updateSend();
-          textarea.focus();
-          if (needFile) fileInput.click();
-        });
+        chip.addEventListener('click', () => useExample(text, needFile));
         return chip;
       })));
   }
@@ -1566,48 +1570,9 @@ async function mountChat() {
   function setComposerEnabled(enabled) {
     textarea.disabled = !enabled;
     attachBtn.disabled = !enabled;
-    fmtBtn.disabled = !enabled;
-    skillBtn.disabled = !enabled;
-    textarea.placeholder = enabled ? (ui.skill?.placeholder || 'Tulis pesan untuk asisten AI…') : 'Pilih percakapan lain atau mulai percakapan baru';
+    textarea.placeholder = enabled ? 'Tulis pesan untuk asisten AI…' : 'Pilih percakapan lain atau mulai percakapan baru';
     updateSend();
   }
-  function formatsForSkill() {
-    if (!ui.skill) return DOC_FORMATS;
-    if (ui.skill.capability === 'image') return [];
-    const allowed = new Set(ui.skill.allowed_formats || []);
-    return DOC_FORMATS.filter(([value]) => value === '' || !allowed.size || allowed.has(value));
-  }
-  function setDocFormat(value, explicit = false) {
-    ui.docFormat = value;
-    ui.docFormatExplicit = explicit;
-    const fmt = DOC_FORMATS.find(([v]) => v === value) || DOC_FORMATS[0];
-    fmtBtn.classList.toggle('is-set', Boolean(value));
-    fmtBtn.replaceChildren(icon(fmt[2]), h('span', { text: value ? value.toUpperCase() : 'Chat' }), icon('chevron-down'));
-    fmtBtn.setAttribute('aria-label', 'Format keluaran: ' + fmt[1]);
-    fmtBtn.hidden = ui.skill?.capability === 'image';
-  }
-  function setSkill(code) {
-    ui.skill = code ? skillByCode(code) : null;
-    const skill = ui.skill;
-    skillBtn.classList.toggle('is-set', Boolean(skill));
-    skillBtn.replaceChildren(icon(skill?.icon || 'wand-magic-sparkles'), h('span', { text: skill ? skill.name : 'Skill' }), icon('chevron-down'));
-    skillBtn.setAttribute('aria-label', 'Skill AI: ' + (skill ? skill.name : 'tanpa skill'));
-    setDocFormat(skill?.default_format || '', false);
-    if (!textarea.disabled) textarea.placeholder = skill?.placeholder || 'Tulis pesan untuk asisten AI…';
-    clearStatus();
-    if (skill?.capability === 'research' && !ui.researchLive) setStatus('warning', 'Pencarian web belum dikonfigurasi admin — jawaban riset memakai pengetahuan model tanpa sumber terkini.');
-    if (skill?.capability === 'image' && !ui.imageReady) setStatus('warning', 'Model gambar belum dikonfigurasi admin.');
-  }
-  fmtBtn.addEventListener('click', () => openMenu(fmtBtn, [
-    { heading: ui.skill ? 'Format · ' + ui.skill.name : 'Format jawaban' },
-    ...formatsForSkill().map(([value, label, ic]) => ({ label, icon: ic, checked: ui.docFormat === value, onClick: () => setDocFormat(value, true) })),
-  ], { placement: 'top', align: 'start' }));
-  skillBtn.addEventListener('click', () => openMenu(skillBtn, [
-    { heading: 'Skill AI' },
-    { label: 'Tanpa skill (chat umum)', icon: 'comment', checked: !ui.skill, onClick: () => setSkill(null) },
-    ...ui.skills.map((skill) => ({ label: skill.name, hint: skill.capability === 'image' ? 'gambar' : skill.capability === 'research' ? 'web' : (skill.default_format || '').toUpperCase(), icon: skill.icon || 'wand-magic-sparkles', checked: ui.skill?.code === skill.code, onClick: () => { setSkill(skill.code); textarea.focus(); } })),
-  ], { placement: 'top', align: 'start' }));
-  setSkill(null);
 
   const readyAttachments = () => ui.attachments.filter((item) => item.state === 'ready');
   const uploadsPending = () => ui.attachments.some((item) => item.state === 'uploading');
@@ -1724,7 +1689,7 @@ async function mountChat() {
     let gotEvent = false;
     const paint = () => {
       frame = 0;
-      if (!state$.live) { state$.live = messageEl('assistant', '', [], null, { skill: skillCode }); state$.live.classList.add('is-streaming'); typing.replaceWith(state$.live); }
+      if (!state$.live) { state$.live = messageEl('assistant', '', [], null, { skill: state$.meta?.skill || skillCode }); state$.live.classList.add('is-streaming'); typing.replaceWith(state$.live); }
       state$.live.querySelector('.msg-content').replaceChildren(renderMarkdown(state$.text));
       scrollBottom();
     };
@@ -1734,7 +1699,7 @@ async function mountChat() {
         try {
           result = await chatStream(payload, (type, data) => {
             gotEvent = true;
-            if (type === 'meta') { state$.meta = data; hooks.onMeta?.(data); }
+            if (type === 'meta') { state$.meta = data; hooks.onMeta?.(data); showDetected(typing, data); }
             else if (type === 'delta') { state$.text += data.t || ''; if (!frame) frame = requestAnimationFrame(paint); }
             else if (type === 'status') {
               const label = typing.querySelector('.typing-label');
@@ -1767,6 +1732,19 @@ async function mountChat() {
     } finally {
       ui.abort = null;
       updateSend();
+    }
+  }
+  /** Tampilkan skill/format yang dipilih otomatis oleh server pada indikator mengetik. */
+  function showDetected(typing, meta) {
+    const label = typing.querySelector('.typing-label');
+    if (!label || !meta) return;
+    const fmt = meta.format ? String(meta.format).toUpperCase() : '';
+    if (meta.capability === 'image') label.textContent = 'Membuat gambar…';
+    else if (meta.capability === 'research') label.textContent = 'Mencari sumber web…';
+    else if (fmt) label.textContent = 'Menyusun dokumen ' + fmt + '…';
+    if (meta.skill && !typing.querySelector('.skill-badge')) {
+      const badge = skillBadge(meta.skill);
+      if (badge) { if (meta.skill_name) badge.lastChild.textContent = meta.skill_name; typing.querySelector('.msg-name').append(badge); }
     }
   }
   function basePayload(skill) {
@@ -1819,9 +1797,9 @@ async function mountChat() {
     const typing = typingEl();
     messagesInner.append(typing);
     scrollBottom(true);
-    const skillCode = ui.skill?.code;
+    const skillCode = null;
     const payload = { ...basePayload(null), uuid: ui.currentUuid };
-    if (newText) { payload.edit_message_id = userId; payload.text = newText; if (ui.skill) payload.skill = ui.skill.code; } else payload.regenerate = true;
+    if (newText) { payload.edit_message_id = userId; payload.text = newText; } else payload.regenerate = true;
     try {
       const result = await streamAnswer(payload, typing, skillCode);
       finishAnswer(result, typing, skillCode);
@@ -1864,7 +1842,7 @@ async function mountChat() {
     autosize();
     ui.attachments = ui.attachments.filter((item) => item.state === 'error');
     renderFiles();
-    const usedSkill = ui.skill;
+    const usedSkill = null;
     const adoptConversation = (id, rawUuid) => {
       if (!isUuid(rawUuid)) return;
       const uuid = rawUuid.toLowerCase();
@@ -1886,7 +1864,6 @@ async function mountChat() {
     let sentRef = sent;
     try {
       const payload = { ...basePayload(usedSkill), text: content, attachment_ids: outgoing.map((item) => item.server.id) };
-      if (ui.docFormatExplicit || !usedSkill) payload.document_format = ui.docFormat;
       if (ui.currentUuid) payload.uuid = ui.currentUuid;
       const result = await streamAnswer(payload, typing, usedSkill?.code, {
         onMeta: (data) => { adoptConversation(data.id, data.uuid); adoptUserId(data.user_message_id); },
@@ -1895,7 +1872,6 @@ async function mountChat() {
       adoptUserId(result.user_message_id);
       finishAnswer(result, typing, usedSkill?.code);
       if (!result.stopped) notifyAnswer('Jawaban siap · ' + (titleEl.textContent || 'Chat AI'), result.answer, conversationUrl(ui.currentUuid));
-      if (ui.docFormatExplicit) setDocFormat(usedSkill?.default_format || '');
     } catch (error) {
       typing.remove();
       if (error.live) { markBroken(error.live, error); return; }
@@ -3482,14 +3458,14 @@ async function adminSkills(ctx) {
   const addBtn = btn('Skill baru', { icon: 'plus', class: 'primary sm', onClick: () => skillDialog(null, data, ctx) });
   return [
     ...warnings,
-    card('Daftar skill', 'Skill aktif tampil di pemilih skill pada kolom pesan dan di landing page.', table([
+    card('Daftar skill', 'Skill aktif dipilih otomatis dari isi pesan pengguna berdasarkan kata kunci pemicu, dan tampil di landing page.', table([
       { label: 'Skill', render: (s) => h('div', { class: 'row' }, icon(s.icon || 'wand-magic-sparkles'), h('div', { class: 'stack xs' }, h('strong', { text: s.name }), h('small', { class: 'muted', text: s.code }))) },
       { label: 'Kapabilitas', render: (s) => badge(capLabel[s.capability] || s.capability, s.capability === 'chat' ? '' : 'accent', true) },
       { label: 'Format default', render: (s) => s.default_format ? h('code', { class: 'mono', text: s.default_format.toUpperCase() }) : '—' },
       { label: 'Fitur paket', render: (s) => s.plan_feature ? h('code', { class: 'mono', text: s.plan_feature }) : '—' },
       { label: 'Dipakai bulan ini', num: true, render: (s) => fmtNum(s.used_month) },
       { label: 'Aktif', render: (s) => switchEl(Number(s.active), async (on) => {
-        await api('admin_skill_save', { id: s.id, name: s.name, icon: s.icon, description: s.description, system_prompt: s.system_prompt, placeholder: s.placeholder || '', default_format: s.default_format || '', active: on });
+        await api('admin_skill_save', { id: s.id, name: s.name, icon: s.icon, description: s.description, system_prompt: s.system_prompt, placeholder: s.placeholder || '', keywords: s.keywords || '', default_format: s.default_format || '', active: on });
         toast('Skill ' + s.name + (on ? ' diaktifkan.' : ' dinonaktifkan.'), 'success');
       }, null, { ariaLabel: 'Aktifkan ' + s.name }) },
       { label: '', render: (s) => btn('Ubah', { icon: 'pen', class: 'sm ghost', onClick: () => skillDialog(s, data, ctx) }) },
@@ -3503,6 +3479,8 @@ function skillDialog(skill, data, ctx) {
   const iconInput = input('text', { value: skill?.icon || 'wand-magic-sparkles', maxLength: 40 });
   const desc = input('text', { value: skill?.description || '', maxLength: 255 });
   const placeholder = input('text', { value: skill?.placeholder || '', maxLength: 160 });
+  const keywords = h('textarea', { class: 'settings-textarea', rows: 3, maxLength: 600, placeholder: 'presentasi, slide, powerpoint, pptx' });
+  keywords.value = skill?.keywords || '';
   const allowed = skill ? String(skill.allowed_formats || '').split(',').filter(Boolean) : data.formats;
   const fmt = selectEl([['', 'Tanpa (chat)'], ...data.formats.filter((f) => !skill || !allowed.length || allowed.includes(f)).map((f) => [f, f.toUpperCase()])], skill?.default_format || '');
   const prompt = h('textarea', { class: 'code-input', rows: 10, maxLength: 8000, required: true });
@@ -3515,12 +3493,13 @@ function skillDialog(skill, data, ctx) {
       h('div', { class: 'settings-grid' }, field('Nama', name), field('Kode', code, skill ? 'Kode tidak dapat diubah.' : 'Huruf kecil, angka, tanda minus.'),
         field('Ikon (Font Awesome solid)', iconInput, 'mis. palette, server, file-word'), field('Format default', fmt),
         (() => { const f = field('Deskripsi', desc); f.classList.add('span-2'); return f; })(),
-        (() => { const f = field('Placeholder kolom pesan', placeholder); f.classList.add('span-2'); return f; })()),
+        (() => { const f = field('Placeholder kolom pesan', placeholder); f.classList.add('span-2'); return f; })(),
+        (() => { const f = field('Kata kunci pemicu otomatis', keywords, 'Pisahkan dengan koma. Skill dipilih otomatis bila pesan pengguna memuat salah satu frasa ini (tanpa membedakan huruf besar/kecil, mengenali imbuhan seperti "buatkan").'); f.classList.add('span-2'); return f; })()),
       field(skill?.capability === 'image' ? 'Gaya tambahan untuk prompt gambar' : 'Instruksi sistem', prompt, 'Ditambahkan ke instruksi sistem setiap percakapan dengan skill ini.'),
       active),
     actions: [
       isDefault ? { label: 'Kembalikan bawaan', icon: 'rotate-left', class: 'ghost', onClick: async () => {
-        if (!await confirmDialog({ title: 'Kembalikan ke bawaan?', text: 'Nama, deskripsi, instruksi, dan format skill dikembalikan ke nilai awal.', confirmLabel: 'Kembalikan' })) return false;
+        if (!await confirmDialog({ title: 'Kembalikan ke bawaan?', text: 'Nama, deskripsi, instruksi, format, dan kata kunci skill dikembalikan ke nilai awal.', confirmLabel: 'Kembalikan' })) return false;
         await api('admin_skill_save', { id: skill.id, reset: true });
         toast('Skill dikembalikan ke bawaan.', 'success');
         ctx.reload();
@@ -3528,7 +3507,7 @@ function skillDialog(skill, data, ctx) {
       { label: 'Batal' },
       { label: 'Simpan', icon: 'floppy-disk', class: 'primary', submit: true, onClick: async () => {
         await api('admin_skill_save', { id: skill?.id || 0, code: code.value.trim(), name: name.value.trim(), icon: iconInput.value.trim(), description: desc.value.trim(),
-          placeholder: placeholder.value.trim(), default_format: fmt.value, system_prompt: prompt.value.trim(), active: active.input.checked });
+          placeholder: placeholder.value.trim(), keywords: keywords.value.trim(), default_format: fmt.value, system_prompt: prompt.value.trim(), active: active.input.checked });
         toast('Skill disimpan.', 'success');
         ctx.reload();
       } },

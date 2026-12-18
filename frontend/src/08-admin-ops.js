@@ -152,14 +152,14 @@ async function adminSkills(ctx) {
   const addBtn = btn('Skill baru', { icon: 'plus', class: 'primary sm', onClick: () => skillDialog(null, data, ctx) });
   return [
     ...warnings,
-    card('Daftar skill', 'Skill aktif tampil di pemilih skill pada kolom pesan dan di landing page.', table([
+    card('Daftar skill', 'Skill aktif dipilih otomatis dari isi pesan pengguna berdasarkan kata kunci pemicu, dan tampil di landing page.', table([
       { label: 'Skill', render: (s) => h('div', { class: 'row' }, icon(s.icon || 'wand-magic-sparkles'), h('div', { class: 'stack xs' }, h('strong', { text: s.name }), h('small', { class: 'muted', text: s.code }))) },
       { label: 'Kapabilitas', render: (s) => badge(capLabel[s.capability] || s.capability, s.capability === 'chat' ? '' : 'accent', true) },
       { label: 'Format default', render: (s) => s.default_format ? h('code', { class: 'mono', text: s.default_format.toUpperCase() }) : '—' },
       { label: 'Fitur paket', render: (s) => s.plan_feature ? h('code', { class: 'mono', text: s.plan_feature }) : '—' },
       { label: 'Dipakai bulan ini', num: true, render: (s) => fmtNum(s.used_month) },
       { label: 'Aktif', render: (s) => switchEl(Number(s.active), async (on) => {
-        await api('admin_skill_save', { id: s.id, name: s.name, icon: s.icon, description: s.description, system_prompt: s.system_prompt, placeholder: s.placeholder || '', default_format: s.default_format || '', active: on });
+        await api('admin_skill_save', { id: s.id, name: s.name, icon: s.icon, description: s.description, system_prompt: s.system_prompt, placeholder: s.placeholder || '', keywords: s.keywords || '', default_format: s.default_format || '', active: on });
         toast('Skill ' + s.name + (on ? ' diaktifkan.' : ' dinonaktifkan.'), 'success');
       }, null, { ariaLabel: 'Aktifkan ' + s.name }) },
       { label: '', render: (s) => btn('Ubah', { icon: 'pen', class: 'sm ghost', onClick: () => skillDialog(s, data, ctx) }) },
@@ -173,6 +173,8 @@ function skillDialog(skill, data, ctx) {
   const iconInput = input('text', { value: skill?.icon || 'wand-magic-sparkles', maxLength: 40 });
   const desc = input('text', { value: skill?.description || '', maxLength: 255 });
   const placeholder = input('text', { value: skill?.placeholder || '', maxLength: 160 });
+  const keywords = h('textarea', { class: 'settings-textarea', rows: 3, maxLength: 600, placeholder: 'presentasi, slide, powerpoint, pptx' });
+  keywords.value = skill?.keywords || '';
   const allowed = skill ? String(skill.allowed_formats || '').split(',').filter(Boolean) : data.formats;
   const fmt = selectEl([['', 'Tanpa (chat)'], ...data.formats.filter((f) => !skill || !allowed.length || allowed.includes(f)).map((f) => [f, f.toUpperCase()])], skill?.default_format || '');
   const prompt = h('textarea', { class: 'code-input', rows: 10, maxLength: 8000, required: true });
@@ -185,12 +187,13 @@ function skillDialog(skill, data, ctx) {
       h('div', { class: 'settings-grid' }, field('Nama', name), field('Kode', code, skill ? 'Kode tidak dapat diubah.' : 'Huruf kecil, angka, tanda minus.'),
         field('Ikon (Font Awesome solid)', iconInput, 'mis. palette, server, file-word'), field('Format default', fmt),
         (() => { const f = field('Deskripsi', desc); f.classList.add('span-2'); return f; })(),
-        (() => { const f = field('Placeholder kolom pesan', placeholder); f.classList.add('span-2'); return f; })()),
+        (() => { const f = field('Placeholder kolom pesan', placeholder); f.classList.add('span-2'); return f; })(),
+        (() => { const f = field('Kata kunci pemicu otomatis', keywords, 'Pisahkan dengan koma. Skill dipilih otomatis bila pesan pengguna memuat salah satu frasa ini (tanpa membedakan huruf besar/kecil, mengenali imbuhan seperti "buatkan").'); f.classList.add('span-2'); return f; })()),
       field(skill?.capability === 'image' ? 'Gaya tambahan untuk prompt gambar' : 'Instruksi sistem', prompt, 'Ditambahkan ke instruksi sistem setiap percakapan dengan skill ini.'),
       active),
     actions: [
       isDefault ? { label: 'Kembalikan bawaan', icon: 'rotate-left', class: 'ghost', onClick: async () => {
-        if (!await confirmDialog({ title: 'Kembalikan ke bawaan?', text: 'Nama, deskripsi, instruksi, dan format skill dikembalikan ke nilai awal.', confirmLabel: 'Kembalikan' })) return false;
+        if (!await confirmDialog({ title: 'Kembalikan ke bawaan?', text: 'Nama, deskripsi, instruksi, format, dan kata kunci skill dikembalikan ke nilai awal.', confirmLabel: 'Kembalikan' })) return false;
         await api('admin_skill_save', { id: skill.id, reset: true });
         toast('Skill dikembalikan ke bawaan.', 'success');
         ctx.reload();
@@ -198,7 +201,7 @@ function skillDialog(skill, data, ctx) {
       { label: 'Batal' },
       { label: 'Simpan', icon: 'floppy-disk', class: 'primary', submit: true, onClick: async () => {
         await api('admin_skill_save', { id: skill?.id || 0, code: code.value.trim(), name: name.value.trim(), icon: iconInput.value.trim(), description: desc.value.trim(),
-          placeholder: placeholder.value.trim(), default_format: fmt.value, system_prompt: prompt.value.trim(), active: active.input.checked });
+          placeholder: placeholder.value.trim(), keywords: keywords.value.trim(), default_format: fmt.value, system_prompt: prompt.value.trim(), active: active.input.checked });
         toast('Skill disimpan.', 'success');
         ctx.reload();
       } },
