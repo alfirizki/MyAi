@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""
+Tes end-to-end lewat HTTP terhadap server yang sedang berjalan (php spark serve) + provider tiruan
+(tools/mock-provider.php). Hanya memakai pustaka standar Python.
+
+Variabel lingkungan:
+  BASE_URL            (bawaan http://127.0.0.1:8080/)
+  SMOKE_ADMIN_EMAIL   email admin sistem
+  SMOKE_ADMIN_PASSWORD
+  MOCK_PROVIDER_URL   (bawaan http://127.0.0.1:9090/v1)
+
+Jalankan:  python3 tests/api/smoke_test.py
+Membuat data uji baru (pengguna, voucher, invoice) dengan nama acak; aman dijalankan berulang.
+"""
+import http.cookiejar
+import json
+import os
+import random
+import string
+import struct
+import sys
+import urllib.error
+import urllib.request
+import zlib
+
+BASE = os.environ.get('BASE_URL', 'http://127.0.0.1:8080/').rstrip('/') + '/'
+ADMIN_EMAIL = os.environ.get('SMOKE_ADMIN_EMAIL', 'admin@chatai.local')
+ADMIN_PASSWORD = os.environ.get('SMOKE_ADMIN_PASSWORD', '')
+MOCK_URL = os.environ.get('MOCK_PROVIDER_URL', 'http://127.0.0.1:9090/v1')
+
+RUN = ''.join(random.choices(string.ascii_lowercase + string.digits, k=6))
+passed, failed = 0, []
+
+
+def check(cond, label, detail=''):
+    global passed
+    if cond:
+        passed += 1
+        print('ok   ', label)
+    else:
+        failed.append(label)
+        print('FAIL ', label, str(detail)[:400])
+
+
+class Client:
+    def __init__(self):
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.csrf = ''
+
+    def _open(self, req):
+        try:
+            r = self.op.open(req, timeout=60)
+            return r.status, r.read(), r.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), e.headers
+
+    def call(self, action, data=None, get=False, raw=False, csrf=True):
+        req = urllib.request.Request(BASE + '?action=' + action, data=None if get else json.dumps(data or {}).encode(),
+                                     method='GET' if get else 'POST',
+                                     headers={'Content-Type': 'application/json', **({'X-CSRF-Token': self.csrf} if csrf else {})})
+        code, body, headers = self._open(req)
+        if raw:
+            return code, body, headers
+        try:
+            j = json.loads(body)
+        except ValueError:
+            j = {'_raw': body[:200]}
+        if isinstance(j, dict) and j.get('csrf'):
+            self.csrf = j['csrf']
+        return code, j
+
+    def upload(self, action, fields, file_field, filename, content, mime):
+        boundary = '----smoke' + RUN
+        parts = []
+        for k, v in fields.items():
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\nContent-Type: {mime}\r\n\r\n'.encode() + content + b'\r\n')
+        parts.append(f'--{boundary}--\r\n'.encode())
+        req = urllib.request.Request(BASE + '?action=' + action, data=b''.join(parts), method='POST',
+                                     headers={'Content-Type': 'multipart/form-data; boundary=' + boundary, 'X-CSRF-Token': self.csrf})
+        code, body, _ = self._open(req)
+        j = json.loads(body)
+        if isinstance(j, dict) and j.get('csrf'):
+            self.csrf = j['csrf']
+        return code, j
+
+    def login(self, email, password):
+        self.call('session', get=True)
+        return self.call('login', {'email': email, 'password': password})
+
+
+def png(w=48, h=48):
+    """PNG RGB acak (cukup besar dan valid untuk validasi bukti bayar)."""
+    raw = b''.join(b'\x00' + bytes(random.getrandbits(8) for _ in range(w * 3)) for _ in range(h))
+
+    def chunk(t, d):
+        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+
+
+def v1(key, body):
+    req = urllib.request.Request(BASE + 'v1/chat/completions', data=json.dumps(body).encode(), method='POST',
+                                 headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
+    try:
+        r = urllib.request.urlopen(req, timeout=60)
+        return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b'{}')
+
+
+def main():
+    if not ADMIN_PASSWORD:
+        print('Isi SMOKE_ADMIN_PASSWORD (dan SMOKE_ADMIN_EMAIL).')
+        return 2
+
+    # ---------------------------------------------------------------- auth & CSRF
+    A = Client()
+    code, _ = A.login(ADMIN_EMAIL, 'kata-sandi-salah-sekali')
+    check(code == 401, 'login salah ditolak 401', code)
+    code, j = A.login(ADMIN_EMAIL, ADMIN_PASSWORD)
+    check(code == 200 and j.get('ok'), 'login admin', j)
+    code, j = A.call('session', get=True)
+    check(code == 200 and (j.get('user') or {}).get('role') == 'admin', 'sesi admin', j)
+    code, _ = A.call('admin_list', csrf=False)
+    check(code == 403, 'tanpa token CSRF ditolak 403', code)
+
+    # ---------------------------------------------------------------- pengaturan
+    code, j = A.call('admin_settings_save', {'values': {
+        'app.registration_open': True, 'billing.gateway': 'manual', 'billing.unique_code': True,
+        'billing.bank_accounts': 'BCA | 1234567890 | PT Uji', 'billing.business_name': 'PT Uji Otomatis'}})
+    check(code == 200, 'simpan pengaturan pembayaran', j)
+
+    # ---------------------------------------------------------------- provider tiruan & chat
+    code, j = A.call('admin_list')
+    mock = [m for m in j.get('models', []) if m.get('upstream') == 'mock-chat']
+    if not mock:
+        A.call('provider_save', {'id': 0, 'name': 'Mock CI', 'url': MOCK_URL, 'key': 'mock-key', 'active': 1})
+        code, j = A.call('admin_list')
+        mock = [m for m in j.get('models', []) if m.get('upstream') == 'mock-chat']
+    check(bool(mock), 'provider tiruan tersinkron (model mock-chat)', j.get('models') if isinstance(j, dict) else j)
+    if mock:
+        code, j = A.call('model_default', {'id': mock[0]['id']})
+        check(code == 200, 'set model default', j)
+    code, j = A.call('chat', {'text': 'Halo dari tes otomatis', 'attachment_ids': []})
+    check(code == 200 and j.get('uuid') and 'Halo dari tes otomatis' in (j.get('answer') or ''), 'chat admin dijawab provider', j)
+
+    # ---------------------------------------------------------------- registrasi member
+    U = Client()
+    U.call('session', get=True)
+    email = f'smoke-{RUN}@contoh.test'
+    code, j = U.call('register', {'email': email, 'password': 'Uji-Otomatis-2026!' + RUN})
+    check(code in (200, 201), 'registrasi pengguna baru', j)
+    code, j = U.login(email, 'Uji-Otomatis-2026!' + RUN)
+    check(code == 200, 'login pengguna baru', j)
+    code, store = U.call('store_overview')
+    check(code == 200 and store['workspace']['can_buy'] and len(store['packs']) >= 1, 'Toko: overview & paket token', store)
+    pack = next((p for p in store.get('packs', []) if p['code'] == 'token-1m'), store.get('packs', [None])[0])
+
+    # ---------------------------------------------------------------- voucher
+    vcode = 'SMOKE' + RUN.upper()
+    code, j = A.call('admin_voucher_save', {'code': vcode, 'type': 'percent', 'value': 20, 'max_discount': 50000, 'applies_to': 'all',
+                                            'max_uses': 5, 'max_per_workspace': 1, 'ends_at': '2099-12-31T23:59:00Z', 'description': 'tes otomatis'})
+    check(code == 200 and any(v['code'] == vcode for v in j.get('vouchers', [])), 'admin membuat voucher', j)
+    code, j = A.call('admin_voucher_save', {'code': vcode, 'type': 'percent', 'value': 10})
+    check(code == 409, 'kode voucher ganda ditolak 409', j)
+    code, j = A.call('admin_voucher_save', {'code': 'X' + RUN, 'type': 'percent', 'value': 150})
+    check(code == 422, 'diskon > 100% ditolak', j)
+    ended = 'END' + RUN.upper()
+    A.call('admin_voucher_save', {'code': ended, 'type': 'fixed', 'value': 5000, 'starts_at': '2020-01-01T00:00:00Z', 'ends_at': '2020-02-01T00:00:00Z'})
+
+    code, j = U.call('store_voucher_check', {'code': 'TIDAKADA' + RUN})
+    check(code == 422, 'voucher tidak dikenal 422', j)
+    code, j = U.call('store_voucher_check', {'code': ended.lower()})
+    check(code == 422 and 'berakhir' in j.get('error', ''), 'voucher kedaluwarsa ditolak', j)
+    code, j = U.call('store_voucher_check', {'code': vcode.lower()})
+    check(code == 200 and j['voucher']['code'] == vcode and j['voucher']['type'] == 'percent', 'cek voucher valid', j)
+
+    # ---------------------------------------------------------------- beli token + voucher → bayar → konfirmasi
+    code, j = U.call('store_buy_tokens', {'pack_code': pack['code'], 'voucher': vcode})
+    inv = j.get('invoice', {})
+    expect = pack['price_minor'] - min(50000, pack['price_minor'] * 20 // 100)
+    check(code == 200 and inv.get('discount_minor') == pack['price_minor'] - expect and inv.get('voucher') == vcode, 'invoice berdiskon voucher', j)
+    check(inv.get('amount_minor', 0) - inv.get('unique_code', 0) == expect, 'nominal = harga − diskon (+ kode unik)', inv)
+    number = inv.get('invoice_number', '')
+    code, j = U.call('store_buy_tokens', {'pack_code': pack['code'], 'voucher': vcode})
+    check(code == 200 and j['invoice']['invoice_number'] == number, 'beli ulang memakai invoice terbuka yang sama', j)
+    code, b, _ = U.call('billing_receipt', {'invoice_number': number}, raw=True)
+    check(code == 409, 'kwitansi belum tersedia sebelum lunas', code)
+    code, j = U.upload('billing_proof_upload', {'invoice_number': number, 'method': 'transfer', 'note': 'tes'}, 'proof', 'bukti.png', png(), 'image/png')
+    check(code == 200, 'unggah bukti bayar', j)
+
+    code, j = A.call('admin_payment_list', {'filter': 'review'})
+    row = next((r for r in j.get('invoices', []) if r['invoice_number'] == number), None)
+    check(row is not None and row.get('voucher') == vcode, 'admin melihat invoice + voucher', j)
+    code, j = A.call('admin_payment_confirm', {'id': row['id'] if row else 0, 'note': 'tes otomatis'})
+    check(code == 200 and j.get('tokens_balance', 0) >= pack['tokens'], 'konfirmasi → token masuk', j)
+    code, j = A.call('admin_payment_confirm', {'id': row['id'] if row else 0})
+    check(code == 409, 'konfirmasi ganda ditolak', j)
+
+    code, b, h = U.call('billing_receipt', {'invoice_number': number}, raw=True)
+    check(code == 200 and b[:5] == b'%PDF-' and 'pdf' in h.get('Content-Type', ''), 'kwitansi PDF pelanggan', (code, b[:40]))
+    code, b, _ = A.call('admin_payment_receipt', {'invoice_number': number}, raw=True)
+    check(code == 200 and b[:5] == b'%PDF-', 'kwitansi PDF dari admin', code)
+    O = Client()
+    O.login(ADMIN_EMAIL, ADMIN_PASSWORD)
+    code, store = U.call('store_overview')
+    order = next((o for o in store.get('orders', []) if o['invoice_number'] == number), {})
+    check(order.get('status') == 'paid' and order.get('voucher') == vcode and store['wallet']['balance'] >= pack['tokens'], 'pesanan lunas & saldo token di Toko', order)
+
+    # batas per workspace: voucher yang sama untuk paket lain di workspace ini ditolak
+    code, j = U.call('store_buy_tokens', {'pack_code': next((p['code'] for p in store['packs'] if p['code'] != pack['code']), pack['code']), 'voucher': vcode})
+    check(code == 422 and 'workspace' in j.get('error', ''), 'voucher dibatasi 1× per workspace', j)
+    code, j = A.call('admin_voucher_delete', {'id': next(v['id'] for v in A.call('admin_store')[1]['vouchers'] if v['code'] == vcode)})
+    check(code == 409, 'voucher yang sudah dipakai tidak bisa dihapus', j)
+    code, j = A.call('admin_store')
+    v = next(v for v in j['vouchers'] if v['code'] == vcode)
+    check(v['paid'] == 1 and v['used'] == 1 and v['discount_total'] == pack['price_minor'] - expect, 'statistik voucher di admin', v)
+
+    # ---------------------------------------------------------------- API /v1
+    code, j = U.call('api_key_create', {'name': 'smoke ' + RUN})
+    check(code == 403 and j.get('feature') == 'api_access', 'paket Free tanpa akses API ditolak', j)
+    code, j = A.call('api_key_create', {'name': 'smoke ' + RUN})
+    key = j.get('key', '')
+    kid = (j.get('item') or {}).get('id', 0)
+    check(code == 200 and key.startswith('mai-'), 'buat API key (workspace admin)', j)
+    code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo api'}]})
+    check(code == 200 and 'halo api' in json.dumps(j) and j.get('usage', {}).get('total_tokens', 0) > 0, '/v1/chat/completions dijawab + usage', j)
+    code, j = A.call('api_key_revoke', {'id': kid})
+    check(code == 200, 'cabut API key', j)
+    code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo'}]})
+    check(code == 401, '/v1 kunci dicabut 401', j)
+    code, j = v1('mai-salah', {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo'}]})
+    check(code == 401, '/v1 kunci salah 401', j)
+
+    # ---------------------------------------------------------------- akses
+    code, j = U.call('admin_store')
+    check(code == 403, 'pengguna biasa tidak bisa membuka admin', code)
+    code, b, _ = U.call('billing_receipt', {'invoice_number': 'INV-TIDAK-ADA'}, raw=True)
+    check(code == 404, 'kwitansi invoice orang lain/tidak ada 404', code)
+
+    print(f'\n{passed} lulus, {len(failed)} gagal')
+    for f in failed:
+        print('  -', f)
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

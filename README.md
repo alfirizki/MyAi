@@ -24,6 +24,9 @@ Semua API dipanggil lewat satu pintu, `?action=<nama>`. Kontraknya sama dengan a
 | **Harga per token & saldo API** | Admin mengisi harga jual dan harga modal per model (Rp per 1 juta token input/output) di **Dashboard → Model → Harga**. Mode **Bayar per token**: setiap workspace punya saldo prabayar; pelanggan top up lewat QRIS/transfer (atau Midtrans), saldo masuk setelah admin mengonfirmasi. Tiap request menahan perkiraan biaya maksimum, lalu memotong biaya sebenarnya (header `X-MyAI-Cost-IDR`) dan mengembalikan sisanya; request gagal dikembalikan penuh. Saldo kurang → 429 `insufficient_balance`. Model tanpa harga disembunyikan dari API. Admin melihat pendapatan, modal, dan margin per model, serta menyesuaikan saldo (bonus/koreksi/refund) dengan catatan yang tampil di riwayat saldo pelanggan. |
 | **Pratinjau** | PDF, gambar, TXT dan HTML (iframe ter-sandbox dengan CSP sendiri), serta PPTX/DOCX/XLSX dari isi jawaban. Lampiran gambar/PDF bisa dipratinjau sebelum dikirim. |
 | **Toko** | Pelanggan membeli **paket langganan**, **paket token** (token tambahan yang dipakai setelah kuota token bulanan paket habis, dengan masa berlaku), dan **saldo API** (mode bayar per token) dari menu **Toko** (`/?view=toko`). Bayar QRIS/transfer (atau Midtrans); token masuk setelah admin mengonfirmasi. Token dipakai dari yang paling cepat kedaluwarsa. Kuota habis → chat dan API menampilkan ajakan membuka Toko. Admin mengelola katalog paket token, melihat penjualan bulan ini per jenis, dan memberi bonus/koreksi token per workspace di `/dashboard/toko`. |
+| **Voucher** | Kode diskon persen (dengan potongan maksimum) atau nominal untuk paket langganan dan/atau paket token. **Batas waktu** (mulai/berakhir), **batas pemakaian total** dan **per workspace**, minimal pembelian. Pelanggan memasukkan kode di Toko dan langsung melihat harga setelah diskon; diskon dihitung ulang dan dikunci di server saat invoice dibuat. Invoice batal/kedaluwarsa mengembalikan kuota voucher. Admin melihat jumlah pemakaian dan total diskon di `/dashboard/toko`. |
+| **Kwitansi PDF** | Setiap invoice lunas (paket, paket token, top up) punya kwitansi PDF: nama & alamat usaha, rincian harga, diskon voucher, kode unik, total, metode bayar. Diunduh pelanggan dari Toko/Workspace/dialog invoice dan oleh admin dari Pembayaran atau Toko. |
+| **Pengingat email** | Cron harian mengirim email ke owner/admin workspace: paket berbayar berakhir dalam N hari (bawaan 3), masuk masa tenggang, sudah berakhir, token Toko hampir kedaluwarsa, dan kuota token bulanan terpakai 90%. Masing-masing sekali saja (tercatat di `reminders_sent`). Atur di **Pengaturan sistem → Kwitansi & pengingat**. |
 | **Pembaruan dari GitHub** | Dashboard mengecek commit baru di repo (tiap 6 jam saat admin membuka dashboard, atau cron `chatai:update --check`) dan menampilkan **banner + badge "Pembaruan tersedia"** beserta daftar perubahan; notifikasi juga dikirim ke webhook/email alert sekali per versi baru. Tombol **Update sekarang** (konfirmasi kata sandi): maintenance → backup database → snapshot file → pasang versi baru (zip dari GitHub, atau `git fetch` + `merge --ff-only` bila instalasi berupa git clone) → `composer install` bila dependensi berubah → migrasi → selesai. Gagal di tengah jalan → file dikembalikan otomatis. `.env`, `writable/`, dan `vendor/` tidak pernah disentuh. Rollback manual dari 3 snapshot terakhir. |
 | **PWA** | Manifest, ikon, service worker (cangkang statis + halaman offline, API tidak pernah di-cache), tombol pasang aplikasi, dan notifikasi saat jawaban siap ketika tab tidak aktif. |
 | **Pembayaran manual** | **QRIS DANA** (QRIS statis diubah menjadi QRIS dinamis dengan nominal otomatis per invoice, CRC16 tervalidasi) dan **transfer bank**, kode unik 3 digit, unggah bukti bayar (gambar di-encode ulang, PDF dicek), verifikasi admin di `/dashboard/pembayaran` → paket aktif, email ke pelanggan, alert ke admin. |
@@ -149,7 +152,7 @@ Arahkan `DocumentRoot` ke `public/`. `public/.htaccess` bawaan CodeIgniter sudah
 * * * * *   cd /var/www/chatai && php spark chatai:reconcile     >> writable/logs/cron.log 2>&1
 */5 * * * * cd /var/www/chatai && php spark chatai:alert         >> writable/logs/cron.log 2>&1
 15 2 * * *  cd /var/www/chatai && php spark chatai:backup --test >> writable/logs/cron.log 2>&1
-45 3 * * *  cd /var/www/chatai && php spark chatai:retention     >> writable/logs/cron.log 2>&1
+45 3 * * *  cd /var/www/chatai && php spark chatai:retention     >> writable/logs/cron.log 2>&1   # + pengingat email
 0 */6 * * * cd /var/www/chatai && php spark chatai:update --check >> writable/logs/cron.log 2>&1
 ```
 
@@ -248,6 +251,12 @@ Biaya dihitung dari usage provider: `token input × harga input + token output �
 4. Urutan pemakaian: kuota token bulanan paket dulu, lalu token Toko (yang paling cepat kedaluwarsa duluan). Hanya kelebihan di atas kuota paket yang memotong token Toko. Dalam mode API **Bayar per token**, pemakaian API memakai saldo, bukan kuota/token Toko.
 5. **Saldo token workspace → Sesuaikan**: beri bonus (bisa dengan masa berlaku) atau kurangi saldo; tercatat di riwayat pelanggan dan audit.
 
+### Voucher, kwitansi, dan pengingat
+
+1. **Dashboard → Toko → Voucher → Voucher baru**: kode (mis. `HEMAT20`), jenis (persen/nominal), nilai, potongan maksimum, minimal pembelian, berlaku untuk (langganan/token/keduanya), tanggal mulai & berakhir, batas pemakaian total dan per workspace. Voucher yang sudah dipakai tidak bisa dihapus, cukup dinonaktifkan.
+2. Satu pemakaian dihitung saat invoice dibuat (invoice lunas atau masih menunggu bayar). Invoice yang dibatalkan/kedaluwarsa mengembalikan kuota. Total setelah diskon minimal Rp 1.000. Voucher tidak berlaku untuk top up saldo API.
+3. **Pengaturan sistem → Kwitansi & pengingat**: isi nama dan alamat usaha untuk kwitansi, lalu jumlah hari pengingat. Pengingat butuh SMTP dan dikirim oleh `chatai:retention` (cron harian). Kirim manual atau cek dulu: `php spark chatai:remind --dry-run`.
+
 ### Pembaruan dari GitHub
 
 1. **Token (repo privat):** GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*. Repository access: **Only select repositories** → repo aplikasi; Permissions → **Contents: Read-only**. Tempel di **Pengaturan sistem → Pembaruan aplikasi**, lalu Simpan (disimpan terenkripsi).
@@ -302,12 +311,26 @@ Rate limit default disimpan di MariaDB sehingga sudah berlaku bersama untuk bany
 
 ---
 
+## Tes otomatis
+
+Tes berjalan otomatis di GitHub Actions (`.github/workflows/tests.yml`) pada setiap push ke `main` dan pull request: MariaDB 10.11 + PHP 8.3, **PHPUnit** (`tests/app`: voucher, kwitansi, pengingat, dompet token, QRIS, data instalasi baru), migrasi dari database kosong, **tes API end-to-end** (`tests/api/smoke_test.py`: login & CSRF, chat ke provider tiruan, voucher, beli token, unggah bukti, konfirmasi, kwitansi PDF, API `/v1`, hak akses), `chatai:verify`, serta rollback dan migrasi ulang.
+
+Menjalankan di lokal (butuh database uji kosong `chatai_test`, diatur lewat `database.tests.*` di `.env`):
+
+```bash
+vendor/bin/phpunit --no-coverage
+SMOKE_ADMIN_EMAIL=admin@contoh.id SMOKE_ADMIN_PASSWORD='...' python3 tests/api/smoke_test.py
+```
+
+Tes API membuat data uji (pengguna, voucher, invoice) di database yang dipakai server, jadi jalankan hanya di lokal/staging, jangan di produksi.
+
 ## Yang sudah diuji
 
 Di MariaDB 10.11 + PHP 8.3, dengan provider tiruan (`tools/mock-provider.php`, mendukung streaming dan gambar):
 
 - **Layanan API `/v1`:** models, chat non-stream & stream (`include_usage`, `finish_reason`, `[DONE]`), parameter diteruskan (`user` tidak diteruskan, `max_tokens` dipangkas), alias `auto`, input gambar model vision, error 400/401/403/404/429/503 berformat OpenAI, galat 4xx provider tidak memicu failover sedangkan 5xx beralih ke cadangan, RPM, batas paralel, batas token per kunci, pembatasan model, paket tanpa akses API, layanan dinonaktifkan, pemakaian dicatat walau klien memutus stream, kunci dicabut → 401, **SDK resmi `openai` (Python)** untuk chat, stream, models, dan tipe error. UI API key (buat, tampil sekali, pakai, cabut) dan halaman admin di desktop & mobile.
 - **Pembaruan dari GitHub** (dengan server tiruan GitHub API + repo lokal): repo privat tanpa token → pesan jelas, token tersimpan terenkripsi, versi belum tercatat, deteksi commit baru (jumlah, daftar perubahan, flag migrasi), kata sandi salah ditolak, update zip (file diperbarui, migrasi jalan, `.env`/`writable`/`vendor` utuh, maintenance mati, backup + snapshot + audit), file yang dihapus di upstream ikut terhapus, rollback manual, migrasi rusak → rollback otomatis + situs tetap hidup, versi terpasang tak dikenal, update dari web dinonaktifkan, non-admin ditolak, CLI `--yes`/`--check`, mode git (fetch + ff-only + rollback). Alur browser lengkap (token → tandai versi → banner & badge → dialog → update → muat ulang) di desktop & mobile.
+- **Voucher, kwitansi, pengingat:** potongan persen/nominal/maksimum dan total minimal Rp 1.000, kode tidak dikenal/nonaktif/belum mulai/berakhir/salah jenis/di bawah minimal ditolak, batas per workspace dan total (invoice batal mengembalikan kuota), invoice dipakai ulang tanpa dihitung dua kali, statistik admin, kwitansi PDF (rincian = total dibayar, belum lunas → 409), pengingat terkirim sekali ke owner/admin (bukan member), dry-run tidak mencatat. Alur browser (buat voucher → pakai di Toko → harga terpotong → bayar → konfirmasi → unduh kwitansi → voucher habis ditolak) di desktop & mobile.
 - **Toko:** beli paket token (owner/admin; member 403), invoice dipakai ulang, unggah bukti, konfirmasi (ganda 409) → token masuk dengan masa berlaku, hanya kelebihan di atas kuota paket yang dipotong, kenaikan kuota paket di tengah bulan tidak memotong token, chat & API memotong token, kuota + token habis → chat 402 / API 429 dengan ajakan ke Toko, token kedaluwarsa diabaikan, bonus & pengurangan admin (melebihi saldo → 422), validasi katalog, paket nonaktif tersembunyi, hapus paket dengan invoice terbuka ditolak, laporan penjualan, mode bayar per token tidak memakai token Toko. Alur browser lengkap (menu → Toko → beli → bukti → konfirmasi admin → saldo token → kuota habis → ajakan Toko) di desktop & mobile.
 - **Harga per token & saldo:** validasi harga, model tanpa harga disembunyikan, saldo kosong → 429, biaya tepat sesuai usage (non-stream & stream, header biaya), penahanan vs `max_tokens`, request gagal dan request tertahan (reconcile) dikembalikan, top up minimal, konfirmasi top up menambah saldo tepat sekali, penyesuaian admin, laporan pendapatan/margin. Alur browser lengkap (isi harga → top up → unggah bukti → konfirmasi admin → saldo terpotong oleh request API → sesuaikan saldo) di desktop & mobile.
 - **API:** semua action. Termasuk login salah dan benar, CSRF ditolak, rate limit 429, registrasi dan kebijakan kata sandi, alur 2FA (enable, login, kode replay ditolak, recovery code), kuota habis (429), entitlement paket free (share 403), undangan, ekspor dan hapus akun, sesi gugur saat akun dinonaktifkan, webhook (diproses, duplikat, tanda tangan salah), dan rekonsiliasi kunci stale.

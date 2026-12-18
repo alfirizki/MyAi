@@ -30,8 +30,14 @@ final class Mailer
         ];
     }
 
+    /** Tes otomatis: bila diisi array, email ditampung di sini (tidak dikirim). */
+    public static ?array $outbox = null;
+
     public static function configured(): bool
     {
+        if (self::$outbox !== null) {
+            return true;
+        }
         $c = self::config();
 
         return ($c['protocol'] === 'smtp' && $c['SMTPHost'] !== '' && $c['fromEmail'] !== '')
@@ -48,6 +54,11 @@ final class Mailer
     /** @return bool|string true bila terkirim; string pesan error bila $returnError */
     public static function send(string $to, string $subject, string $text, bool $returnError = false): bool|string
     {
+        if (self::$outbox !== null) {
+            self::$outbox[] = ['to' => $to, 'subject' => $subject, 'text' => $text];
+
+            return true;
+        }
         if (! self::configured()) {
             return $returnError ? 'Email belum dikonfigurasi.' : false;
         }

@@ -47,6 +47,11 @@ class Retention extends BaseCommand
         }
         $out['log_files'] = $logs;
         $out['billing'] = \App\Libraries\Billing::lifecycle();
+        try {
+            $out['reminders'] = \App\Libraries\Reminders::run();
+        } catch (\Throwable $e) {
+            $out['reminders'] = ['error' => $e->getMessage()];
+        }
         $out['metrics_pruned'] = \App\Libraries\Metrics::prune();
         db_connect()->table('rate_limits')->where('expires_at <', time() - 3600)->delete();
         CLI::write(json_encode($out));

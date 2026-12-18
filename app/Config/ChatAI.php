@@ -110,5 +110,6 @@ class ChatAI extends BaseConfig
         'admin_ops'      => [6, 300],
         'update_check'   => [20, 300],
         'test_email'     => [5, 600],
+        'voucher'        => [20, 600],
     ];
 }

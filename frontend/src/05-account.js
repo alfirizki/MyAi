@@ -335,13 +335,19 @@ function checkoutButtons(plan, billing, currentCode, onChange) {
   const discount = Number(billing.yearly_discount_pct) || 0;
   const yearly = Math.round(Number(plan.price_minor) * 12 * (100 - Math.min(50, discount)) / 100);
   const go = async (months) => {
-    const result = await api('billing_checkout', { plan_code: plan.code, months });
+    const voucher = billing.voucher && voucherDiscount(billing.voucher, months === 12 ? yearly : Number(plan.price_minor), 'subscription') ? billing.voucher.code : undefined;
+    const result = await voucherGuard(() => api('billing_checkout', { plan_code: plan.code, months, voucher }), onChange);
+    if (voucher) setStoreVoucher(null);
     if (result.mode === 'manual') { paymentDialog(result.invoice, onChange); onChange?.(); return; }
     sessionStorage.setItem('chatai-checkout', result.order_id);
     location.href = result.redirect_url;
   };
   const renew = plan.code === currentCode;
+  const v = billing.voucher;
+  const d1 = v ? voucherDiscount(v, Number(plan.price_minor), 'subscription') : 0;
+  const d12 = v ? voucherDiscount(v, yearly, 'subscription') : 0;
   return h('div', { class: 'plan-actions' },
+    d1 || d12 ? h('small', { class: 'voucher-note ok' }, icon('ticket'), ' ' + v.code + ': ' + [d1 ? '1 bulan ' + fmtMoney(Number(plan.price_minor) - d1, plan.currency) : null, d12 ? '12 bulan ' + fmtMoney(yearly - d12, plan.currency) : null].filter(Boolean).join(' · ')) : null,
     btn((renew ? 'Perpanjang' : 'Pilih') + ' 1 bulan', { icon: billing.checkout_mode === 'manual' ? 'qrcode' : 'credit-card', class: 'sm ' + (renew ? '' : 'primary'), onClick: () => go(1) }),
     btn('12 bulan · ' + fmtMoney(yearly, plan.currency) + (discount ? ' (hemat ' + discount + '%)' : ''), { icon: 'calendar', class: 'sm ghost', onClick: () => go(12) }));
 }
@@ -445,11 +451,11 @@ async function showWorkspacePage() {
       h('div', { class: 'plan-grid' }, (billing.plans || []).map((plan) => planCard(plan, sub?.plan_code, checkoutButtons(plan, billing, sub?.plan_code, reloadPage)))),
       (billing.invoices || []).length ? table([
         { label: 'Invoice', render: (r) => h('code', { class: 'mono', text: r.invoice_number }) },
-        { label: 'Pesanan', render: (r) => r.kind === 'subscription' ? (r.months || 1) + ' bulan' : orderLabel(r) },
+        { label: 'Pesanan', render: (r) => r.kind === 'subscription' ? (r.months || 1) + ' bulan' + (Number(r.discount_minor) > 0 ? ' · voucher −' + fmtMoney(r.discount_minor, r.currency) : '') : orderLabel(r) },
         { label: 'Jumlah', num: true, render: (r) => fmtMoney(r.amount_minor, r.currency) },
         { label: 'Status', render: (r) => r.gateway === 'manual' ? badge(...PAY_STATE[invoiceState(r)]) : badge({ paid: 'Lunas', open: 'Menunggu bayar', void: 'Batal', refunded: 'Refund' }[r.status] || r.status, { paid: 'success', open: 'info', refunded: 'warning' }[r.status] || '') },
         { label: 'Dibuat', render: (r) => fmtDate(r.created_at, false) },
-        { label: '', render: (r) => r.gateway === 'manual' ? btn(r.status === 'open' && !r.proof_uploaded_at ? 'Bayar' : 'Detail', { icon: r.status === 'open' && !r.proof_uploaded_at ? 'qrcode' : 'receipt', class: 'sm ' + (r.status === 'open' && !r.proof_uploaded_at ? 'primary' : 'ghost'), onClick: () => openInvoice(r.invoice_number, reloadPage) })
+        { label: '', render: (r) => r.status === 'paid' ? receiptBtn(r.invoice_number) : r.gateway === 'manual' ? btn(r.status === 'open' && !r.proof_uploaded_at ? 'Bayar' : 'Detail', { icon: r.status === 'open' && !r.proof_uploaded_at ? 'qrcode' : 'receipt', class: 'sm ' + (r.status === 'open' && !r.proof_uploaded_at ? 'primary' : 'ghost'), onClick: () => openInvoice(r.invoice_number, reloadPage) })
           : r.status === 'open' && /^https:\/\//.test(r.checkout_url || '') ? h('a', { class: 'btn sm primary', href: r.checkout_url, rel: 'noopener' }, icon('credit-card'), h('span', { text: 'Lanjutkan bayar' })) : null },
       ], billing.invoices) : null)) : null,
     card('Anggota', 'Owner terakhir tidak dapat dikeluarkan.', membersTable),

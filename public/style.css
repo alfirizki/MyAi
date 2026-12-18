@@ -167,7 +167,7 @@ code, pre, kbd { font-family: var(--mono); }
 .field { display: grid; gap: 6px; }
 .field > span, .field-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .field small { color: var(--text-3); font-size: 12px; }
-.input, input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="month"], input[type="date"], input[type="search"], input[type="url"], select, textarea {
+.input, input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="month"], input[type="date"], input[type="datetime-local"], input[type="search"], input[type="url"], select, textarea {
   width: 100%; min-height: 40px; padding: 8px 12px;
   border: 1px solid var(--border); border-radius: 10px;
   background: var(--bg-elev); color: var(--text);
@@ -921,3 +921,12 @@ button.fc-open { cursor: zoom-in; }
 .store-page .card, .store-page .card-body { min-width: 0; }
 .store-page, .store-page .stack { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 700px) { .store-stats { grid-template-columns: minmax(0, 1fr); } }
+.voucher-bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: var(--radius-lg); background: var(--bg-elev); min-width: 0; }
+.voucher-bar input { flex: 1; min-width: 0; max-width: 320px; text-transform: uppercase; }
+.voucher-bar.is-applied { border-style: solid; border-color: var(--success); background: var(--success-soft); }
+.voucher-bar .grow { flex: 1; min-width: 0; }
+.voucher-icon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--success-soft); color: var(--success); }
+.voucher-note { display: inline-flex; align-items: center; gap: 5px; }
+.voucher-note.ok { color: var(--success); font-weight: 600; }
+.pack-price s { font-size: 14px; font-weight: 500; }
+@media (max-width: 520px) { .voucher-bar { flex-wrap: wrap; } .voucher-bar input { max-width: none; } }

@@ -11,6 +11,7 @@ use App\Libraries\Midtrans;
 use App\Libraries\RateLimiter;
 use App\Libraries\Settings;
 use App\Libraries\Util;
+use App\Libraries\Vouchers;
 use CodeIgniter\HTTP\ResponseInterface;
 
 /** Checkout paket (Midtrans Snap) dan pengelolaan paket/langganan oleh admin. */
@@ -50,23 +51,29 @@ class BillingApi extends BaseApi
             throw new ApiException('Pembayaran hanya mendukung IDR.', 422);
         }
         $amount = self::price($plan, $months);
+        $voucher = $this->str('voucher', 40);
         if ($manual) {
-            $inv = ManualPayment::createInvoice($ws, $plan, $months, $amount, $user);
-            Audit::log((int) $user['id'], 'billing.checkout_manual', 'workspace', (int) $ws['id'], ['invoice' => $inv['invoice_number'], 'plan' => $plan['code'], 'months' => $months, 'amount' => (int) $inv['amount_minor']]);
+            $inv = ManualPayment::createInvoice($ws, $plan, $months, $amount, $user, 'subscription', null, $voucher);
+            Audit::log((int) $user['id'], 'billing.checkout_manual', 'workspace', (int) $ws['id'], ['invoice' => $inv['invoice_number'], 'plan' => $plan['code'], 'months' => $months, 'amount' => (int) $inv['amount_minor'], 'voucher' => $voucher ?: null]);
 
             return ['ok' => true, 'mode' => 'manual', 'order_id' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor'], 'invoice' => ManualPayment::view($inv)];
         }
         $orderId = 'CAI-' . gmdate('ymdHis') . '-' . strtoupper(Util::token(3));
         $finish = rtrim(base_url(), '/') . '/?view=workspace&checkout=' . rawurlencode($orderId);
-        $snap = Midtrans::createTransaction($orderId, $amount, $plan['name'] . ' ' . $months . ' bulan · ' . $ws['name'], $user['email'], $finish);
-        $this->db->table('invoices')->insert([
-            'workspace_id' => $ws['id'], 'plan_id' => $plan['id'], 'invoice_number' => $orderId, 'amount_minor' => $amount, 'currency' => 'IDR',
-            'status' => 'open', 'gateway' => 'midtrans', 'months' => $months, 'external_id' => $snap['token'], 'checkout_url' => $snap['redirect_url'],
-            'due_at' => Util::now(86400), 'created_at' => Util::now(), 'created_by' => $user['id'],
-        ]);
-        Audit::log((int) $user['id'], 'billing.checkout', 'workspace', (int) $ws['id'], ['order_id' => $orderId, 'plan' => $plan['code'], 'months' => $months, 'amount' => $amount]);
+        [$total, $snap] = Vouchers::withQuote($voucher, $ws, 'subscription', $amount, function (int $total, ?array $q) use ($orderId, $finish, $plan, $months, $ws, $user) {
+            $snap = Midtrans::createTransaction($orderId, $total, $plan['name'] . ' ' . $months . ' bulan · ' . $ws['name'], $user['email'], $finish);
+            $this->db->table('invoices')->insert([
+                'workspace_id' => $ws['id'], 'plan_id' => $plan['id'], 'invoice_number' => $orderId, 'amount_minor' => $total, 'currency' => 'IDR',
+                'voucher_id' => $q['voucher']['id'] ?? null, 'discount_minor' => $q['discount'] ?? null,
+                'status' => 'open', 'gateway' => 'midtrans', 'months' => $months, 'external_id' => $snap['token'], 'checkout_url' => $snap['redirect_url'],
+                'due_at' => Util::now(86400), 'created_at' => Util::now(), 'created_by' => $user['id'],
+            ]);
 
-        return ['ok' => true, 'order_id' => $orderId, 'amount' => $amount, 'redirect_url' => $snap['redirect_url']];
+            return [$total, $snap];
+        });
+        Audit::log((int) $user['id'], 'billing.checkout', 'workspace', (int) $ws['id'], ['order_id' => $orderId, 'plan' => $plan['code'], 'months' => $months, 'amount' => $total, 'voucher' => $voucher ?: null]);
+
+        return ['ok' => true, 'order_id' => $orderId, 'amount' => $total, 'redirect_url' => $snap['redirect_url']];
     }
 
     /** Top up saldo API (mode bayar per token). Pembayaran manual QRIS/transfer atau Midtrans. */
@@ -164,6 +171,32 @@ class BillingApi extends BaseApi
             ->setHeader('Content-Disposition', 'inline; filename="qris-' . $inv['invoice_number'] . '.png"')->setBody($png);
     }
 
+    /** Kwitansi PDF untuk invoice lunas milik workspace (owner/admin). */
+    public function receipt(): ResponseInterface
+    {
+        return self::pdfResponse($this->ownInvoice($this->str('invoice_number', 60)));
+    }
+
+    /** Kwitansi PDF untuk admin sistem (invoice mana pun). */
+    public function adminReceipt(): ResponseInterface
+    {
+        $this->user();
+        $inv = $this->db->table('invoices')->where('invoice_number', $this->str('invoice_number', 60))->get()->getRowArray();
+        if (! $inv) {
+            throw new ApiException('Invoice tidak ditemukan.', 404);
+        }
+
+        return self::pdfResponse($inv);
+    }
+
+    private static function pdfResponse(array $inv): ResponseInterface
+    {
+        $pdf = \App\Libraries\Receipts::pdf($inv);
+
+        return service('response')->setHeader('Content-Type', 'application/pdf')->setHeader('Cache-Control', 'private, no-store')
+            ->setHeader('Content-Disposition', 'attachment; filename="kwitansi-' . $inv['invoice_number'] . '.pdf"')->setBody($pdf);
+    }
+
     /** Unggah bukti bayar (multipart: invoice_number, method, note, proof). */
     public function proofUpload(): array
     {
@@ -225,7 +258,8 @@ class BillingApi extends BaseApi
         $this->user();
         $filter = $this->str('filter', 20) ?: 'review';
         $b = $this->db->table('invoices i')->select('i.id, i.invoice_number, i.kind, i.credit_micros, i.tokens, tp.name AS pack, i.amount_minor, i.unique_code, i.currency, i.status, i.months, i.due_at, i.paid_at, i.created_at,
-                i.proof_uploaded_at, i.proof_mime, i.pay_method, i.payer_note, i.review_note, i.reviewed_at, w.name AS workspace, p.name AS plan, u.email AS customer')
+                i.proof_uploaded_at, i.proof_mime, i.pay_method, i.payer_note, i.review_note, i.reviewed_at, w.name AS workspace, p.name AS plan, u.email AS customer, i.discount_minor, v.code AS voucher')
+            ->join('vouchers v', 'v.id = i.voucher_id', 'left')
             ->join('workspaces w', 'w.id = i.workspace_id')->join('plans p', 'p.id = i.plan_id', 'left')->join('users u', 'u.id = i.created_by', 'left')
             ->join('token_packs tp', 'tp.id = i.token_pack_id', 'left')->where('i.gateway', 'manual');
         match ($filter) {

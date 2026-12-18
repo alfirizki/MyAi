@@ -18,13 +18,13 @@ class ChatAISeeder extends Seeder
         $plans = [
             ['free', 'Free', 'Paket awal dengan batas aman.', 0, 'none', 1, [
                 'tokens' => 100000, 'attachments' => 20, 'attachment_bytes' => 10 * self::MIB, 'ocr' => 5,
-                'generated_documents' => 5, 'members' => 3, 'conversation_share' => false, 'chat' => null]],
+                'generated_documents' => 5, 'members' => 3, 'conversation_share' => false, 'chat' => null, 'api_access' => false]],
             ['pro', 'Pro', 'Kapasitas lebih besar untuk tim kecil.', 0, 'month', 2, [
                 'tokens' => 1000000, 'attachments' => 500, 'attachment_bytes' => 25 * self::MIB, 'ocr' => 200,
-                'generated_documents' => 200, 'members' => 15, 'conversation_share' => null, 'chat' => null]],
+                'generated_documents' => 200, 'members' => 15, 'conversation_share' => null, 'chat' => null, 'api_access' => 20000]],
             ['business', 'Business', 'Kapasitas besar dan seluruh fitur.', 0, 'month', 3, [
                 'tokens' => null, 'attachments' => null, 'attachment_bytes' => null, 'ocr' => null,
-                'generated_documents' => null, 'members' => null, 'conversation_share' => null, 'chat' => null]],
+                'generated_documents' => null, 'members' => null, 'conversation_share' => null, 'chat' => null, 'api_access' => null]],
         ];
         foreach ($plans as [$code, $name, $desc, $price, $interval, $sort, $features]) {
             $row = $this->db->table('plans')->where('code', $code)->get()->getRowArray();

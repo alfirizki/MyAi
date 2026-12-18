@@ -11,6 +11,7 @@ use App\Libraries\Midtrans;
 use App\Libraries\RateLimiter;
 use App\Libraries\TokenWallet;
 use App\Libraries\Util;
+use App\Libraries\Vouchers;
 
 /** Toko: member membeli paket langganan & paket token; admin mengelola katalog paket token dan saldo token. */
 class StoreApi extends BaseApi
@@ -26,7 +27,8 @@ class StoreApi extends BaseApi
         $active = $sub && ! in_array($sub['status'], ['canceled', 'expired'], true);
         $orders = [];
         if ($canBuy) {
-            $orders = $this->db->table('invoices i')->select("i.invoice_number, i.kind, i.tokens, i.amount_minor, i.currency, i.status, i.gateway, i.months, i.due_at, i.paid_at, i.created_at, i.proof_uploaded_at, i.review_note, IF(i.status = 'open', i.checkout_url, NULL) AS checkout_url, p.name AS plan, tp.name AS pack", false)
+            $orders = $this->db->table('invoices i')->select("i.invoice_number, i.kind, i.tokens, i.amount_minor, i.currency, i.status, i.gateway, i.months, i.due_at, i.paid_at, i.created_at, i.proof_uploaded_at, i.review_note, IF(i.status = 'open', i.checkout_url, NULL) AS checkout_url, p.name AS plan, tp.name AS pack, i.discount_minor, v.code AS voucher", false)
+                ->join('vouchers v', 'v.id = i.voucher_id', 'left')
                 ->join('plans p', 'p.id = i.plan_id', 'left')->join('token_packs tp', 'tp.id = i.token_pack_id', 'left')
                 ->where('i.workspace_id', $wsId)->orderBy('i.id', 'DESC')->limit(20)->get()->getResultArray();
             foreach ($orders as &$o) {
@@ -67,23 +69,41 @@ class StoreApi extends BaseApi
         if ($pack['currency'] !== 'IDR') {
             throw new ApiException('Pembayaran hanya mendukung IDR.', 422);
         }
+        $voucher = $this->str('voucher', 40);
         if ($manual) {
-            $inv = ManualPayment::createTokenOrder($ws, $pack, $user);
-            Audit::log((int) $user['id'], 'store.buy_tokens', 'workspace', (int) $ws['id'], ['invoice' => $inv['invoice_number'], 'pack' => $pack['code'], 'amount' => (int) $inv['amount_minor']]);
+            $inv = ManualPayment::createTokenOrder($ws, $pack, $user, $voucher);
+            Audit::log((int) $user['id'], 'store.buy_tokens', 'workspace', (int) $ws['id'], ['invoice' => $inv['invoice_number'], 'pack' => $pack['code'], 'amount' => (int) $inv['amount_minor'], 'voucher' => $voucher ?: null]);
 
             return ['ok' => true, 'mode' => 'manual', 'order_id' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor'], 'invoice' => ManualPayment::view($inv)];
         }
         $orderId = 'TOK-' . gmdate('ymdHis') . '-' . strtoupper(Util::token(3));
         $finish = rtrim(base_url(), '/') . '/?view=toko&checkout=' . rawurlencode($orderId);
-        $snap = Midtrans::createTransaction($orderId, (int) $pack['price_minor'], $pack['name'] . ' · ' . number_format((int) $pack['tokens'], 0, ',', '.') . ' token', $user['email'], $finish);
-        $this->db->table('invoices')->insert([
-            'workspace_id' => $ws['id'], 'plan_id' => null, 'kind' => 'tokens', 'token_pack_id' => $pack['id'], 'tokens' => (int) $pack['tokens'], 'invoice_number' => $orderId,
-            'amount_minor' => (int) $pack['price_minor'], 'currency' => 'IDR', 'status' => 'open', 'gateway' => 'midtrans', 'months' => 0, 'external_id' => $snap['token'],
-            'checkout_url' => $snap['redirect_url'], 'due_at' => Util::now(86400), 'created_at' => Util::now(), 'created_by' => $user['id'],
-        ]);
-        Audit::log((int) $user['id'], 'store.buy_tokens', 'workspace', (int) $ws['id'], ['order_id' => $orderId, 'pack' => $pack['code'], 'amount' => (int) $pack['price_minor']]);
+        [$total, $snap] = Vouchers::withQuote($voucher, $ws, 'tokens', (int) $pack['price_minor'], function (int $total, ?array $q) use ($orderId, $finish, $pack, $ws, $user) {
+            $snap = Midtrans::createTransaction($orderId, $total, $pack['name'] . ' · ' . number_format((int) $pack['tokens'], 0, ',', '.') . ' token', $user['email'], $finish);
+            $this->db->table('invoices')->insert([
+                'workspace_id' => $ws['id'], 'plan_id' => null, 'kind' => 'tokens', 'token_pack_id' => $pack['id'], 'tokens' => (int) $pack['tokens'], 'invoice_number' => $orderId,
+                'voucher_id' => $q['voucher']['id'] ?? null, 'discount_minor' => $q['discount'] ?? null,
+                'amount_minor' => $total, 'currency' => 'IDR', 'status' => 'open', 'gateway' => 'midtrans', 'months' => 0, 'external_id' => $snap['token'],
+                'checkout_url' => $snap['redirect_url'], 'due_at' => Util::now(86400), 'created_at' => Util::now(), 'created_by' => $user['id'],
+            ]);
 
-        return ['ok' => true, 'order_id' => $orderId, 'amount' => (int) $pack['price_minor'], 'redirect_url' => $snap['redirect_url']];
+            return [$total, $snap];
+        });
+        Audit::log((int) $user['id'], 'store.buy_tokens', 'workspace', (int) $ws['id'], ['order_id' => $orderId, 'pack' => $pack['code'], 'amount' => $total, 'voucher' => $voucher ?: null]);
+
+        return ['ok' => true, 'order_id' => $orderId, 'amount' => $total, 'redirect_url' => $snap['redirect_url']];
+    }
+
+    /** Cek kode voucher dari halaman Toko (aktif, masa berlaku, sisa kuota). Harga akhir dihitung ulang saat membeli. */
+    public function voucherCheck(): array
+    {
+        $user = $this->user();
+        $ws = $this->workspace();
+        RateLimiter::hit('voucher', (string) $user['id']);
+        $v = Vouchers::find($this->str('code', 40));
+        Vouchers::precheck($v, $ws);
+
+        return ['voucher' => Vouchers::publicView($v)];
     }
 
     /* ------------------------------------------------------------------ admin */
@@ -120,8 +140,8 @@ class StoreApi extends BaseApi
             $w['balance'] = (int) $w['balance'];
             $w['total'] = (int) $w['total'];
         }
-        $recent = $this->db->table('invoices i')->select('i.invoice_number, i.kind, i.tokens, i.amount_minor, i.currency, i.paid_at, i.gateway, w.name AS workspace, p.name AS plan, tp.name AS pack')
-            ->join('workspaces w', 'w.id = i.workspace_id')->join('plans p', 'p.id = i.plan_id', 'left')->join('token_packs tp', 'tp.id = i.token_pack_id', 'left')
+        $recent = $this->db->table('invoices i')->select('i.invoice_number, i.kind, i.tokens, i.amount_minor, i.currency, i.paid_at, i.gateway, w.name AS workspace, p.name AS plan, tp.name AS pack, i.discount_minor, v.code AS voucher')
+            ->join('workspaces w', 'w.id = i.workspace_id')->join('vouchers v', 'v.id = i.voucher_id', 'left')->join('plans p', 'p.id = i.plan_id', 'left')->join('token_packs tp', 'tp.id = i.token_pack_id', 'left')
             ->where('i.status', 'paid')->orderBy('i.paid_at', 'DESC')->limit(15)->get()->getResultArray();
         foreach ($recent as &$r) {
             $r['amount_minor'] = (int) $r['amount_minor'];
@@ -129,7 +149,7 @@ class StoreApi extends BaseApi
         }
         $awaiting = $this->db->table('invoices')->where(['gateway' => 'manual', 'status' => 'open'])->where('proof_uploaded_at IS NOT NULL')->countAllResults();
 
-        return ['month' => gmdate('Y-m'), 'sales' => $byKind, 'packs' => $packs, 'wallets' => $wallets, 'recent' => $recent, 'awaiting_review' => $awaiting];
+        return ['month' => gmdate('Y-m'), 'sales' => $byKind, 'packs' => $packs, 'wallets' => $wallets, 'recent' => $recent, 'awaiting_review' => $awaiting, 'vouchers' => Vouchers::all()];
     }
 
     public function packSave(): array
@@ -180,6 +200,95 @@ class StoreApi extends BaseApi
         Audit::log((int) $admin['id'], 'store.pack_save', 'token_pack', $id, ['code' => $code, 'tokens' => $tokens, 'price' => $price, 'active' => $row['active']]);
 
         return ['ok' => true, 'pack' => TokenWallet::packView($this->db->table('token_packs')->where('id', $id)->get()->getRowArray())];
+    }
+
+    /** Simpan voucher (baru / ubah). Tanggal dikirim dalam UTC (ISO 8601) atau kosong. */
+    public function voucherSave(): array
+    {
+        $admin = $this->user();
+        $id = $this->int('id');
+        $code = Vouchers::normalize($this->str('code', 40));
+        $type = $this->str('type', 10);
+        $value = (int) $this->int('value', 0);
+        $maxDiscount = $this->int('max_discount');
+        $applies = $this->str('applies_to', 20) ?: 'all';
+        $maxUses = $this->int('max_uses');
+        $perWs = $this->int('max_per_workspace');
+        if (! preg_match('/^[A-Z0-9][A-Z0-9_-]{2,31}$/', $code)) {
+            throw new ApiException('Kode voucher: huruf, angka, - atau _ (3–32 karakter).', 422);
+        }
+        if (! in_array($type, ['percent', 'fixed'], true)) {
+            throw new ApiException('Jenis voucher harus persen atau nominal.', 422);
+        }
+        if ($type === 'percent' && ($value < 1 || $value > 100)) {
+            throw new ApiException('Diskon persen harus 1–100.', 422);
+        }
+        if ($type === 'fixed' && ($value < 500 || $value > 100_000_000)) {
+            throw new ApiException('Potongan nominal minimal Rp 500.', 422);
+        }
+        if (! in_array($applies, ['all', 'subscription', 'tokens'], true)) {
+            throw new ApiException('Voucher berlaku untuk: semua, paket langganan, atau paket token.', 422);
+        }
+        foreach ([[$maxUses, 'Batas pemakaian total'], [$perWs, 'Batas per workspace']] as [$n, $label]) {
+            if ($n !== null && ($n < 1 || $n > 1_000_000)) {
+                throw new ApiException($label . ' minimal 1, atau kosong (tanpa batas).', 422);
+            }
+        }
+        $dates = [];
+        foreach (['starts_at' => 'Mulai', 'ends_at' => 'Berakhir'] as $k => $label) {
+            $raw = trim($this->str($k, 40));
+            $ts = $raw === '' ? null : strtotime($raw);
+            if ($raw !== '' && $ts === false) {
+                throw new ApiException('Tanggal ' . strtolower($label) . ' tidak valid.', 422);
+            }
+            $dates[$k] = $ts === null ? null : gmdate('Y-m-d H:i:s', $ts);
+        }
+        if ($dates['starts_at'] && $dates['ends_at'] && $dates['ends_at'] <= $dates['starts_at']) {
+            throw new ApiException('Tanggal berakhir harus setelah tanggal mulai.', 422);
+        }
+        $dup = $this->db->table('vouchers')->where('code', $code);
+        if ($id) {
+            $dup->where('id !=', $id);
+        }
+        if ($dup->countAllResults()) {
+            throw new ApiException('Kode voucher sudah dipakai.', 409);
+        }
+        $row = [
+            'code' => $code, 'description' => mb_substr(trim($this->str('description', 255)), 0, 255) ?: null, 'type' => $type, 'value' => $value,
+            'max_discount' => $type === 'percent' && $maxDiscount ? max(0, $maxDiscount) : null, 'min_amount' => max(0, (int) $this->int('min_amount', 0)),
+            'applies_to' => $applies, 'starts_at' => $dates['starts_at'], 'ends_at' => $dates['ends_at'], 'max_uses' => $maxUses, 'max_per_workspace' => $perWs,
+            'active' => $this->bool('active') === false ? 0 : 1, 'updated_at' => Util::now(),
+        ];
+        if ($id) {
+            if (! $this->db->table('vouchers')->where('id', $id)->countAllResults()) {
+                throw new ApiException('Voucher tidak ditemukan.', 404);
+            }
+            $this->db->table('vouchers')->where('id', $id)->update($row);
+        } else {
+            $this->db->table('vouchers')->insert($row + ['created_at' => Util::now(), 'created_by' => $admin['id']]);
+            $id = (int) $this->db->insertID();
+        }
+        Audit::log((int) $admin['id'], 'store.voucher_save', 'voucher', $id, ['code' => $code, 'type' => $type, 'value' => $value, 'ends_at' => $dates['ends_at'], 'max_uses' => $maxUses, 'active' => $row['active']]);
+
+        return ['ok' => true, 'vouchers' => Vouchers::all()];
+    }
+
+    /** Hapus voucher yang belum pernah dipakai; yang sudah dipakai cukup dinonaktifkan agar riwayat invoice tetap utuh. */
+    public function voucherDelete(): array
+    {
+        $admin = $this->user();
+        $id = (int) $this->int('id', 0);
+        $v = $this->db->table('vouchers')->where('id', $id)->get()->getRowArray();
+        if (! $v) {
+            throw new ApiException('Voucher tidak ditemukan.', 404);
+        }
+        if ($this->db->table('invoices')->where('voucher_id', $id)->countAllResults()) {
+            throw new ApiException('Voucher sudah dipakai di invoice. Nonaktifkan saja agar riwayat tetap tercatat.', 409);
+        }
+        $this->db->table('vouchers')->where('id', $id)->delete();
+        Audit::log((int) $admin['id'], 'store.voucher_delete', 'voucher', $id, ['code' => $v['code']]);
+
+        return ['ok' => true, 'vouchers' => Vouchers::all()];
     }
 
     public function packDelete(): array

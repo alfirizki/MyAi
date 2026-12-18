@@ -22,6 +22,20 @@ function orderLabel(r) {
   return (r.plan?.name || r.plan || 'Paket') + ' · ' + (r.months || 1) + ' bulan';
 }
 
+/** Unduh kwitansi PDF invoice lunas (admin = dari dashboard). */
+async function downloadReceipt(number, admin = false) {
+  const response = await apiBlob(admin ? 'admin_payment_receipt' : 'billing_receipt', { invoice_number: number });
+  downloadBlob(await response.blob(), 'kwitansi-' + number + '.pdf');
+}
+function receiptBtn(number, admin = false) {
+  return btn('Kwitansi', { icon: 'file-pdf', class: 'sm ghost', onClick: () => downloadReceipt(number, admin) });
+}
+/** Label pesanan + baris voucher kecil. */
+function orderCell(r) {
+  return h('div', { class: 'stack xs' }, h('span', { text: orderLabel(r) }),
+    r.voucher || Number(r.discount_minor) > 0 ? h('small', { class: 'muted voucher-note' }, icon('ticket'), ' ' + (r.voucher || 'Voucher') + ' · hemat ' + fmtMoney(Number(r.discount_minor) || 0, r.currency)) : null);
+}
+
 const PAY_STATE = {
   awaiting_payment: ['Menunggu pembayaran', 'info'],
   review: ['Bukti sedang diverifikasi', 'warning'],
@@ -47,6 +61,7 @@ function paymentDialog(inv, onChange) {
     h('div', { class: 'pay-amount-row' },
       h('strong', { text: fmtMoney(inv.amount_minor, inv.currency) }),
       btn('Salin nominal', { icon: 'copy', class: 'sm ghost', onClick: () => copyText(amountText, 'Nominal ' + amountText + ' disalin.') })),
+    inv.discount_minor ? h('small', { class: 'muted voucher-note' }, icon('ticket'), ' Harga ' + fmtMoney(inv.subtotal_minor, inv.currency) + ' − voucher ' + (inv.voucher || '') + ' ' + fmtMoney(inv.discount_minor, inv.currency)) : null,
     inv.unique_code ? h('small', { class: 'muted', text: 'Termasuk kode unik ' + fmtMoney(inv.unique_code, inv.currency) + ' — bayar tepat sampai 3 digit terakhir agar cepat terverifikasi.' }) : null,
     h('div', { class: 'row wrap' }, badge(stateLabel, stateTone), inv.kind !== 'subscription' || inv.plan ? badge(orderLabel(inv), 'accent', true) : null,
       inv.state === 'awaiting_payment' ? h('small', { class: 'muted', text: 'Bayar sebelum ' + fmtDate(inv.due_at) }) : null));
@@ -134,6 +149,7 @@ function paymentDialog(inv, onChange) {
     onChange?.(null);
     return true;
   } });
+  if (inv.state === 'paid') actions.push({ label: 'Unduh kwitansi', icon: 'file-pdf', onClick: async () => { await downloadReceipt(inv.invoice_number); return false; } });
   actions.push({ label: 'Tutup', class: 'ghost' });
   const modal = openModal({
     title: 'Invoice ' + inv.invoice_number, desc: 'Bayar via QRIS (DANA & e-wallet lain) atau transfer bank.', icon: 'qrcode', wide: true, body, actions,
@@ -206,14 +222,15 @@ async function adminPayments(ctx) {
     }
     holder.replaceChildren(table([
       { label: 'Invoice', render: (r) => h('div', { class: 'stack xs' }, h('code', { class: 'mono', text: r.invoice_number }), h('small', { class: 'muted', text: r.customer || '—' })) },
-      { label: 'Workspace · paket', render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: r.workspace }), h('small', { class: 'muted', text: orderLabel(r) })) },
+      { label: 'Workspace · paket', render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: r.workspace }), h('small', { class: 'muted', text: orderLabel(r) }), r.voucher ? h('small', { class: 'muted voucher-note' }, icon('ticket'), ' ' + r.voucher + ' · −' + fmtMoney(r.discount_minor || 0)) : null) },
       { label: 'Jumlah', num: true, render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: fmtMoney(r.amount_minor, r.currency) }), r.unique_code ? h('small', { class: 'muted', text: 'kode unik ' + r.unique_code }) : null) },
       { label: 'Metode', render: (r) => r.pay_method ? badge(r.pay_method === 'qris' ? 'QRIS' : 'Transfer', 'accent', true) : '—' },
       { label: 'Status', render: (r) => { const [label, tone] = PAY_STATE[invoiceState(r)]; return h('div', { class: 'stack xs' }, badge(label, tone), r.proof_uploaded_at ? h('small', { class: 'muted', text: 'bukti ' + relTime(r.proof_uploaded_at) }) : r.review_note ? h('small', { class: 'muted', text: 'ditolak: ' + r.review_note }) : null); } },
       { label: '', render: (r) => h('div', { class: 'row end' },
         r.proof_mime ? btn('Bukti', { icon: 'eye', class: 'sm ghost', onClick: () => viewProof(r) }) : null,
         invoiceState(r) === 'review' ? btn('Tolak', { icon: 'xmark', class: 'sm ghost', onClick: () => rejectPay(r) }) : null,
-        r.status === 'open' ? btn('Konfirmasi', { icon: 'check', class: 'sm primary', onClick: () => confirmPay(r) }) : null) },
+        r.status === 'open' ? btn('Konfirmasi', { icon: 'check', class: 'sm primary', onClick: () => confirmPay(r) }) : null,
+        r.status === 'paid' ? receiptBtn(r.invoice_number, true) : null) },
     ], data.invoices));
   }
   render();

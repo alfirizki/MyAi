@@ -121,10 +121,15 @@ final class Dispatcher
         'admin_credit_adjust'           => [ApiKeyApi::class, 'adminCreditAdjust', 'admin', 'POST'],
         'store_overview'                => [StoreApi::class, 'overview', 'user', 'POST'],
         'store_buy_tokens'              => [StoreApi::class, 'buyTokens', 'user', 'POST'],
+        'store_voucher_check'           => [StoreApi::class, 'voucherCheck', 'user', 'POST'],
+        'billing_receipt'               => [BillingApi::class, 'receipt', 'user', 'POST'],
         'admin_store'                   => [StoreApi::class, 'adminOverview', 'admin', 'POST'],
         'admin_token_pack_save'         => [StoreApi::class, 'packSave', 'admin', 'POST'],
         'admin_token_pack_delete'       => [StoreApi::class, 'packDelete', 'admin', 'POST'],
         'admin_token_adjust'            => [StoreApi::class, 'tokenAdjust', 'admin', 'POST'],
+        'admin_voucher_save'            => [StoreApi::class, 'voucherSave', 'admin', 'POST'],
+        'admin_voucher_delete'          => [StoreApi::class, 'voucherDelete', 'admin', 'POST'],
+        'admin_payment_receipt'         => [BillingApi::class, 'adminReceipt', 'admin', 'POST'],
         'credit_topup'                  => [BillingApi::class, 'topup', 'user', 'POST'],
     ];
 

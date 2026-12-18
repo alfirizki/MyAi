@@ -60,43 +60,71 @@ final class ManualPayment
         return self::createInvoice($ws, null, 0, $amount, $user, 'topup');
     }
 
-    /** Buat (atau pakai ulang) invoice manual yang masih menunggu pembayaran. */
     /** Invoice paket token dari Toko (QRIS/transfer). */
-    public static function createTokenOrder(array $ws, array $pack, array $user): array
+    public static function createTokenOrder(array $ws, array $pack, array $user, ?string $voucher = null): array
     {
-        return self::createInvoice($ws, null, 0, (int) $pack['price_minor'], $user, 'tokens', $pack);
+        return self::createInvoice($ws, null, 0, (int) $pack['price_minor'], $user, 'tokens', $pack, $voucher);
     }
 
-    public static function createInvoice(array $ws, ?array $plan, int $months, int $amount, array $user, string $kind = 'subscription', ?array $pack = null): array
+    /**
+     * Buat (atau pakai ulang) invoice manual yang masih menunggu pembayaran.
+     * $amount = harga sebelum diskon; voucher (opsional) dicek dan dikunci di dalam transaksi.
+     */
+    public static function createInvoice(array $ws, ?array $plan, int $months, int $amount, array $user, string $kind = 'subscription', ?array $pack = null, ?string $voucher = null): array
     {
         $db = db_connect();
-        $existing = $db->table('invoices')->where(['workspace_id' => $ws['id'], 'kind' => $kind, 'plan_id' => $plan['id'] ?? null, 'token_pack_id' => $pack['id'] ?? null, 'months' => $months, 'status' => 'open', 'gateway' => 'manual'])
-            ->where('proof_uploaded_at IS NULL')->where('due_at >', Util::now(3600))->orderBy('id', 'DESC')->get()->getRowArray();
-        if ($existing && (int) $existing['amount_minor'] - (int) $existing['unique_code'] === $amount) {
-            return $existing;
-        }
-        $code = 0;
-        if (Settings::get('billing.unique_code')) {
-            // Kode unik 1–999 agar mutasi rekening/QRIS mudah dicocokkan; hindari bentrok dengan invoice terbuka lain.
-            $taken = array_map('intval', array_column($db->table('invoices')->select('amount_minor')->where(['status' => 'open', 'gateway' => 'manual'])->get()->getResultArray(), 'amount_minor'));
-            for ($try = 0; $try < 50; $try++) {
-                $code = random_int(1, 999);
-                if (! in_array($amount + $code, $taken, true)) {
-                    break;
+        $db->transException(true)->transStart();
+        try {
+            $v = null;
+            if ($voucher !== null && trim($voucher) !== '') {
+                $v = Vouchers::find($voucher, true);
+                if (! $v) {
+                    throw new ApiException('Kode voucher tidak ditemukan atau tidak aktif.', 422, ['field' => 'voucher']);
                 }
             }
-        }
-        $hours = max(1, min(168, (int) Settings::get('billing.payment_hours')));
-        $number = 'INV-' . gmdate('ymd') . '-' . strtoupper(Util::token(3));
-        $db->table('invoices')->insert([
-            'workspace_id' => $ws['id'], 'plan_id' => $plan['id'] ?? null, 'kind' => $kind, 'credit_micros' => $kind === 'topup' ? ($amount + $code) * Credit::MICRO : null,
-            'token_pack_id' => $pack['id'] ?? null, 'tokens' => $pack ? (int) $pack['tokens'] : null,
-            'invoice_number' => $number, 'amount_minor' => $amount + $code, 'currency' => 'IDR',
-            'status' => 'open', 'gateway' => 'manual', 'months' => $months, 'unique_code' => $code ?: null,
-            'due_at' => Util::now($hours * 3600), 'created_at' => Util::now(), 'created_by' => $user['id'],
-        ]);
+            $existing = $db->table('invoices')->where(['workspace_id' => $ws['id'], 'kind' => $kind, 'plan_id' => $plan['id'] ?? null, 'token_pack_id' => $pack['id'] ?? null, 'months' => $months, 'status' => 'open', 'gateway' => 'manual', 'voucher_id' => $v['id'] ?? null])
+                ->where('proof_uploaded_at IS NULL')->where('due_at >', Util::now(3600))->orderBy('id', 'DESC')->get()->getRowArray();
+            if ($existing && (int) $existing['amount_minor'] - (int) $existing['unique_code'] + (int) $existing['discount_minor'] === $amount) {
+                $db->transComplete();
 
-        return $db->table('invoices')->where('id', $db->insertID())->get()->getRowArray();
+                return $existing;
+            }
+            $discount = 0;
+            if ($v) {
+                $discount = Vouchers::quote($v, $ws, $kind, $amount)['discount'];
+            }
+            $total = $amount - $discount;
+            $code = 0;
+            if (Settings::get('billing.unique_code')) {
+                // Kode unik 1–999 agar mutasi rekening/QRIS mudah dicocokkan; hindari bentrok dengan invoice terbuka lain.
+                $taken = array_map('intval', array_column($db->table('invoices')->select('amount_minor')->where(['status' => 'open', 'gateway' => 'manual'])->get()->getResultArray(), 'amount_minor'));
+                for ($try = 0; $try < 50; $try++) {
+                    $code = random_int(1, 999);
+                    if (! in_array($total + $code, $taken, true)) {
+                        break;
+                    }
+                }
+            }
+            $hours = max(1, min(168, (int) Settings::get('billing.payment_hours')));
+            $number = 'INV-' . gmdate('ymd') . '-' . strtoupper(Util::token(3));
+            $db->table('invoices')->insert([
+                'workspace_id' => $ws['id'], 'plan_id' => $plan['id'] ?? null, 'kind' => $kind, 'credit_micros' => $kind === 'topup' ? ($amount + $code) * Credit::MICRO : null,
+                'token_pack_id' => $pack['id'] ?? null, 'tokens' => $pack ? (int) $pack['tokens'] : null,
+                'voucher_id' => $v['id'] ?? null, 'discount_minor' => $discount ?: null,
+                'invoice_number' => $number, 'amount_minor' => $total + $code, 'currency' => 'IDR',
+                'status' => 'open', 'gateway' => 'manual', 'months' => $months, 'unique_code' => $code ?: null,
+                'due_at' => Util::now($hours * 3600), 'created_at' => Util::now(), 'created_by' => $user['id'],
+            ]);
+            $id = $db->insertID();
+            $db->transComplete();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            throw $e;
+        } finally {
+            $db->transException(false);
+        }
+
+        return $db->table('invoices')->where('id', $id)->get()->getRowArray();
     }
 
     /** Tampilan invoice untuk pelanggan. */
@@ -116,12 +144,20 @@ final class ManualPayment
             'kind' => $inv['kind'] ?? 'subscription', 'credit_micros' => isset($inv['credit_micros']) ? (int) $inv['credit_micros'] : null,
             'tokens' => isset($inv['tokens']) ? (int) $inv['tokens'] : null,
             'pack' => ! empty($inv['token_pack_id']) ? db_connect()->table('token_packs')->select('code, name, valid_days')->where('id', $inv['token_pack_id'])->get()->getRowArray() : null,
+            'discount_minor' => (int) ($inv['discount_minor'] ?? 0), 'subtotal_minor' => self::subtotal($inv),
+            'voucher' => ! empty($inv['voucher_id']) ? db_connect()->table('vouchers')->select('code')->where('id', $inv['voucher_id'])->get()->getRowArray()['code'] ?? null : null,
             'amount_minor' => (int) $inv['amount_minor'], 'unique_code' => (int) ($inv['unique_code'] ?? 0), 'currency' => $inv['currency'],
             'months' => (int) $inv['months'], 'plan' => $plan, 'due_at' => $inv['due_at'], 'paid_at' => $inv['paid_at'], 'created_at' => $inv['created_at'],
             'proof_uploaded_at' => $inv['proof_uploaded_at'], 'pay_method' => $inv['pay_method'], 'review_note' => $inv['review_note'],
             'qris' => $qris ? ['merchant' => Qris::validate($qris)['merchant']] : null,
             'banks' => self::banks(), 'instructions' => (string) Settings::get('billing.manual_instructions'),
         ];
+    }
+
+    /** Harga sebelum diskon dan kode unik. */
+    public static function subtotal(array $inv): int
+    {
+        return (int) $inv['amount_minor'] - (int) ($inv['unique_code'] ?? 0) + (int) ($inv['discount_minor'] ?? 0);
     }
 
     /**

@@ -49,10 +49,16 @@ final class Skills
     public static function ensureDefaults(): void
     {
         $db = db_connect();
+        // Dipanggil juga oleh migrasi 000009 pada instalasi baru, sebelum kolom keywords (000012) ada.
+        $hasKeywords = $db->fieldExists('keywords', 'skills');
         foreach (self::DEFAULTS as $i => [$code, $name, $icon, $desc, $cap, $fmt, $allowed, $feature, $placeholder, $prompt]) {
             if (! $db->table('skills')->where('code', $code)->countAllResults()) {
-                $db->table('skills')->insert(['code' => $code, 'name' => $name, 'icon' => $icon, 'description' => $desc, 'system_prompt' => $prompt, 'capability' => $cap,
-                    'default_format' => $fmt, 'allowed_formats' => $allowed, 'plan_feature' => $feature, 'placeholder' => $placeholder, 'keywords' => self::DEFAULT_KEYWORDS[$code] ?? null, 'active' => 1, 'sort_order' => $i + 1, 'updated_at' => Util::now()]);
+                $row = ['code' => $code, 'name' => $name, 'icon' => $icon, 'description' => $desc, 'system_prompt' => $prompt, 'capability' => $cap,
+                    'default_format' => $fmt, 'allowed_formats' => $allowed, 'plan_feature' => $feature, 'placeholder' => $placeholder, 'active' => 1, 'sort_order' => $i + 1, 'updated_at' => Util::now()];
+                if ($hasKeywords) {
+                    $row['keywords'] = self::DEFAULT_KEYWORDS[$code] ?? null;
+                }
+                $db->table('skills')->insert($row);
             }
         }
         $plans = array_column($db->table('plans')->select('id, code')->get()->getResultArray(), 'id', 'code');

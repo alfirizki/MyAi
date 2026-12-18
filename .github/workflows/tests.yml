@@ -1,0 +1,110 @@
+name: Tes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: PHPUnit + tes API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: chatai
+          MARIADB_USER: chatai
+          MARIADB_PASSWORD: chatai
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=24
+
+    env:
+      SMOKE_ADMIN_EMAIL: admin@ci.test
+      SMOKE_ADMIN_PASSWORD: Uji-CI-Otomatis-2026!
+      BASE_URL: http://127.0.0.1:8080/
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli, intl, mbstring, gd, zip, sodium, fileinfo, curl, xml
+          coverage: none
+
+      - name: Composer install
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Database uji & .env
+        run: |
+          mysql -h127.0.0.1 -uroot -proot -e "CREATE DATABASE chatai_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL ON chatai_test.* TO 'chatai'@'%';"
+          cat > .env <<'ENV'
+          CI_ENVIRONMENT = development
+          app.baseURL = 'http://127.0.0.1:8080/'
+          database.default.hostname = 127.0.0.1
+          database.default.database = chatai
+          database.default.username = chatai
+          database.default.password = chatai
+          database.default.DBDriver = MySQLi
+          database.default.charset = utf8mb4
+          database.default.DBCollat = utf8mb4_unicode_ci
+          database.tests.hostname = 127.0.0.1
+          database.tests.database = chatai_test
+          database.tests.username = chatai
+          database.tests.password = chatai
+          database.tests.DBDriver = MySQLi
+          database.tests.DBPrefix =
+          database.tests.charset = utf8mb4
+          database.tests.DBCollat = utf8mb4_unicode_ci
+          chatai.allowPrivateProviderHosts = true
+          encryption.key =
+          ENV
+          sed -i 's/^ *//' .env
+          php spark key:generate --force
+
+      - name: PHPUnit
+        run: vendor/bin/phpunit --no-coverage
+
+      - name: Migrasi dari database kosong
+        run: |
+          php spark migrate --all
+          php spark db:seed ChatAISeeder
+          CHATAI_ADMIN_PASSWORD="$SMOKE_ADMIN_PASSWORD" php spark chatai:create-admin --email "$SMOKE_ADMIN_EMAIL" --plan business
+
+      - name: Jalankan server + provider tiruan
+        run: |
+          nohup php spark serve --host 127.0.0.1 --port 8080 > writable/logs/serve.out 2>&1 &
+          nohup php -S 127.0.0.1:9090 tools/mock-provider.php > writable/logs/mock.out 2>&1 &
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+
+      - name: Tes API end-to-end
+        run: python3 tests/api/smoke_test.py
+
+      - name: Self-test aplikasi
+        run: php spark chatai:verify
+
+      - name: Rollback & ulangi migrasi
+        run: |
+          php spark migrate:rollback -b 0 -f
+          php spark migrate --all
+
+      - name: Log bila gagal
+        if: failure()
+        run: |
+          tail -n 80 writable/logs/serve.out writable/logs/mock.out || true
+          tail -n 120 writable/logs/log-*.log || true

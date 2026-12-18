@@ -132,6 +132,10 @@ async function adminSystem(ctx) {
       ['billing.bank_accounts', { span: true, rows: 3, placeholder: 'BCA | 1234567890 | PT Nama Usaha' }],
       'billing.unique_code', 'billing.payment_hours',
       ['billing.manual_instructions', { span: true, rows: 2, placeholder: 'mis. Verifikasi pukul 08.00–21.00 WIB.' }]], manualExtra),
+    section('Kwitansi & pengingat', 'Kwitansi PDF bisa diunduh pelanggan untuk setiap invoice lunas. Pengingat dikirim lewat email (SMTP) oleh cron harian chatai:retention.', [
+      ['billing.business_name', { placeholder: 'PT Nama Usaha', hint: 'Kosong = nama aplikasi.' }], ['billing.reminder_days', { hint: '1–14 hari.' }],
+      ['billing.business_address', { span: true, rows: 2, placeholder: 'Jl. Contoh No. 1, Jakarta · 0812-xxxx · halo@contoh.id' }],
+      ['billing.reminders', { span: true, hint: 'Paket langganan & token Toko akan berakhir, paket masuk masa tenggang/berakhir, dan kuota token bulanan 90%.' }]]),
     section('Midtrans (opsional)', 'Checkout otomatis via Midtrans Snap — dipakai bila metode pembayaran = Midtrans.', ['billing.midtrans_production', 'billing.midtrans_server_key', 'billing.midtrans_client_key'], midtransExtra),
     h('div', { class: 'grid cols-2' },
       section('Riset web', 'Dipakai skill Riset untuk sumber terkini.', [['research.provider', { labels: { none: 'Nonaktif', searxng: 'SearXNG (self-host)', tavily: 'Tavily', brave: 'Brave Search' } }], ['research.url', { span: true, placeholder: 'https://search.contoh.id' }], 'research.key', 'research.max_results']),
