@@ -224,10 +224,10 @@ class BillingApi extends BaseApi
     {
         $this->user();
         $filter = $this->str('filter', 20) ?: 'review';
-        $b = $this->db->table('invoices i')->select('i.id, i.invoice_number, i.kind, i.credit_micros, i.amount_minor, i.unique_code, i.currency, i.status, i.months, i.due_at, i.paid_at, i.created_at,
+        $b = $this->db->table('invoices i')->select('i.id, i.invoice_number, i.kind, i.credit_micros, i.tokens, tp.name AS pack, i.amount_minor, i.unique_code, i.currency, i.status, i.months, i.due_at, i.paid_at, i.created_at,
                 i.proof_uploaded_at, i.proof_mime, i.pay_method, i.payer_note, i.review_note, i.reviewed_at, w.name AS workspace, p.name AS plan, u.email AS customer')
             ->join('workspaces w', 'w.id = i.workspace_id')->join('plans p', 'p.id = i.plan_id', 'left')->join('users u', 'u.id = i.created_by', 'left')
-            ->where('i.gateway', 'manual');
+            ->join('token_packs tp', 'tp.id = i.token_pack_id', 'left')->where('i.gateway', 'manual');
         match ($filter) {
             'review' => $b->where('i.status', 'open')->where('i.proof_uploaded_at IS NOT NULL'),
             'open' => $b->where('i.status', 'open')->where('i.proof_uploaded_at IS NULL'),
@@ -239,6 +239,7 @@ class BillingApi extends BaseApi
             $r['id'] = (int) $r['id'];
             $r['amount_minor'] = (int) $r['amount_minor'];
             $r['unique_code'] = (int) $r['unique_code'];
+            $r['tokens'] = $r['tokens'] === null ? null : (int) $r['tokens'];
         }
         $count = $this->db->table('invoices')->where(['gateway' => 'manual', 'status' => 'open'])->where('proof_uploaded_at IS NOT NULL')->countAllResults();
 
@@ -267,7 +268,7 @@ class BillingApi extends BaseApi
         }
         $period = ManualPayment::confirm($inv, $admin, mb_substr(trim($this->str('note', 255)), 0, 255));
 
-        return ['ok' => true, 'current_period_end' => $period['current_period_end'] ?? null, 'balance_micros' => $period['balance_micros'] ?? null];
+        return ['ok' => true, 'current_period_end' => $period['current_period_end'] ?? null, 'balance_micros' => $period['balance_micros'] ?? null, 'tokens_balance' => $period['tokens_balance'] ?? null];
     }
 
     public function paymentReject(): array

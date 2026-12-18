@@ -28,9 +28,14 @@ final class Quota
     {
         [, $start, $end] = Util::monthRange();
 
-        return (int) (db_connect()->table('token_usage')->selectSum('total_tokens', 't')
+        $q = db_connect()->table('token_usage')->selectSum('total_tokens', 't')
             ->where('workspace_id', $workspaceId)->where('status', 'available')
-            ->where('created_at >=', $start)->where('created_at <', $end)->get()->getRow()->t ?? 0);
+            ->where('created_at >=', $start)->where('created_at <', $end);
+        if (Credit::mode() === 'credit') {
+            $q->where('source !=', 'api'); // mode bayar per token: API dibayar dari saldo, tidak memakai kuota paket
+        }
+
+        return (int) ($q->get()->getRow()->t ?? 0);
     }
 
     /** Status kuota. Admin mendapat angka lengkap; user mendapat persentase. */
@@ -86,9 +91,8 @@ final class Quota
             if ($limit > 0 && $used >= $limit) {
                 throw new ApiException('Kuota token bulan ini telah habis. Hubungi admin untuk menambah batas.', 429);
             }
-            $plan = Entitlements::feature($workspaceId, 'tokens');
-            if ($plan['limit'] !== null && self::workspaceUsedThisMonth($workspaceId) >= $plan['limit']) {
-                throw new ApiException('Kuota token paket workspace bulan ini telah habis.', 402);
+            if (! TokenWallet::canUse($workspaceId)) {
+                throw new ApiException(TokenWallet::exhaustedMessage(), 402, ['code' => 'plan_tokens_exhausted', 'store' => true]);
             }
             $db->table('token_usage')->insert([
                 'user_id' => $user['id'], 'workspace_id' => $workspaceId, 'provider_id' => $providerId, 'model_id' => $modelId,
@@ -128,6 +132,7 @@ final class Quota
         $db->table('token_inflight')->where('usage_id', $usageId)->delete();
         if ($total !== null) {
             Credit::priceUsage($usageId); // biaya per token per model (untuk saldo API & laporan pendapatan)
+            TokenWallet::consume($usageId); // pemakaian di atas kuota paket → token tambahan dari Toko
         }
     }
 

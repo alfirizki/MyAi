@@ -192,9 +192,8 @@ final class ApiKeys
             }
             if (! $credit) {
                 // Mode kuota: API memakai kuota token & fitur paket workspace. Mode saldo: dibayar per token dari saldo.
-                $plan = Entitlements::feature($wsId, 'tokens');
-                if ($plan['limit'] !== null && Quota::workspaceUsedThisMonth($wsId) >= $plan['limit']) {
-                    throw new ApiException('Kuota token paket workspace bulan ini telah habis.', 429, ['code' => 'insufficient_quota']);
+                if (! TokenWallet::canUse($wsId)) {
+                    throw new ApiException(TokenWallet::exhaustedMessage(), 429, ['code' => 'insufficient_quota']);
                 }
                 $api = Entitlements::feature($wsId, 'api_access');
                 if (! $api['enabled']) {

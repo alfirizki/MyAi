@@ -119,6 +119,12 @@ final class Dispatcher
         'admin_api_keys'                => [ApiKeyApi::class, 'adminList', 'admin', 'POST'],
         'admin_api_key_revoke'          => [ApiKeyApi::class, 'adminRevoke', 'admin', 'POST'],
         'admin_credit_adjust'           => [ApiKeyApi::class, 'adminCreditAdjust', 'admin', 'POST'],
+        'store_overview'                => [StoreApi::class, 'overview', 'user', 'POST'],
+        'store_buy_tokens'              => [StoreApi::class, 'buyTokens', 'user', 'POST'],
+        'admin_store'                   => [StoreApi::class, 'adminOverview', 'admin', 'POST'],
+        'admin_token_pack_save'         => [StoreApi::class, 'packSave', 'admin', 'POST'],
+        'admin_token_pack_delete'       => [StoreApi::class, 'packDelete', 'admin', 'POST'],
+        'admin_token_adjust'            => [StoreApi::class, 'tokenAdjust', 'admin', 'POST'],
         'credit_topup'                  => [BillingApi::class, 'topup', 'user', 'POST'],
     ];
 

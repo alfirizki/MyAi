@@ -15,6 +15,13 @@ async function uploadForm(action, fields, fileField, file) {
   return result;
 }
 
+/** Label pesanan: paket langganan, paket token, atau top up saldo API. */
+function orderLabel(r) {
+  if (r.kind === 'topup') return 'Top up saldo API';
+  if (r.kind === 'tokens') return (r.pack?.name || r.pack || 'Paket token') + ' · ' + fmtCompact(r.tokens) + ' token';
+  return (r.plan?.name || r.plan || 'Paket') + ' · ' + (r.months || 1) + ' bulan';
+}
+
 const PAY_STATE = {
   awaiting_payment: ['Menunggu pembayaran', 'info'],
   review: ['Bukti sedang diverifikasi', 'warning'],
@@ -41,12 +48,12 @@ function paymentDialog(inv, onChange) {
       h('strong', { text: fmtMoney(inv.amount_minor, inv.currency) }),
       btn('Salin nominal', { icon: 'copy', class: 'sm ghost', onClick: () => copyText(amountText, 'Nominal ' + amountText + ' disalin.') })),
     inv.unique_code ? h('small', { class: 'muted', text: 'Termasuk kode unik ' + fmtMoney(inv.unique_code, inv.currency) + ' — bayar tepat sampai 3 digit terakhir agar cepat terverifikasi.' }) : null,
-    h('div', { class: 'row wrap' }, badge(stateLabel, stateTone), inv.kind === 'topup' ? badge('Top up saldo API', 'accent', true) : inv.plan ? badge(inv.plan.name + ' · ' + inv.months + ' bulan', 'accent', true) : null,
+    h('div', { class: 'row wrap' }, badge(stateLabel, stateTone), inv.kind !== 'subscription' || inv.plan ? badge(orderLabel(inv), 'accent', true) : null,
       inv.state === 'awaiting_payment' ? h('small', { class: 'muted', text: 'Bayar sebelum ' + fmtDate(inv.due_at) }) : null));
 
   const notes = [];
-  if (inv.state === 'review') notes.push(callout('info', 'hourglass-half', 'Bukti bayar sedang diverifikasi', inv.kind === 'topup' ? 'Admin akan memeriksa pembayaran Anda. Saldo API bertambah otomatis setelah dikonfirmasi.' : 'Admin akan memeriksa pembayaran Anda. Paket aktif otomatis setelah dikonfirmasi.'));
-  if (inv.state === 'paid') notes.push(callout('success', 'circle-check', 'Pembayaran diterima', inv.kind === 'topup' ? 'Terima kasih! Saldo API sudah ditambahkan.' : 'Terima kasih! Paket workspace sudah aktif.'));
+  if (inv.state === 'review') notes.push(callout('info', 'hourglass-half', 'Bukti bayar sedang diverifikasi', inv.kind === 'topup' ? 'Admin akan memeriksa pembayaran Anda. Saldo API bertambah otomatis setelah dikonfirmasi.' : inv.kind === 'tokens' ? 'Admin akan memeriksa pembayaran Anda. Token masuk otomatis setelah dikonfirmasi.' : 'Admin akan memeriksa pembayaran Anda. Paket aktif otomatis setelah dikonfirmasi.'));
+  if (inv.state === 'paid') notes.push(callout('success', 'circle-check', 'Pembayaran diterima', inv.kind === 'topup' ? 'Terima kasih! Saldo API sudah ditambahkan.' : inv.kind === 'tokens' ? 'Terima kasih! ' + fmtNum(inv.tokens) + ' token sudah ditambahkan ke workspace.' : 'Terima kasih! Paket workspace sudah aktif.'));
   if (inv.state === 'closed') notes.push(callout('warning', 'ban', 'Invoice tidak aktif', 'Invoice ini dibatalkan atau kedaluwarsa. Pilih paket lagi untuk membuat invoice baru.'));
   if (inv.state === 'awaiting_payment' && inv.review_note) notes.push(callout('danger', 'triangle-exclamation', 'Bukti sebelumnya ditolak', inv.review_note));
 
@@ -172,12 +179,14 @@ async function adminPayments(ctx) {
   async function confirmPay(r) {
     const ok = await confirmDialog({
       title: 'Konfirmasi pembayaran?', iconName: 'circle-check',
-      text: 'Pastikan dana ' + fmtMoney(r.amount_minor, r.currency) + ' sudah masuk (cek mutasi DANA/rekening). ' + (r.kind === 'topup' ? 'Saldo API ' + r.workspace + ' bertambah ' + fmtMoney(r.amount_minor, r.currency) + '.' : 'Paket ' + (r.plan || '') + ' ' + r.months + ' bulan untuk ' + r.workspace + ' akan langsung aktif.'),
+      text: 'Pastikan dana ' + fmtMoney(r.amount_minor, r.currency) + ' sudah masuk (cek mutasi DANA/rekening). ' + (r.kind === 'topup' ? 'Saldo API ' + r.workspace + ' bertambah ' + fmtMoney(r.amount_minor, r.currency) + '.' : r.kind === 'tokens' ? fmtNum(r.tokens) + ' token (' + (r.pack || 'paket token') + ') untuk ' + r.workspace + ' akan langsung ditambahkan.' : 'Paket ' + (r.plan || '') + ' ' + r.months + ' bulan untuk ' + r.workspace + ' akan langsung aktif.'),
       confirmLabel: 'Ya, sudah diterima',
     });
     if (!ok) return;
     const result = await api('admin_payment_confirm', { id: r.id });
-    toast(result.current_period_end ? 'Pembayaran dikonfirmasi. Paket aktif hingga ' + fmtDate(result.current_period_end, false) + '.' : 'Pembayaran dikonfirmasi. Saldo API sekarang ' + fmtMicros(result.balance_micros) + '.', 'success');
+    toast(result.current_period_end ? 'Pembayaran dikonfirmasi. Paket aktif hingga ' + fmtDate(result.current_period_end, false) + '.'
+      : result.tokens_balance !== null && result.tokens_balance !== undefined ? 'Pembayaran dikonfirmasi. Saldo token tambahan workspace sekarang ' + fmtNum(result.tokens_balance) + ' token.'
+        : 'Pembayaran dikonfirmasi. Saldo API sekarang ' + fmtMicros(result.balance_micros) + '.', 'success');
     await load();
   }
   async function rejectPay(r) {
@@ -197,7 +206,7 @@ async function adminPayments(ctx) {
     }
     holder.replaceChildren(table([
       { label: 'Invoice', render: (r) => h('div', { class: 'stack xs' }, h('code', { class: 'mono', text: r.invoice_number }), h('small', { class: 'muted', text: r.customer || '—' })) },
-      { label: 'Workspace · paket', render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: r.workspace }), h('small', { class: 'muted', text: r.kind === 'topup' ? 'Top up saldo API' : (r.plan || '—') + ' · ' + r.months + ' bln' })) },
+      { label: 'Workspace · paket', render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: r.workspace }), h('small', { class: 'muted', text: orderLabel(r) })) },
       { label: 'Jumlah', num: true, render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: fmtMoney(r.amount_minor, r.currency) }), r.unique_code ? h('small', { class: 'muted', text: 'kode unik ' + r.unique_code }) : null) },
       { label: 'Metode', render: (r) => r.pay_method ? badge(r.pay_method === 'qris' ? 'QRIS' : 'Transfer', 'accent', true) : '—' },
       { label: 'Status', render: (r) => { const [label, tone] = PAY_STATE[invoiceState(r)]; return h('div', { class: 'stack xs' }, badge(label, tone), r.proof_uploaded_at ? h('small', { class: 'muted', text: 'bukti ' + relTime(r.proof_uploaded_at) }) : r.review_note ? h('small', { class: 'muted', text: 'ditolak: ' + r.review_note }) : null); } },

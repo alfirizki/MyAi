@@ -223,7 +223,7 @@ class WorkspaceApi extends BaseApi
             'status' => $sub['status'], 'starts_at' => $sub['starts_at'], 'current_period_end' => $sub['current_period_end'],
             'trial_ends_at' => $sub['trial_ends_at'], 'grace_ends_at' => $sub['grace_ends_at'], 'canceled_at' => $sub['canceled_at'],
         ] : null;
-        $invoices = $this->db->table('invoices')->select('invoice_number, kind, amount_minor, currency, status, gateway, months, due_at, paid_at, created_at, proof_uploaded_at, review_note, IF(status = \'open\', checkout_url, NULL) AS checkout_url', false)
+        $invoices = $this->db->table('invoices')->select('invoice_number, kind, tokens, amount_minor, currency, status, gateway, months, due_at, paid_at, created_at, proof_uploaded_at, review_note, IF(status = \'open\', checkout_url, NULL) AS checkout_url', false)
             ->where('workspace_id', $ws['id'])->orderBy('id', 'DESC')->limit(24)->get()->getResultArray();
 
         return self::gateway() + ['workspace' => ['uuid' => $ws['uuid'], 'name' => $ws['name']], 'subscription' => $subscription, 'plans' => self::plans(), 'invoices' => $invoices];

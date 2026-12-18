@@ -175,6 +175,7 @@ async function mountChat() {
       { head: { title: state.user.email, sub: state.user.role === 'admin' ? 'Administrator' : 'Pengguna' } },
       { sep: true },
       { label: 'Pengaturan akun', icon: 'user-gear', onClick: () => navigate('/?view=akun') },
+      { label: 'Toko · beli paket & token', icon: 'store', onClick: () => navigate('/?view=toko') },
       { label: 'Kelola workspace', icon: 'users', onClick: () => navigate('/?view=workspace') },
       { label: 'API & developer', icon: 'key', onClick: () => navigate('/?view=api') },
       state.user.role === 'admin' ? { label: 'Dashboard admin', icon: 'gauge-high', onClick: () => navigate('/dashboard') } : null,
@@ -206,7 +207,7 @@ async function mountChat() {
       if (q.limit) sub = fmtCompact(q.used) + ' / ' + fmtCompact(q.limit) + ' token';
     } else meter.hidden = true;
     quotaBox.replaceChildren(h('div', { class: 'quota-head' }, h('span', null, icon('gauge-high'), ' Kuota token'), h('strong', { text: value })), meter, h('small', { text: sub }));
-    if (q.blocked || (q.known && q.pct >= 100)) setStatus('warn', 'Kuota token bulan ini telah habis. Hubungi admin untuk menambah batas.');
+    if (q.blocked || (q.known && q.pct >= 100)) setStatus('warn', 'Kuota token akun bulan ini telah habis. Hubungi admin untuk menambah batas.');
   }
   async function refreshQuota(fromResult) {
     if (fromResult) ui.quota = normalizeQuota(fromResult);
@@ -899,7 +900,8 @@ async function mountChat() {
         textarea.value = content;
         autosize();
       } else sentRef.querySelector('.msg-body').append(h('div', { class: 'msg-error' }, icon('circle-exclamation'), 'Gagal dikirim.'));
-      setStatus('error', error.message + ' Jika koneksi terputus, periksa riwayat sebelum mengirim ulang — jawaban mungkin sudah tersimpan.');
+      if (error.status === 402 && error.data?.store) { setStatus('warn', error.message); storePrompt(error.message); }
+      else setStatus('error', error.message + ' Jika koneksi terputus, periksa riwayat sebelum mengirim ulang — jawaban mungkin sudah tersimpan.');
       if (wasNew && !messagesInner.childElementCount) messagesInner.replaceChildren(welcome());
     } finally {
       ui.pending = false;
