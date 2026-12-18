@@ -117,7 +117,9 @@ class Webhook extends BaseController
         $db->transStart();
         if ($new === 'paid' && $inv['status'] !== 'paid') {
             $db->table('invoices')->where('id', $inv['id'])->update(['status' => 'paid', 'paid_at' => Util::now(), 'external_id' => (string) ($s['transaction_id'] ?? $inv['external_id'])]);
-            $period = Billing::activate((int) $inv['workspace_id'], (int) $inv['plan_id'], (int) $inv['months']);
+            $period = ($inv['kind'] ?? 'subscription') === 'topup'
+                ? ['balance_micros' => \App\Libraries\Credit::applyTopup($inv, null)]
+                : Billing::activate((int) $inv['workspace_id'], (int) $inv['plan_id'], (int) $inv['months']);
             Audit::log(null, 'billing.paid', 'workspace', (int) $inv['workspace_id'], ['order_id' => $inv['invoice_number'], 'source' => $source] + $period);
         } elseif ($new === 'void' && $inv['status'] === 'open') {
             $db->table('invoices')->where('id', $inv['id'])->update(['status' => 'void']);

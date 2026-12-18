@@ -445,7 +445,7 @@ async function showWorkspacePage() {
       h('div', { class: 'plan-grid' }, (billing.plans || []).map((plan) => planCard(plan, sub?.plan_code, checkoutButtons(plan, billing, sub?.plan_code, reloadPage)))),
       (billing.invoices || []).length ? table([
         { label: 'Invoice', render: (r) => h('code', { class: 'mono', text: r.invoice_number }) },
-        { label: 'Periode', render: (r) => (r.months || 1) + ' bulan' },
+        { label: 'Periode', render: (r) => r.kind === 'topup' ? 'Top up saldo API' : (r.months || 1) + ' bulan' },
         { label: 'Jumlah', num: true, render: (r) => fmtMoney(r.amount_minor, r.currency) },
         { label: 'Status', render: (r) => r.gateway === 'manual' ? badge(...PAY_STATE[invoiceState(r)]) : badge({ paid: 'Lunas', open: 'Menunggu bayar', void: 'Batal', refunded: 'Refund' }[r.status] || r.status, { paid: 'success', open: 'info', refunded: 'warning' }[r.status] || '') },
         { label: 'Dibuat', render: (r) => fmtDate(r.created_at, false) },

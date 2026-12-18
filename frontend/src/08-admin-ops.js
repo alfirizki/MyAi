@@ -137,7 +137,8 @@ async function adminSystem(ctx) {
       section('Riset web', 'Dipakai skill Riset untuk sumber terkini.', [['research.provider', { labels: { none: 'Nonaktif', searxng: 'SearXNG (self-host)', tavily: 'Tavily', brave: 'Brave Search' } }], ['research.url', { span: true, placeholder: 'https://search.contoh.id' }], 'research.key', 'research.max_results']),
       section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size'])),
     section('Layanan API', 'Endpoint OpenAI-compatible ' + location.origin + '/v1 untuk pelanggan. Akses per workspace diatur lewat fitur paket "Akses API".', [
-      'api.enabled', ['api.rpm', { hint: 'Pengguna dapat menurunkan per kunci, tidak menaikkan.' }], 'api.concurrency', 'api.max_keys', ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }]]),
+      'api.enabled', ['api.billing_mode', { labels: { quota: 'Kuota paket (token termasuk langganan)', credit: 'Bayar per token (saldo prabayar)' }, hint: 'Bayar per token: atur harga tiap model di halaman Model, pelanggan top up saldo lewat QRIS/transfer.' }],
+      ['api.rpm', { hint: 'Pengguna dapat menurunkan per kunci, tidak menaikkan.' }], 'api.concurrency', 'api.max_keys', ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }], 'api.topup_min', 'api.topup_max']),
     h('div', { class: 'grid cols-2' },
       section('Alert', 'Notifikasi operasional ke tim.', [['alerts.webhook_url', { span: true }], ['alerts.email', { span: true }]], alertExtra),
       section('Metrics', 'Observability untuk Prometheus/Grafana.', [['metrics.token', { span: true }]], metricsExtra)),

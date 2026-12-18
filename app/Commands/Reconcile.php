@@ -16,7 +16,7 @@ class Reconcile extends BaseCommand
     public function run(array $params)
     {
         @touch(WRITEPATH . 'cron.heartbeat');
-        $n = Quota::reconcileStale();
+        $n = Quota::reconcileStale() + \App\Libraries\Credit::releaseStale();
         if ($n > 0) {
             db_connect()->table('audit_logs')->insert(['actor_user_id' => null, 'action' => 'cli.token_inflight_reconcile', 'target_type' => 'token_inflight', 'target_id' => null,
                 'details_json' => json_encode(['reconciled' => $n]), 'correlation_id' => Util::token(16), 'ip' => 'cli', 'created_at' => Util::now()]);

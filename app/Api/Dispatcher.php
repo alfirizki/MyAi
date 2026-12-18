@@ -113,6 +113,8 @@ final class Dispatcher
         'api_key_revoke'                => [ApiKeyApi::class, 'revoke', 'user', 'POST'],
         'admin_api_keys'                => [ApiKeyApi::class, 'adminList', 'admin', 'POST'],
         'admin_api_key_revoke'          => [ApiKeyApi::class, 'adminRevoke', 'admin', 'POST'],
+        'admin_credit_adjust'           => [ApiKeyApi::class, 'adminCreditAdjust', 'admin', 'POST'],
+        'credit_topup'                  => [BillingApi::class, 'topup', 'user', 'POST'],
     ];
 
     /** Aksi yang tetap boleh saat maintenance (agar admin bisa melihat status). */

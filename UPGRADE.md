@@ -33,6 +33,7 @@ Isi migrasi baru:
 - `000011`: kolom `google_sub` dan `password_set` di `users` untuk login Google.
 - `000012`: kolom `keywords` di `skills` (kata kunci pemilihan skill otomatis; diisi nilai bawaan untuk 7 skill).
 - `000013`: layanan API: tabel `api_keys`, kolom `api_key_id` & `source` di `token_usage`, dan fitur paket `api_access` (free nonaktif, pro 20.000 request/bulan, business tanpa batas — ubah di Billing).
+- `000014`: harga per token: kolom harga jual/modal di `models`, biaya per request di `token_usage`, `workspaces.credit_micros` (saldo), `invoices.kind` (`subscription`/`topup`), dan tabel `credit_ledger`. Mode penagihan bawaan tetap **Kuota paket**, jadi tidak ada perubahan perilaku sampai admin memilih **Bayar per token**.
 - `000010`: umpan balik jawaban, opsi model (dapat dipilih pengguna, urutan cadangan), dan kolom pembayaran manual di invoice (kode unik, bukti bayar, verifikasi).
 
 Seeder aman dijalankan ulang: ia hanya melengkapi data yang belum ada.
@@ -83,7 +84,9 @@ Buka **Dashboard → Pengaturan sistem**:
 
 Buka **Dashboard → Model**: centang **Dapat dipilih** pada model yang boleh dipilih pengguna dan atur **Cadangan #1/#2** untuk failover otomatis.
 
-Pembayaran yang masuk diverifikasi di **Dashboard → Pembayaran**.
+Untuk menjual API per token: klik **Harga** pada tiap model, lalu di **Pengaturan sistem → Layanan API** ubah **Cara penagihan API** ke **Bayar per token (saldo prabayar)**.
+
+Pembayaran yang masuk (paket dan top up saldo) diverifikasi di **Dashboard → Pembayaran**.
 
 Lalu buka **Dashboard → Audit & operasi**: klik **Buat backup**, **Uji restore**, dan **Jalankan verifikasi**. Papan **Kesiapan produksi** di Ringkasan dihitung langsung dari kondisi server, dan setiap item mengarah ke halaman tempat memperbaikinya.
 

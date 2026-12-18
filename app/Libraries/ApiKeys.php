@@ -34,7 +34,9 @@ final class ApiKeys
         if (Workspaces::role($workspaceId, (int) $user['id']) === null) {
             throw new ApiException('Anda bukan anggota workspace ini.', 403);
         }
-        Entitlements::assert($workspaceId, 'api_access', 0, 0, 'Akses API');
+        if (Credit::mode() === 'quota') {
+            Entitlements::assert($workspaceId, 'api_access', 0, 0, 'Akses API');
+        }
         $max = max(1, (int) Settings::get('api.max_keys'));
         $active = $db->table('api_keys')->where('user_id', $user['id'])->where('revoked_at', null)
             ->groupStart()->where('expires_at', null)->orWhere('expires_at >', Util::now())->groupEnd()->countAllResults();
@@ -137,8 +139,10 @@ final class ApiKeys
             ->groupStart()->where('m.user_selectable', 1)->orWhere('m.is_default', 1)->groupEnd()
             ->orderBy('m.is_default', 'DESC')->orderBy('m.name')->get()->getResultArray();
         $allowed = self::allowedIds($key);
+        $credit = Credit::mode() === 'credit';
 
-        return array_values(array_filter($rows, static fn ($m) => $allowed === null || in_array((int) $m['id'], $allowed, true)));
+        // Mode saldo: model tanpa harga tidak dijual lewat API (mencegah pemakaian gratis karena lupa mengisi harga).
+        return array_values(array_filter($rows, static fn ($m) => ($allowed === null || in_array((int) $m['id'], $allowed, true)) && (! $credit || Credit::priced($m))));
     }
 
     public static function allowedIds(?array $key): ?array
@@ -161,18 +165,16 @@ final class ApiKeys
      * Reservasi kuota untuk satu request API. Mengunci baris pengguna agar pemeriksaan kuota + insert atomik,
      * menghitung token yang sedang dipesan (pending) agar request paralel tidak melampaui batas.
      */
-    public static function reserve(array $ctx, array $model, int $estimate): int
+    public static function reserve(array $ctx, array $model, int $estimate, int $holdMicros = 0): int
     {
         ['key' => $key, 'user' => $user, 'workspace_id' => $wsId] = $ctx;
         $db = db_connect();
-        $ttl = config(ChatAI::class)->inflightTtlSeconds;
-        [, $start, $end] = Util::monthRange();
+        $credit = Credit::mode() === 'credit';
+        // Request API yang macet melewati TTL dianggap gagal (tidak dihitung, hold saldo dikembalikan).
+        Credit::releaseStale((int) $user['id']);
         $db->transException(true)->transStart();
         try {
             $db->query('SELECT id FROM users WHERE id = ? FOR UPDATE', [$user['id']]);
-            // Request API yang macet melewati TTL dianggap gagal (tidak dihitung).
-            $db->table('token_usage')->where(['user_id' => $user['id'], 'source' => 'api', 'status' => 'pending'])
-                ->where('created_at <', Util::now(-$ttl))->update(['status' => 'unavailable', 'completed_at' => Util::now()]);
             $pending = $db->table('token_usage')->select('COUNT(*) AS n, COALESCE(SUM(reserved_tokens),0) AS r')
                 ->where(['api_key_id' => $key['id'], 'status' => 'pending'])->get()->getRowArray();
             $maxParallel = max(1, (int) Settings::get('api.concurrency'));
@@ -188,22 +190,28 @@ final class ApiKeys
             if ($keyLimit > 0 && self::keyUsedThisMonth((int) $key['id']) + (int) $pending['r'] >= $keyLimit) {
                 throw new ApiException('Batas token bulanan untuk API key ini telah habis.', 429, ['code' => 'insufficient_quota']);
             }
-            $plan = Entitlements::feature($wsId, 'tokens');
-            if ($plan['limit'] !== null && Quota::workspaceUsedThisMonth($wsId) >= $plan['limit']) {
-                throw new ApiException('Kuota token paket workspace bulan ini telah habis.', 429, ['code' => 'insufficient_quota']);
-            }
-            $api = Entitlements::feature($wsId, 'api_access');
-            if (! $api['enabled']) {
-                throw new ApiException('Paket workspace tidak mencakup akses API.', 403, ['code' => 'plan_no_api']);
-            }
-            if ($api['limit'] !== null && self::workspaceRequestsThisMonth($wsId) >= $api['limit']) {
-                throw new ApiException('Batas request API paket workspace bulan ini (' . $api['limit'] . ') telah tercapai.', 429, ['code' => 'insufficient_quota']);
+            if (! $credit) {
+                // Mode kuota: API memakai kuota token & fitur paket workspace. Mode saldo: dibayar per token dari saldo.
+                $plan = Entitlements::feature($wsId, 'tokens');
+                if ($plan['limit'] !== null && Quota::workspaceUsedThisMonth($wsId) >= $plan['limit']) {
+                    throw new ApiException('Kuota token paket workspace bulan ini telah habis.', 429, ['code' => 'insufficient_quota']);
+                }
+                $api = Entitlements::feature($wsId, 'api_access');
+                if (! $api['enabled']) {
+                    throw new ApiException('Paket workspace tidak mencakup akses API.', 403, ['code' => 'plan_no_api']);
+                }
+                if ($api['limit'] !== null && self::workspaceRequestsThisMonth($wsId) >= $api['limit']) {
+                    throw new ApiException('Batas request API paket workspace bulan ini (' . $api['limit'] . ') telah tercapai.', 429, ['code' => 'insufficient_quota']);
+                }
             }
             $db->table('token_usage')->insert([
                 'user_id' => $user['id'], 'workspace_id' => $wsId, 'provider_id' => $model['pid'], 'model_id' => $model['id'],
                 'api_key_id' => $key['id'], 'source' => 'api', 'status' => 'pending', 'reserved_tokens' => $estimate, 'created_at' => Util::now(),
             ]);
             $id = (int) $db->insertID();
+            if ($credit) {
+                Credit::hold($wsId, $id, $holdMicros);
+            }
             $db->transComplete();
 
             return $id;
@@ -230,11 +238,11 @@ final class ApiKeys
             return [];
         }
         [, $start, $end] = Util::monthRange();
-        $rows = db_connect()->table('token_usage')->select("api_key_id, COUNT(*) AS requests, COALESCE(SUM(CASE WHEN status='available' THEN total_tokens END),0) AS tokens")
+        $rows = db_connect()->table('token_usage')->select("api_key_id, COUNT(*) AS requests, COALESCE(SUM(CASE WHEN status='available' THEN total_tokens END),0) AS tokens, COALESCE(SUM(cost_micros),0) AS cost")
             ->whereIn('api_key_id', $keyIds)->where('created_at >=', $start)->where('created_at <', $end)->groupBy('api_key_id')->get()->getResultArray();
         $out = [];
         foreach ($rows as $r) {
-            $out[(int) $r['api_key_id']] = ['requests' => (int) $r['requests'], 'tokens' => (int) $r['tokens']];
+            $out[(int) $r['api_key_id']] = ['requests' => (int) $r['requests'], 'tokens' => (int) $r['tokens'], 'cost_micros' => (int) $r['cost']];
         }
 
         return $out;
@@ -253,7 +261,7 @@ final class ApiKeys
             'monthly_token_limit' => $k['monthly_token_limit'] === null ? null : (int) $k['monthly_token_limit'],
             'allowed_models' => self::allowedIds($k),
             'last_used_at' => $k['last_used_at'], 'expires_at' => $k['expires_at'], 'revoked_at' => $k['revoked_at'], 'created_at' => $k['created_at'],
-            'requests_month' => $usage['requests'] ?? 0, 'tokens_month' => $usage['tokens'] ?? 0,
+            'requests_month' => $usage['requests'] ?? 0, 'tokens_month' => $usage['tokens'] ?? 0, 'cost_month_micros' => $usage['cost_micros'] ?? 0,
         ];
     }
 }

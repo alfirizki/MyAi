@@ -32,7 +32,7 @@ class AdminApi extends BaseApi
             $p['active'] = (int) $p['active'];
             $p['has_key'] = (int) $p['has_key'];
         }
-        $models = $this->db->table('models m')->select('m.id, m.name, m.upstream, m.provider_id, m.active, m.is_default, m.vision_enabled, m.user_selectable, m.fallback_order, m.synced_at, p.name AS provider_name, p.active AS provider_active')
+        $models = $this->db->table('models m')->select('m.id, m.name, m.upstream, m.provider_id, m.active, m.is_default, m.vision_enabled, m.user_selectable, m.fallback_order, m.price_input, m.price_output, m.cost_input, m.cost_output, m.synced_at, p.name AS provider_name, p.active AS provider_active')
             ->join('providers p', 'p.id = m.provider_id')->orderBy('p.name')->orderBy('m.upstream')->get()->getResultArray();
         foreach ($models as &$m) {
             foreach (['id', 'provider_id', 'active', 'is_default', 'vision_enabled', 'provider_active', 'user_selectable'] as $k) {
@@ -275,6 +275,19 @@ class AdminApi extends BaseApi
                 $data['fallback_order'] = (int) $order;
             } else {
                 throw new ApiException('Urutan cadangan harus 1–9 atau kosong.', 422);
+            }
+        }
+        // Harga per 1 juta token (Rupiah). Kosong = belum diberi harga.
+        foreach (['price_input', 'price_output', 'cost_input', 'cost_output'] as $f) {
+            if (array_key_exists($f, $this->input)) {
+                $v = $this->input[$f];
+                if ($v === null || $v === '') {
+                    $data[$f] = null;
+                } elseif (is_numeric($v) && (float) $v >= 0 && (float) $v <= 100_000_000) {
+                    $data[$f] = round((float) $v, 4);
+                } else {
+                    throw new ApiException('Harga harus angka 0 – 100.000.000 (Rupiah per 1 juta token).', 422);
+                }
             }
         }
         if (! $data) {

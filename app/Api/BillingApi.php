@@ -69,6 +69,47 @@ class BillingApi extends BaseApi
         return ['ok' => true, 'order_id' => $orderId, 'amount' => $amount, 'redirect_url' => $snap['redirect_url']];
     }
 
+    /** Top up saldo API (mode bayar per token). Pembayaran manual QRIS/transfer atau Midtrans. */
+    public function topup(): array
+    {
+        $user = $this->user();
+        $ws = $this->workspace();
+        if (! in_array($ws['role'], ['owner', 'admin'], true)) {
+            throw new ApiException('Hanya owner/admin workspace yang dapat mengisi saldo.', 403);
+        }
+        if (\App\Libraries\Credit::mode() !== 'credit') {
+            throw new ApiException('Penagihan API memakai kuota paket; top up saldo tidak diperlukan.', 409);
+        }
+        $manual = ManualPayment::configured();
+        if (! $manual && ! Midtrans::configured()) {
+            throw new ApiException('Pembayaran belum aktif. Admin perlu mengisi QRIS / rekening bank di Pengaturan sistem.', 503);
+        }
+        RateLimiter::hit('checkout', (string) $user['id']);
+        $amount = (int) $this->int('amount', 0);
+        $min = max(1000, (int) Settings::get('api.topup_min'));
+        $max = max($min, (int) Settings::get('api.topup_max'));
+        if ($amount < $min || $amount > $max) {
+            throw new ApiException('Nominal top up harus Rp ' . number_format($min, 0, ',', '.') . ' – Rp ' . number_format($max, 0, ',', '.') . '.', 422);
+        }
+        if ($manual) {
+            $inv = ManualPayment::createTopup($ws, $amount, $user);
+            Audit::log((int) $user['id'], 'billing.topup_manual', 'workspace', (int) $ws['id'], ['invoice' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor']]);
+
+            return ['ok' => true, 'mode' => 'manual', 'order_id' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor'], 'invoice' => ManualPayment::view($inv)];
+        }
+        $orderId = 'TOP-' . gmdate('ymdHis') . '-' . strtoupper(Util::token(3));
+        $finish = rtrim(base_url(), '/') . '/?view=api&checkout=' . rawurlencode($orderId);
+        $snap = Midtrans::createTransaction($orderId, $amount, 'Top up saldo API · ' . $ws['name'], $user['email'], $finish);
+        $this->db->table('invoices')->insert([
+            'workspace_id' => $ws['id'], 'plan_id' => null, 'kind' => 'topup', 'credit_micros' => $amount * \App\Libraries\Credit::MICRO, 'invoice_number' => $orderId,
+            'amount_minor' => $amount, 'currency' => 'IDR', 'status' => 'open', 'gateway' => 'midtrans', 'months' => 0, 'external_id' => $snap['token'],
+            'checkout_url' => $snap['redirect_url'], 'due_at' => Util::now(86400), 'created_at' => Util::now(), 'created_by' => $user['id'],
+        ]);
+        Audit::log((int) $user['id'], 'billing.topup', 'workspace', (int) $ws['id'], ['order_id' => $orderId, 'amount' => $amount]);
+
+        return ['ok' => true, 'order_id' => $orderId, 'amount' => $amount, 'redirect_url' => $snap['redirect_url']];
+    }
+
     /** Status invoice untuk halaman kembali dari checkout (dicek ulang ke Midtrans bila masih open). */
     public function invoiceStatus(): array
     {
@@ -183,7 +224,7 @@ class BillingApi extends BaseApi
     {
         $this->user();
         $filter = $this->str('filter', 20) ?: 'review';
-        $b = $this->db->table('invoices i')->select('i.id, i.invoice_number, i.amount_minor, i.unique_code, i.currency, i.status, i.months, i.due_at, i.paid_at, i.created_at,
+        $b = $this->db->table('invoices i')->select('i.id, i.invoice_number, i.kind, i.credit_micros, i.amount_minor, i.unique_code, i.currency, i.status, i.months, i.due_at, i.paid_at, i.created_at,
                 i.proof_uploaded_at, i.proof_mime, i.pay_method, i.payer_note, i.review_note, i.reviewed_at, w.name AS workspace, p.name AS plan, u.email AS customer')
             ->join('workspaces w', 'w.id = i.workspace_id')->join('plans p', 'p.id = i.plan_id', 'left')->join('users u', 'u.id = i.created_by', 'left')
             ->where('i.gateway', 'manual');
@@ -226,7 +267,7 @@ class BillingApi extends BaseApi
         }
         $period = ManualPayment::confirm($inv, $admin, mb_substr(trim($this->str('note', 255)), 0, 255));
 
-        return ['ok' => true, 'current_period_end' => $period['current_period_end']];
+        return ['ok' => true, 'current_period_end' => $period['current_period_end'] ?? null, 'balance_micros' => $period['balance_micros'] ?? null];
     }
 
     public function paymentReject(): array

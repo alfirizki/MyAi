@@ -499,7 +499,7 @@ async function adminModels(ctx) {
             h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null),
               h('code', { text: m.upstream + (m.synced_at ? ' · sinkron ' + relTime(m.synced_at) : '') })),
             Number(m.active) ? badge('Aktif', 'success') : badge('Nonaktif', ''),
-            h('div', { class: 'row m-opts' }, pick, order, star, toggle));
+            h('div', { class: 'row m-opts' }, priceBtn(m), pick, order, star, toggle));
         }));
     }));
   }
@@ -511,6 +511,44 @@ async function adminModels(ctx) {
       : callout('danger', 'triangle-exclamation', 'Belum ada model utama', 'Aktifkan satu model lalu klik ikon bintang untuk menjadikannya model utama.'),
     h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg), holder),
   ];
+}
+
+/* ---------- harga per token per model */
+function priceBtn(m) {
+  const set = Number(m.price_input) > 0 || Number(m.price_output) > 0;
+  return btn(set ? fmtPrice(Number(m.price_input)) + ' / ' + fmtPrice(Number(m.price_output)) : 'Harga', {
+    icon: 'tag', class: 'sm ' + (set ? 'ghost' : 'ghost muted'), onClick: () => priceDialog(m) });
+}
+function priceDialog(m) {
+  const val = (v) => (v === null || v === undefined ? '' : String(Number(v)));
+  const mk = (v, label) => input('number', { min: 0, step: 'any', value: val(v), placeholder: 'kosong', 'aria-label': label });
+  const pin = mk(m.price_input, 'Harga jual input'); const pout = mk(m.price_output, 'Harga jual output');
+  const cin = mk(m.cost_input, 'Harga modal input'); const cout = mk(m.cost_output, 'Harga modal output');
+  const preview = h('small', { class: 'muted' });
+  const update = () => {
+    const sell = (Number(pin.value) || 0) * 1000 / 1e6 + (Number(pout.value) || 0) * 500 / 1e6;
+    const cost = (Number(cin.value) || 0) * 1000 / 1e6 + (Number(cout.value) || 0) * 500 / 1e6;
+    preview.textContent = 'Contoh 1.000 token input + 500 token output: jual ' + fmtMicros(sell * 1e6) + (cin.value || cout.value ? ' · modal ' + fmtMicros(cost * 1e6) + ' · margin ' + fmtMicros((sell - cost) * 1e6) : '');
+  };
+  [pin, pout, cin, cout].forEach((el) => el.addEventListener('input', update));
+  update();
+  openModal({
+    title: 'Harga · ' + m.name, icon: 'tag',
+    desc: 'Rupiah per 1 juta token. Harga jual dipakai untuk memotong saldo API pelanggan (mode bayar per token); harga modal hanya untuk laporan margin.',
+    body: [h('div', { class: 'settings-grid' }, field('Jual · input', pin), field('Jual · output', pout), field('Modal · input', cin, 'Harga dari provider.'), field('Modal · output', cout)), preview,
+      callout('info', 'circle-info', 'Contoh konversi', 'Provider menagih $0,15 / 1 jt token input dan kurs Rp 16.500 → modal input Rp 2.475. Jual misalnya Rp 4.000 untuk margin ±38%.')],
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Simpan harga', icon: 'floppy-disk', class: 'primary', submit: true, onClick: async () => {
+        const body = { id: m.id, price_input: pin.value, price_output: pout.value, cost_input: cin.value, cost_output: cout.value };
+        await api('model_options', body);
+        Object.assign(m, { price_input: pin.value || null, price_output: pout.value || null, cost_input: cin.value || null, cost_output: cout.value || null });
+        state.adminData = null;
+        toast('Harga ' + m.name + ' disimpan.', 'success');
+        if (adminUI) adminUI.show('models');
+      } },
+    ],
+  });
 }
 
 /* ---------- billing */

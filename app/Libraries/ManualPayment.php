@@ -54,11 +54,17 @@ final class ManualPayment
         return Settings::get('billing.gateway') === 'manual' && (self::qrisPayload() !== null || self::banks() !== []);
     }
 
+    /** Invoice top up saldo API (QRIS/transfer). Saldo yang masuk = nominal dibayar, termasuk kode unik. */
+    public static function createTopup(array $ws, int $amount, array $user): array
+    {
+        return self::createInvoice($ws, null, 0, $amount, $user, 'topup');
+    }
+
     /** Buat (atau pakai ulang) invoice manual yang masih menunggu pembayaran. */
-    public static function createInvoice(array $ws, array $plan, int $months, int $amount, array $user): array
+    public static function createInvoice(array $ws, ?array $plan, int $months, int $amount, array $user, string $kind = 'subscription'): array
     {
         $db = db_connect();
-        $existing = $db->table('invoices')->where(['workspace_id' => $ws['id'], 'plan_id' => $plan['id'], 'months' => $months, 'status' => 'open', 'gateway' => 'manual'])
+        $existing = $db->table('invoices')->where(['workspace_id' => $ws['id'], 'kind' => $kind, 'plan_id' => $plan['id'] ?? null, 'months' => $months, 'status' => 'open', 'gateway' => 'manual'])
             ->where('proof_uploaded_at IS NULL')->where('due_at >', Util::now(3600))->orderBy('id', 'DESC')->get()->getRowArray();
         if ($existing && (int) $existing['amount_minor'] - (int) $existing['unique_code'] === $amount) {
             return $existing;
@@ -77,7 +83,8 @@ final class ManualPayment
         $hours = max(1, min(168, (int) Settings::get('billing.payment_hours')));
         $number = 'INV-' . gmdate('ymd') . '-' . strtoupper(Util::token(3));
         $db->table('invoices')->insert([
-            'workspace_id' => $ws['id'], 'plan_id' => $plan['id'], 'invoice_number' => $number, 'amount_minor' => $amount + $code, 'currency' => 'IDR',
+            'workspace_id' => $ws['id'], 'plan_id' => $plan['id'] ?? null, 'kind' => $kind, 'credit_micros' => $kind === 'topup' ? ($amount + $code) * Credit::MICRO : null,
+            'invoice_number' => $number, 'amount_minor' => $amount + $code, 'currency' => 'IDR',
             'status' => 'open', 'gateway' => 'manual', 'months' => $months, 'unique_code' => $code ?: null,
             'due_at' => Util::now($hours * 3600), 'created_at' => Util::now(), 'created_by' => $user['id'],
         ]);
@@ -99,6 +106,7 @@ final class ManualPayment
 
         return [
             'invoice_number' => $inv['invoice_number'], 'status' => $inv['status'], 'state' => $state, 'gateway' => $inv['gateway'],
+            'kind' => $inv['kind'] ?? 'subscription', 'credit_micros' => isset($inv['credit_micros']) ? (int) $inv['credit_micros'] : null,
             'amount_minor' => (int) $inv['amount_minor'], 'unique_code' => (int) ($inv['unique_code'] ?? 0), 'currency' => $inv['currency'],
             'months' => (int) $inv['months'], 'plan' => $plan, 'due_at' => $inv['due_at'], 'paid_at' => $inv['paid_at'], 'created_at' => $inv['created_at'],
             'proof_uploaded_at' => $inv['proof_uploaded_at'], 'pay_method' => $inv['pay_method'], 'review_note' => $inv['review_note'],
@@ -182,7 +190,8 @@ final class ManualPayment
             $db->transComplete();
             throw new ApiException('Invoice sudah diproses.', 409);
         }
-        $period = Billing::activate((int) $inv['workspace_id'], (int) $inv['plan_id'], (int) $inv['months']);
+        $topup = ($inv['kind'] ?? 'subscription') === 'topup';
+        $period = $topup ? ['balance_micros' => Credit::applyTopup($inv, (int) $admin['id'])] : Billing::activate((int) $inv['workspace_id'], (int) $inv['plan_id'], (int) $inv['months']);
         $db->table('payment_events')->insert([
             'provider' => 'manual', 'event_id' => $inv['invoice_number'], 'event_type' => 'manual.confirmed', 'status' => 'processed',
             'payload' => json_encode(['invoice' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor'], 'method' => $inv['pay_method'], 'by' => (int) $admin['id'], 'note' => $note], JSON_UNESCAPED_UNICODE),
@@ -191,7 +200,8 @@ final class ManualPayment
         $db->transComplete();
         Audit::log((int) $admin['id'], 'billing.manual_confirm', 'workspace', (int) $inv['workspace_id'], ['invoice' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor']]);
         self::notifyCustomer($inv, 'Pembayaran diterima — ' . $inv['invoice_number'],
-            "Terima kasih! Pembayaran invoice {$inv['invoice_number']} sebesar Rp " . number_format((int) $inv['amount_minor'], 0, ',', '.') . " telah kami terima.\n\nPaket Anda aktif hingga " . $period['current_period_end'] . " UTC.");
+            "Terima kasih! Pembayaran invoice {$inv['invoice_number']} sebesar Rp " . number_format((int) $inv['amount_minor'], 0, ',', '.') . " telah kami terima.\n\n"
+            . ($topup ? 'Saldo API workspace Anda sekarang ' . Credit::format((int) $period['balance_micros']) . '.' : 'Paket Anda aktif hingga ' . $period['current_period_end'] . ' UTC.'));
 
         return $period;
     }

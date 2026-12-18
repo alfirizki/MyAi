@@ -271,6 +271,15 @@ function relTime(value) {
   for (const [limit, unit] of steps) if (Math.abs(diff) < limit) return rtf.format(Math.round(diff / div[unit]), unit);
   return fmtDate(value);
 }
+/** Rupiah dari micro-rupiah (saldo & biaya API); desimal hanya untuk nominal kecil. */
+function fmtMicros(micros) {
+  const rp = (Number(micros) || 0) / 1e6;
+  const small = Math.abs(rp) < 100 && rp % 1 !== 0;
+  return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: small ? 2 : 0, maximumFractionDigits: small ? 4 : 0 }).format(rp);
+}
+function fmtPrice(perMillion) {
+  return perMillion === null || perMillion === undefined ? '—' : new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 }).format(perMillion);
+}
 function fmtMoney(minor, currency = 'IDR') {
   const n = Number(minor) || 0;
   const digits = currency === 'IDR' ? 0 : 2;

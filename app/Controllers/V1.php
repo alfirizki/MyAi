@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Libraries\ApiException;
 use App\Libraries\ApiKeys;
+use App\Libraries\Credit;
 use App\Libraries\Metrics;
 use App\Libraries\ProviderClient;
 use App\Libraries\Quota;
@@ -70,8 +71,13 @@ class V1 extends Controller
             $stream = ($req['stream'] ?? false) === true;
             $includeUsage = $stream && (($req['stream_options']['include_usage'] ?? false) === true);
             $fallbacks = $this->fallbacksFor($ctx['key'], $model, $hasImages, $req['model']);
-            $estimate = (int) ceil($promptChars / 3.5) + (int) $body['max_tokens'];
-            $usageId = ApiKeys::reserve($ctx, $model, $estimate);
+            $promptEstimate = (int) ceil($promptChars / 3.5);
+            $estimate = $promptEstimate + (int) $body['max_tokens'];
+            // Hold saldo = biaya maksimum (harga tertinggi di antara model utama & cadangan × token maksimum).
+            $maxIn = max(array_map(static fn ($m) => (float) ($m['price_input'] ?? 0), [$model, ...$fallbacks]));
+            $maxOut = max(array_map(static fn ($m) => (float) ($m['price_output'] ?? 0), [$model, ...$fallbacks]));
+            $hold = (int) ceil($promptEstimate * 1.2 * $maxIn + (int) $body['max_tokens'] * $maxOut);
+            $usageId = ApiKeys::reserve($ctx, $model, $estimate, $hold);
 
             return $stream
                 ? $this->streamCompletion($usageId, $model, $fallbacks, $body, $promptChars, $includeUsage)
@@ -86,11 +92,10 @@ class V1 extends Controller
         try {
             [$result, $model] = $this->callWithFailover($model, $fallbacks, $body, null);
         } catch (\Throwable $e) {
-            Quota::cancel($usageId);
+            $this->cancel($usageId);
             throw $e;
         }
-        $usage = $this->finalUsage($result, $promptChars);
-        $this->settle($usageId, $model, $usage);
+        $usage = $this->settle($usageId, $model, $this->finalUsage($result, $promptChars));
 
         return $this->json([
             'id' => 'chatcmpl-' . bin2hex(random_bytes(12)), 'object' => 'chat.completion', 'created' => time(), 'model' => $model['name'],
@@ -150,7 +155,7 @@ class V1 extends Controller
             $result = ['content' => $partial, 'usage' => null, 'finish_reason' => 'stop'];
         } catch (\Throwable $e) {
             if (! $started) {
-                Quota::cancel($usageId);
+                $this->cancel($usageId);
                 throw $e;
             }
             // Gagal di tengah stream: catat yang sudah terkirim, kirim event error lalu tutup.
@@ -162,8 +167,7 @@ class V1 extends Controller
 
             return $this->response->setStatusCode(200)->setBody('');
         }
-        $usage = $this->finalUsage($result, $promptChars);
-        $this->settle($usageId, $model, $usage);
+        $usage = $this->settle($usageId, $model, $this->finalUsage($result, $promptChars));
         if ($stopped) {
             return $this->response->setStatusCode(200)->setBody('');
         }
@@ -223,7 +227,10 @@ class V1 extends Controller
             ->join('providers p', 'p.id = m.provider_id')->where(['m.active' => 1, 'p.active' => 1])
             ->where('m.fallback_order IS NOT NULL', null, false)->where('m.id !=', $model['id'])->orderBy('m.fallback_order')->limit(3)->get()->getResultArray();
 
-        return array_values(array_filter($rows, static fn ($fb) => (! $hasImages || ! empty($fb['vision_enabled'])) && ($allowed === null || in_array((int) $fb['id'], $allowed, true))));
+        $credit = Credit::mode() === 'credit';
+
+        return array_values(array_filter($rows, static fn ($fb) => (! $hasImages || ! empty($fb['vision_enabled'])) && ($allowed === null || in_array((int) $fb['id'], $allowed, true))
+            && (! $credit || Credit::priced($fb))));
     }
 
     /** Usage aktual dari provider; bila tidak tersedia (mis. klien memutus stream) diperkirakan dari jumlah karakter. */
@@ -236,10 +243,24 @@ class V1 extends Controller
         return ['prompt_tokens' => $prompt, 'completion_tokens' => $completion, 'total_tokens' => isset($u['total_tokens']) ? (int) $u['total_tokens'] : $prompt + $completion];
     }
 
-    private function settle(int $usageId, array $model, array $usage): void
+    /** Catat usage aktual, hitung biaya per token model yang dipakai, lalu selesaikan hold saldo. @return array usage + cost_idr */
+    private function settle(int $usageId, array $model, array $usage): array
     {
         db_connect()->table('token_usage')->where('id', $usageId)->update(['provider_id' => $model['pid'], 'model_id' => $model['id']]);
         Quota::complete($usageId, $usage);
+        Credit::settle($usageId);
+        $cost = (int) (db_connect()->table('token_usage')->select('cost_micros')->where('id', $usageId)->get()->getRow()->cost_micros ?? 0);
+        if (! headers_sent()) {
+            $this->response->setHeader('X-MyAI-Cost-IDR', (string) round($cost / Credit::MICRO, 6));
+        }
+
+        return $usage + ['cost_idr' => round($cost / Credit::MICRO, 6)];
+    }
+
+    private function cancel(int $usageId): void
+    {
+        Quota::cancel($usageId);
+        Credit::release($usageId);
     }
 
     /* ------------------------------------------------------------------ validasi */
@@ -392,7 +413,7 @@ class V1 extends Controller
     private function modelView(array $m): array
     {
         return ['id' => $m['name'], 'object' => 'model', 'created' => $m['synced_at'] ? strtotime($m['synced_at'] . ' UTC') : 0, 'owned_by' => 'myai',
-            'capabilities' => ['vision' => (bool) $m['vision_enabled']], 'default' => (bool) $m['is_default']];
+            'capabilities' => ['vision' => (bool) $m['vision_enabled']], 'default' => (bool) $m['is_default'], 'pricing' => Credit::priceView($m)];
     }
 
     private static function providerOf(array $model): array

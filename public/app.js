@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-18T11:11:50Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-18T12:15:36Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -272,6 +272,15 @@ function relTime(value) {
   const div = { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2629800, year: 31557600 };
   for (const [limit, unit] of steps) if (Math.abs(diff) < limit) return rtf.format(Math.round(diff / div[unit]), unit);
   return fmtDate(value);
+}
+/** Rupiah dari micro-rupiah (saldo & biaya API); desimal hanya untuk nominal kecil. */
+function fmtMicros(micros) {
+  const rp = (Number(micros) || 0) / 1e6;
+  const small = Math.abs(rp) < 100 && rp % 1 !== 0;
+  return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: small ? 2 : 0, maximumFractionDigits: small ? 4 : 0 }).format(rp);
+}
+function fmtPrice(perMillion) {
+  return perMillion === null || perMillion === undefined ? '—' : new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 }).format(perMillion);
 }
 function fmtMoney(minor, currency = 'IDR') {
   const n = Number(minor) || 0;
@@ -2350,7 +2359,7 @@ async function showWorkspacePage() {
       h('div', { class: 'plan-grid' }, (billing.plans || []).map((plan) => planCard(plan, sub?.plan_code, checkoutButtons(plan, billing, sub?.plan_code, reloadPage)))),
       (billing.invoices || []).length ? table([
         { label: 'Invoice', render: (r) => h('code', { class: 'mono', text: r.invoice_number }) },
-        { label: 'Periode', render: (r) => (r.months || 1) + ' bulan' },
+        { label: 'Periode', render: (r) => r.kind === 'topup' ? 'Top up saldo API' : (r.months || 1) + ' bulan' },
         { label: 'Jumlah', num: true, render: (r) => fmtMoney(r.amount_minor, r.currency) },
         { label: 'Status', render: (r) => r.gateway === 'manual' ? badge(...PAY_STATE[invoiceState(r)]) : badge({ paid: 'Lunas', open: 'Menunggu bayar', void: 'Batal', refunded: 'Refund' }[r.status] || r.status, { paid: 'success', open: 'info', refunded: 'warning' }[r.status] || '') },
         { label: 'Dibuat', render: (r) => fmtDate(r.created_at, false) },
@@ -2862,7 +2871,7 @@ async function adminModels(ctx) {
             h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null),
               h('code', { text: m.upstream + (m.synced_at ? ' · sinkron ' + relTime(m.synced_at) : '') })),
             Number(m.active) ? badge('Aktif', 'success') : badge('Nonaktif', ''),
-            h('div', { class: 'row m-opts' }, pick, order, star, toggle));
+            h('div', { class: 'row m-opts' }, priceBtn(m), pick, order, star, toggle));
         }));
     }));
   }
@@ -2874,6 +2883,44 @@ async function adminModels(ctx) {
       : callout('danger', 'triangle-exclamation', 'Belum ada model utama', 'Aktifkan satu model lalu klik ikon bintang untuk menjadikannya model utama.'),
     h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg), holder),
   ];
+}
+
+/* ---------- harga per token per model */
+function priceBtn(m) {
+  const set = Number(m.price_input) > 0 || Number(m.price_output) > 0;
+  return btn(set ? fmtPrice(Number(m.price_input)) + ' / ' + fmtPrice(Number(m.price_output)) : 'Harga', {
+    icon: 'tag', class: 'sm ' + (set ? 'ghost' : 'ghost muted'), onClick: () => priceDialog(m) });
+}
+function priceDialog(m) {
+  const val = (v) => (v === null || v === undefined ? '' : String(Number(v)));
+  const mk = (v, label) => input('number', { min: 0, step: 'any', value: val(v), placeholder: 'kosong', 'aria-label': label });
+  const pin = mk(m.price_input, 'Harga jual input'); const pout = mk(m.price_output, 'Harga jual output');
+  const cin = mk(m.cost_input, 'Harga modal input'); const cout = mk(m.cost_output, 'Harga modal output');
+  const preview = h('small', { class: 'muted' });
+  const update = () => {
+    const sell = (Number(pin.value) || 0) * 1000 / 1e6 + (Number(pout.value) || 0) * 500 / 1e6;
+    const cost = (Number(cin.value) || 0) * 1000 / 1e6 + (Number(cout.value) || 0) * 500 / 1e6;
+    preview.textContent = 'Contoh 1.000 token input + 500 token output: jual ' + fmtMicros(sell * 1e6) + (cin.value || cout.value ? ' · modal ' + fmtMicros(cost * 1e6) + ' · margin ' + fmtMicros((sell - cost) * 1e6) : '');
+  };
+  [pin, pout, cin, cout].forEach((el) => el.addEventListener('input', update));
+  update();
+  openModal({
+    title: 'Harga · ' + m.name, icon: 'tag',
+    desc: 'Rupiah per 1 juta token. Harga jual dipakai untuk memotong saldo API pelanggan (mode bayar per token); harga modal hanya untuk laporan margin.',
+    body: [h('div', { class: 'settings-grid' }, field('Jual · input', pin), field('Jual · output', pout), field('Modal · input', cin, 'Harga dari provider.'), field('Modal · output', cout)), preview,
+      callout('info', 'circle-info', 'Contoh konversi', 'Provider menagih $0,15 / 1 jt token input dan kurs Rp 16.500 → modal input Rp 2.475. Jual misalnya Rp 4.000 untuk margin ±38%.')],
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Simpan harga', icon: 'floppy-disk', class: 'primary', submit: true, onClick: async () => {
+        const body = { id: m.id, price_input: pin.value, price_output: pout.value, cost_input: cin.value, cost_output: cout.value };
+        await api('model_options', body);
+        Object.assign(m, { price_input: pin.value || null, price_output: pout.value || null, cost_input: cin.value || null, cost_output: cout.value || null });
+        state.adminData = null;
+        toast('Harga ' + m.name + ' disimpan.', 'success');
+        if (adminUI) adminUI.show('models');
+      } },
+    ],
+  });
 }
 
 /* ---------- billing */
@@ -3447,7 +3494,8 @@ async function adminSystem(ctx) {
       section('Riset web', 'Dipakai skill Riset untuk sumber terkini.', [['research.provider', { labels: { none: 'Nonaktif', searxng: 'SearXNG (self-host)', tavily: 'Tavily', brave: 'Brave Search' } }], ['research.url', { span: true, placeholder: 'https://search.contoh.id' }], 'research.key', 'research.max_results']),
       section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size'])),
     section('Layanan API', 'Endpoint OpenAI-compatible ' + location.origin + '/v1 untuk pelanggan. Akses per workspace diatur lewat fitur paket "Akses API".', [
-      'api.enabled', ['api.rpm', { hint: 'Pengguna dapat menurunkan per kunci, tidak menaikkan.' }], 'api.concurrency', 'api.max_keys', ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }]]),
+      'api.enabled', ['api.billing_mode', { labels: { quota: 'Kuota paket (token termasuk langganan)', credit: 'Bayar per token (saldo prabayar)' }, hint: 'Bayar per token: atur harga tiap model di halaman Model, pelanggan top up saldo lewat QRIS/transfer.' }],
+      ['api.rpm', { hint: 'Pengguna dapat menurunkan per kunci, tidak menaikkan.' }], 'api.concurrency', 'api.max_keys', ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }], 'api.topup_min', 'api.topup_max']),
     h('div', { class: 'grid cols-2' },
       section('Alert', 'Notifikasi operasional ke tim.', [['alerts.webhook_url', { span: true }], ['alerts.email', { span: true }]], alertExtra),
       section('Metrics', 'Observability untuk Prometheus/Grafana.', [['metrics.token', { span: true }]], metricsExtra)),
@@ -3634,12 +3682,12 @@ function paymentDialog(inv, onChange) {
       h('strong', { text: fmtMoney(inv.amount_minor, inv.currency) }),
       btn('Salin nominal', { icon: 'copy', class: 'sm ghost', onClick: () => copyText(amountText, 'Nominal ' + amountText + ' disalin.') })),
     inv.unique_code ? h('small', { class: 'muted', text: 'Termasuk kode unik ' + fmtMoney(inv.unique_code, inv.currency) + ' — bayar tepat sampai 3 digit terakhir agar cepat terverifikasi.' }) : null,
-    h('div', { class: 'row wrap' }, badge(stateLabel, stateTone), inv.plan ? badge(inv.plan.name + ' · ' + inv.months + ' bulan', 'accent', true) : null,
+    h('div', { class: 'row wrap' }, badge(stateLabel, stateTone), inv.kind === 'topup' ? badge('Top up saldo API', 'accent', true) : inv.plan ? badge(inv.plan.name + ' · ' + inv.months + ' bulan', 'accent', true) : null,
       inv.state === 'awaiting_payment' ? h('small', { class: 'muted', text: 'Bayar sebelum ' + fmtDate(inv.due_at) }) : null));
 
   const notes = [];
-  if (inv.state === 'review') notes.push(callout('info', 'hourglass-half', 'Bukti bayar sedang diverifikasi', 'Admin akan memeriksa pembayaran Anda. Paket aktif otomatis setelah dikonfirmasi.'));
-  if (inv.state === 'paid') notes.push(callout('success', 'circle-check', 'Pembayaran diterima', 'Terima kasih! Paket workspace sudah aktif.'));
+  if (inv.state === 'review') notes.push(callout('info', 'hourglass-half', 'Bukti bayar sedang diverifikasi', inv.kind === 'topup' ? 'Admin akan memeriksa pembayaran Anda. Saldo API bertambah otomatis setelah dikonfirmasi.' : 'Admin akan memeriksa pembayaran Anda. Paket aktif otomatis setelah dikonfirmasi.'));
+  if (inv.state === 'paid') notes.push(callout('success', 'circle-check', 'Pembayaran diterima', inv.kind === 'topup' ? 'Terima kasih! Saldo API sudah ditambahkan.' : 'Terima kasih! Paket workspace sudah aktif.'));
   if (inv.state === 'closed') notes.push(callout('warning', 'ban', 'Invoice tidak aktif', 'Invoice ini dibatalkan atau kedaluwarsa. Pilih paket lagi untuk membuat invoice baru.'));
   if (inv.state === 'awaiting_payment' && inv.review_note) notes.push(callout('danger', 'triangle-exclamation', 'Bukti sebelumnya ditolak', inv.review_note));
 
@@ -3765,12 +3813,12 @@ async function adminPayments(ctx) {
   async function confirmPay(r) {
     const ok = await confirmDialog({
       title: 'Konfirmasi pembayaran?', iconName: 'circle-check',
-      text: 'Pastikan dana ' + fmtMoney(r.amount_minor, r.currency) + ' sudah masuk (cek mutasi DANA/rekening). Paket ' + (r.plan || '') + ' ' + r.months + ' bulan untuk ' + r.workspace + ' akan langsung aktif.',
+      text: 'Pastikan dana ' + fmtMoney(r.amount_minor, r.currency) + ' sudah masuk (cek mutasi DANA/rekening). ' + (r.kind === 'topup' ? 'Saldo API ' + r.workspace + ' bertambah ' + fmtMoney(r.amount_minor, r.currency) + '.' : 'Paket ' + (r.plan || '') + ' ' + r.months + ' bulan untuk ' + r.workspace + ' akan langsung aktif.'),
       confirmLabel: 'Ya, sudah diterima',
     });
     if (!ok) return;
     const result = await api('admin_payment_confirm', { id: r.id });
-    toast('Pembayaran dikonfirmasi. Paket aktif hingga ' + fmtDate(result.current_period_end, false) + '.', 'success');
+    toast(result.current_period_end ? 'Pembayaran dikonfirmasi. Paket aktif hingga ' + fmtDate(result.current_period_end, false) + '.' : 'Pembayaran dikonfirmasi. Saldo API sekarang ' + fmtMicros(result.balance_micros) + '.', 'success');
     await load();
   }
   async function rejectPay(r) {
@@ -3790,7 +3838,7 @@ async function adminPayments(ctx) {
     }
     holder.replaceChildren(table([
       { label: 'Invoice', render: (r) => h('div', { class: 'stack xs' }, h('code', { class: 'mono', text: r.invoice_number }), h('small', { class: 'muted', text: r.customer || '—' })) },
-      { label: 'Workspace · paket', render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: r.workspace }), h('small', { class: 'muted', text: (r.plan || '—') + ' · ' + r.months + ' bln' })) },
+      { label: 'Workspace · paket', render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: r.workspace }), h('small', { class: 'muted', text: r.kind === 'topup' ? 'Top up saldo API' : (r.plan || '—') + ' · ' + r.months + ' bln' })) },
       { label: 'Jumlah', num: true, render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: fmtMoney(r.amount_minor, r.currency) }), r.unique_code ? h('small', { class: 'muted', text: 'kode unik ' + r.unique_code }) : null) },
       { label: 'Metode', render: (r) => r.pay_method ? badge(r.pay_method === 'qris' ? 'QRIS' : 'Transfer', 'accent', true) : '—' },
       { label: 'Status', render: (r) => { const [label, tone] = PAY_STATE[invoiceState(r)]; return h('div', { class: 'stack xs' }, badge(label, tone), r.proof_uploaded_at ? h('small', { class: 'muted', text: 'bukti ' + relTime(r.proof_uploaded_at) }) : r.review_note ? h('small', { class: 'muted', text: 'ditolak: ' + r.review_note }) : null); } },
@@ -3822,8 +3870,64 @@ function rerenderApiPage() {
   if (container) renderApiPage(container).catch(reportError);
 }
 
-function apiUsageText(k) {
-  return fmtNum(k.requests_month) + ' request · ' + fmtNum(k.tokens_month) + ' token';
+function apiUsageText(k, credit = false) {
+  return fmtNum(k.requests_month) + ' request · ' + fmtNum(k.tokens_month) + ' token' + (credit ? ' · ' + fmtMicros(k.cost_month_micros) : '');
+}
+
+const LEDGER_KIND = { topup: ['Top up', 'success'], adjustment: ['Penyesuaian', 'info'], refund: ['Refund', 'warning'] };
+
+function topupDialog(bill) {
+  const presets = [25000, 50000, 100000, 250000, 500000, 1000000].filter((v) => v >= bill.topup_min && v <= bill.topup_max);
+  const amount = input('number', { min: bill.topup_min, max: bill.topup_max, step: 1000, value: String(presets[2] || presets[0] || bill.topup_min), required: true, 'aria-label': 'Nominal top up' });
+  const chips = h('div', { class: 'chip-list' }, presets.map((v) => h('button', { type: 'button', class: 'chip', onclick: () => { amount.value = String(v); amount.focus(); } }, fmtMoney(v))));
+  openModal({
+    title: 'Top up saldo API', icon: 'wallet',
+    desc: 'Saldo dipakai untuk membayar token API sesuai harga per model. Bayar dengan QRIS atau transfer; saldo masuk setelah pembayaran diverifikasi.',
+    body: [chips, field('Nominal (Rp)', amount, 'Minimal ' + fmtMoney(bill.topup_min) + ', maksimal ' + fmtMoney(bill.topup_max) + ' per invoice. Kode unik ikut menjadi saldo.')],
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Buat invoice', icon: 'receipt', class: 'primary', submit: true, onClick: async () => {
+        const value = Math.round(Number(amount.value));
+        if (!(value >= bill.topup_min && value <= bill.topup_max)) throw Error('Nominal harus antara ' + fmtMoney(bill.topup_min) + ' dan ' + fmtMoney(bill.topup_max) + '.');
+        const result = await api('credit_topup', { amount: value });
+        if (result.redirect_url && /^https:\/\//.test(result.redirect_url)) { location.href = result.redirect_url; return; }
+        if (result.invoice) paymentDialog(result.invoice, rerenderApiPage);
+        rerenderApiPage();
+      } },
+    ],
+  });
+}
+
+function billingCard(bill) {
+  const low = bill.balance_micros <= 0;
+  const head = h('div', { class: 'balance-head' },
+    h('div', { class: 'stack xs' }, h('small', { class: 'muted', text: 'Saldo API workspace' }), h('strong', { class: 'balance-value' + (low ? ' is-low' : ''), text: fmtMicros(bill.balance_micros) }),
+      h('small', { class: 'muted', text: 'Bulan ini: ' + fmtNum(bill.month.requests) + ' request · ' + fmtNum(bill.month.tokens) + ' token · ' + fmtMicros(bill.month.cost_micros) })),
+    bill.can_topup ? btn('Top up saldo', { icon: 'wallet', class: 'primary', onClick: () => topupDialog(bill) }) : h('small', { class: 'muted', text: 'Hanya owner/admin workspace yang dapat top up.' }));
+  const pending = bill.pending_topups.length ? h('div', { class: 'list-rows' }, bill.pending_topups.map((inv) => h('div', { class: 'list-row' },
+    h('div', { class: 'lr-icon' }, icon('receipt')),
+    h('div', { class: 'lr-text' }, h('strong', { text: 'Top up ' + fmtMoney(inv.amount_minor) }), h('small', { text: inv.invoice_number + ' · ' + (inv.proof_uploaded_at ? 'bukti sedang diverifikasi' : 'menunggu pembayaran hingga ' + fmtDate(inv.due_at)) })),
+    inv.gateway === 'manual' ? btn(inv.proof_uploaded_at ? 'Detail' : 'Bayar', { icon: inv.proof_uploaded_at ? 'receipt' : 'qrcode', class: 'sm ' + (inv.proof_uploaded_at ? 'ghost' : 'primary'), onClick: () => openInvoice(inv.invoice_number, rerenderApiPage) })
+      : /^https:\/\//.test(inv.checkout_url || '') ? h('a', { class: 'btn sm primary', href: inv.checkout_url, rel: 'noopener' }, icon('credit-card'), h('span', { text: 'Lanjutkan bayar' })) : null))) : null;
+  const ledger = bill.ledger.length ? table([
+    { label: 'Waktu', render: (l) => fmtDate(l.created_at) },
+    { label: 'Jenis', render: (l) => badge(...(LEDGER_KIND[l.kind] || [l.kind, ''])) },
+    { label: 'Jumlah', num: true, render: (l) => h('strong', { class: l.amount_micros < 0 ? 'neg' : 'pos', text: (l.amount_micros > 0 ? '+' : '') + fmtMicros(l.amount_micros) }) },
+    { label: 'Saldo', num: true, render: (l) => fmtMicros(l.balance_after) },
+    { label: 'Catatan', render: (l) => h('small', { text: l.note || '—' }) },
+  ], bill.ledger) : null;
+  return card('Saldo & tagihan', 'Bayar per token: setiap request memotong saldo sesuai harga model. Perkiraan biaya maksimum ditahan selama request berjalan, sisanya dikembalikan.',
+    h('div', { class: 'stack' }, head,
+      low ? callout('warning', 'triangle-exclamation', 'Saldo habis', 'Request API ditolak (HTTP 429, insufficient_balance) sampai saldo diisi ulang.') : null,
+      pending, ledger ? h('div', { class: 'stack xs' }, h('strong', { text: 'Riwayat saldo' }), ledger) : null));
+}
+
+function priceTable(models) {
+  return table([
+    { label: 'Model', render: (m) => h('div', { class: 'row' }, h('code', { class: 'mono', text: m.name }), m.is_default ? badge('default', 'info') : null, m.vision ? badge('vision', '', true) : null) },
+    { label: 'Input / 1 jt token', num: true, render: (m) => fmtPrice(m.input_per_million) },
+    { label: 'Output / 1 jt token', num: true, render: (m) => fmtPrice(m.output_per_million) },
+  ], models);
 }
 
 function apiExamples(baseUrl, model) {
@@ -3859,7 +3963,9 @@ async function renderApiPage(container) {
   const data = await api('api_key_list');
   const keys = data.keys || [];
   const activeKeys = keys.filter((k) => k.status === 'active');
-  const blocked = !data.enabled ? 'service' : !data.plan.enabled ? 'plan' : null;
+  const bill = data.billing;
+  const credit = bill.mode === 'credit';
+  const blocked = !data.enabled ? 'service' : !credit && !data.plan.enabled ? 'plan' : null;
   const defaultModel = (data.models.find((m) => m.is_default) || data.models[0] || { name: 'auto' }).name;
   const createBtn = btn('Buat API key', { icon: 'plus', class: 'primary', disabled: Boolean(blocked) || activeKeys.length >= data.limits.max_keys, onClick: () => createApiKeyDialog(data) });
 
@@ -3876,7 +3982,7 @@ async function renderApiPage(container) {
     { label: 'Nama', render: (k) => h('div', { class: 'stack xs' }, h('strong', { text: k.name }), h('code', { class: 'mono', text: k.prefix + '…' })) },
     { label: 'Workspace', render: (k) => k.workspace || '—' },
     { label: 'Status', render: (k) => badge(...(API_KEY_STATUS[k.status] || [k.status, ''])) },
-    { label: 'Bulan ini', render: (k) => h('small', { text: apiUsageText(k) }) },
+    { label: 'Bulan ini', render: (k) => h('small', { text: apiUsageText(k, credit) }) },
     { label: 'Batas', render: (k) => h('small', { text: [k.rpm_limit ? k.rpm_limit + '/menit' : null, k.monthly_token_limit ? fmtNum(k.monthly_token_limit) + ' token/bln' : null, k.allowed_models ? k.allowed_models.length + ' model' : null].filter(Boolean).join(' · ') || 'Bawaan' }) },
     { label: 'Terakhir dipakai', render: (k) => k.last_used_at ? relTime(k.last_used_at) : 'Belum pernah' },
     { label: 'Kedaluwarsa', render: (k) => k.expires_at ? fmtDate(k.expires_at, false) : 'Tidak' },
@@ -3893,16 +3999,18 @@ async function renderApiPage(container) {
     h('div', { class: 'list-rows' },
       h('div', { class: 'list-row' }, h('div', { class: 'lr-icon' }, icon('plug')), h('div', { class: 'lr-text' }, h('strong', { text: 'Kompatibel OpenAI' }), h('small', { text: 'GET /models · POST /chat/completions (stream & non-stream, gambar untuk model vision). Pakai SDK OpenAI dengan base URL di atas.' }))),
       h('div', { class: 'list-row' }, h('div', { class: 'lr-icon' }, icon('gauge-high')), h('div', { class: 'lr-text' }, h('strong', { text: 'Batas' }), h('small', { text: data.limits.rpm + ' request/menit per key · ' + data.limits.concurrency + ' request paralel · maks ' + fmtNum(data.limits.max_output_tokens) + ' token keluaran · maks ' + data.limits.max_keys + ' key aktif' }))),
-      h('div', { class: 'list-row' }, h('div', { class: 'lr-icon' }, icon('chart-simple')), h('div', { class: 'lr-text' }, h('strong', { text: 'Paket workspace ' + data.workspace.name }), h('small', { text: planText + '. Token API memakai kuota token yang sama dengan chat.' })))));
+      credit ? h('div', { class: 'list-row' }, h('div', { class: 'lr-icon' }, icon('wallet')), h('div', { class: 'lr-text' }, h('strong', { text: 'Bayar per token' }), h('small', { text: 'Biaya = token input × harga input + token output × harga output (per 1 juta token), dipotong dari saldo workspace ' + data.workspace.name + '. Biaya tiap request ada di usage.cost_idr dan header X-MyAI-Cost-IDR.' })))
+        : h('div', { class: 'list-row' }, h('div', { class: 'lr-icon' }, icon('chart-simple')), h('div', { class: 'lr-text' }, h('strong', { text: 'Paket workspace ' + data.workspace.name }), h('small', { text: planText + '. Token API memakai kuota token yang sama dengan chat.' })))));
 
-  const models = data.models.length ? h('div', { class: 'chip-list' }, data.models.map((m) => h('span', { class: 'chip static' }, icon(m.vision ? 'eye' : 'microchip'), h('code', { text: m.name }), m.is_default ? badge('default', 'info') : null)))
+  const models = data.models.length && credit ? priceTable(data.models) : data.models.length ? h('div', { class: 'chip-list' }, data.models.map((m) => h('span', { class: 'chip static' }, icon(m.vision ? 'eye' : 'microchip'), h('code', { text: m.name }), m.is_default ? badge('default', 'info') : null)))
     : emptyState('microchip', 'Belum ada model aktif', null);
 
   container.replaceChildren(h('div', { class: 'stack lg api-page' },
     h('div', { class: 'section-title' }, h('div', null, h('h2', { text: 'API key' }), h('p', { text: 'Akses model AI dari aplikasi Anda lewat API yang kompatibel dengan OpenAI. Simpan API key seperti kata sandi — jangan taruh di kode frontend atau repositori publik.' })), createBtn),
     ...notices,
+    credit ? billingCard(bill) : null,
     card('API key Anda', activeKeys.length + ' aktif dari maks ' + data.limits.max_keys, keyTable),
-    h('div', { class: 'grid cols-2' }, card('Endpoint', null, endpoint), card('Model tersedia', 'Pakai nama berikut sebagai "model", atau "auto" untuk model utama.', models)),
+    h('div', { class: 'grid cols-2' }, card('Endpoint', null, endpoint), card('Model tersedia', credit ? 'Harga dalam Rupiah per 1 juta token. Pakai nama model sebagai "model", atau "auto" untuk model utama.' : 'Pakai nama berikut sebagai "model", atau "auto" untuk model utama.', models)),
     card('Contoh pemakaian', 'Simpan kunci di variabel lingkungan MYAI_API_KEY.', exampleTabs(apiExamples(data.base_url, defaultModel)))));
 }
 
@@ -3948,23 +4056,64 @@ function showNewKey(ctx, key, data) {
   requestAnimationFrame(() => field$.select());
 }
 
+function creditAdjustDialog(w, ctx) {
+  const amount = input('number', { step: 'any', required: true, placeholder: 'mis. 50000 atau -10000', 'aria-label': 'Nominal penyesuaian' });
+  const kind = selectEl([['adjustment', 'Penyesuaian / bonus'], ['refund', 'Refund']], 'adjustment');
+  const note = input('text', { maxLength: 255, required: true, placeholder: 'Alasan (tampil di riwayat saldo pelanggan)' });
+  openModal({
+    title: 'Sesuaikan saldo · ' + w.name, icon: 'wallet', desc: 'Saldo saat ini ' + fmtMicros(w.balance_micros) + '. Nominal negatif mengurangi saldo.',
+    body: [h('div', { class: 'settings-grid' }, field('Nominal (Rp)', amount), field('Jenis', kind)), field('Catatan', note)],
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Simpan', icon: 'floppy-disk', class: 'primary', submit: true, onClick: async () => {
+        const result = await api('admin_credit_adjust', { workspace_uuid: w.uuid, amount: Number(amount.value), kind: kind.value, note: note.value.trim() });
+        toast('Saldo ' + w.name + ' sekarang ' + fmtMicros(result.balance_micros) + '.', 'success');
+        ctx.reload();
+      } },
+    ],
+  });
+}
+
 /* ---------- admin: semua API key */
 async function adminApiKeys(ctx) {
   const data = await api('admin_api_keys');
   const keys = data.keys || [];
   const active = keys.filter((k) => k.status === 'active').length;
+  const credit = data.mode === 'credit';
+  const t = data.totals;
+  const margin = (r) => r.upstream_micros === null ? null : r.revenue_micros - r.upstream_micros;
+  const unpriced = data.by_model.filter((r) => !r.priced && r.requests);
+  const byModel = data.by_model.length ? table([
+    { label: 'Model', render: (r) => h('div', { class: 'row' }, h('code', { class: 'mono', text: r.model }), r.priced ? null : badge('tanpa harga', 'warning')) },
+    { label: 'Request', num: true, render: (r) => fmtNum(r.requests) },
+    { label: 'Token in / out', num: true, render: (r) => fmtNum(r.prompt_tokens) + ' / ' + fmtNum(r.completion_tokens) },
+    { label: 'Pendapatan', num: true, render: (r) => h('strong', { text: fmtMicros(r.revenue_micros) }) },
+    { label: 'Modal', num: true, render: (r) => r.upstream_micros === null ? h('small', { class: 'muted', text: 'belum diisi' }) : fmtMicros(r.upstream_micros) },
+    { label: 'Margin', num: true, render: (r) => { const m = margin(r); return m === null ? '—' : h('span', { class: m < 0 ? 'neg' : 'pos', text: fmtMicros(m) + (r.revenue_micros ? ' (' + Math.round(m / r.revenue_micros * 100) + '%)' : '') }); } },
+  ], data.by_model) : emptyState('chart-column', 'Belum ada pemakaian API bulan ini', null);
+  const balances = data.balances.length ? table([
+    { label: 'Workspace', render: (w) => h('div', { class: 'stack xs' }, h('strong', { text: w.name }), h('small', { class: 'muted', text: w.owner || '—' })) },
+    { label: 'Saldo', num: true, render: (w) => h('strong', { class: w.balance_micros < 0 ? 'neg' : '', text: fmtMicros(w.balance_micros) }) },
+    { label: '', render: (w) => btn('Sesuaikan', { icon: 'sliders', class: 'sm ghost', onClick: () => creditAdjustDialog(w, ctx) }) },
+  ], data.balances) : emptyState('wallet', 'Belum ada saldo workspace', 'Saldo muncul setelah pelanggan top up atau admin menambahkan saldo.');
   return [
     data.enabled ? null : callout('warning', 'triangle-exclamation', 'Layanan API nonaktif', 'Aktifkan di Pengaturan sistem → Layanan API.'),
+    credit ? callout('info', 'wallet', 'Mode bayar per token (saldo prabayar)', 'Request API memotong saldo workspace sesuai harga model. Model tanpa harga tidak tersedia lewat API. Atur harga di halaman Model → Harga.')
+      : callout('info', 'chart-simple', 'Mode kuota paket', 'API memakai kuota token & fitur paket "Akses API". Ubah ke bayar per token di Pengaturan sistem → Layanan API → Cara penagihan.'),
+    unpriced.length ? callout('warning', 'triangle-exclamation', 'Ada model terpakai tanpa harga', unpriced.map((r) => r.model).join(', ') + ' — pemakaiannya tercatat Rp 0.') : null,
     h('div', { class: 'kpis' },
       kpi('API key aktif', fmtNum(active), fmtNum(keys.length) + ' total', 'key'),
-      kpi('Request API bulan ini', fmtNum(data.totals.requests), fmtNum(data.totals.failed) + ' gagal', 'arrow-right-arrow-left'),
-      kpi('Token API bulan ini', fmtNum(data.totals.tokens), 'UTC', 'coins')),
+      kpi('Request API bulan ini', fmtNum(t.requests), fmtNum(t.tokens) + ' token · ' + fmtNum(t.failed) + ' gagal', 'arrow-right-arrow-left'),
+      kpi('Pendapatan API bulan ini', fmtMicros(t.revenue_micros), 'harga jual × token', 'sack-dollar'),
+      kpi('Top up bulan ini', fmtMicros(t.topup_micros), 'saldo pelanggan ' + fmtMicros(t.balance_micros), 'wallet')),
+    card('Pendapatan per model', 'Bulan berjalan (UTC). Modal dihitung dari harga beli provider yang diisi di halaman Model.', byModel),
+    card('Saldo workspace', 'Sesuaikan untuk bonus, kompensasi, atau refund. Setiap perubahan tercatat di riwayat saldo dan audit.', balances),
     card('Endpoint publik', 'Bagikan ke pelanggan bersama dokumentasi SDK OpenAI.', h('div', { class: 'copy-field' }, h('code', { text: data.base_url }), btn('Salin', { icon: 'copy', class: 'sm', onClick: () => copyText(data.base_url, 'Base URL disalin.') }))),
     card('Semua API key', 'Kunci dibuat pengguna dari menu API & developer. Admin dapat mencabut kunci yang disalahgunakan.', keys.length ? table([
       { label: 'Nama', render: (k) => h('div', { class: 'stack xs' }, h('strong', { text: k.name }), h('code', { class: 'mono', text: k.prefix + '…' })) },
       { label: 'Pemilik', render: (k) => h('div', { class: 'stack xs' }, h('span', { text: k.email }), h('small', { class: 'muted', text: k.workspace })) },
       { label: 'Status', render: (k) => badge(...(API_KEY_STATUS[k.status] || [k.status, ''])) },
-      { label: 'Bulan ini', render: (k) => h('small', { text: apiUsageText(k) }) },
+      { label: 'Bulan ini', render: (k) => h('small', { text: apiUsageText(k, data.mode === 'credit') }) },
       { label: 'Terakhir dipakai', render: (k) => k.last_used_at ? relTime(k.last_used_at) : '—' },
       { label: '', render: (k) => k.status !== 'active' ? null : btn('Cabut', { icon: 'ban', class: 'sm danger-ghost', onClick: async () => {
         if (!await confirmDialog({ title: 'Cabut API key milik ' + k.email + '?', text: 'Kunci "' + k.name + '" (' + k.prefix + '…) langsung berhenti bekerja.', confirmLabel: 'Cabut', danger: true })) return;

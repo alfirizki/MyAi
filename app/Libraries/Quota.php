@@ -126,6 +126,9 @@ final class Quota
         }
         $db->table('token_usage')->where('id', $usageId)->update($data);
         $db->table('token_inflight')->where('usage_id', $usageId)->delete();
+        if ($total !== null) {
+            Credit::priceUsage($usageId); // biaya per token per model (untuk saldo API & laporan pendapatan)
+        }
     }
 
     /** Batalkan reservasi (provider gagal): usage dicatat unavailable tanpa token. */
