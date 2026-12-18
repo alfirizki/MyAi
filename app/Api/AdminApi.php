@@ -31,12 +31,13 @@ class AdminApi extends BaseApi
             $p['active'] = (int) $p['active'];
             $p['has_key'] = (int) $p['has_key'];
         }
-        $models = $this->db->table('models m')->select('m.id, m.name, m.upstream, m.provider_id, m.active, m.is_default, m.vision_enabled, m.synced_at, p.name AS provider_name, p.active AS provider_active')
+        $models = $this->db->table('models m')->select('m.id, m.name, m.upstream, m.provider_id, m.active, m.is_default, m.vision_enabled, m.user_selectable, m.fallback_order, m.synced_at, p.name AS provider_name, p.active AS provider_active')
             ->join('providers p', 'p.id = m.provider_id')->orderBy('p.name')->orderBy('m.upstream')->get()->getResultArray();
         foreach ($models as &$m) {
-            foreach (['id', 'provider_id', 'active', 'is_default', 'vision_enabled', 'provider_active'] as $k) {
+            foreach (['id', 'provider_id', 'active', 'is_default', 'vision_enabled', 'provider_active', 'user_selectable'] as $k) {
                 $m[$k] = (int) $m[$k];
             }
+            $m['fallback_order'] = $m['fallback_order'] === null ? null : (int) $m['fallback_order'];
         }
 
         return ['users' => $users, 'providers' => $providers, 'models' => $models];
@@ -219,6 +220,37 @@ class AdminApi extends BaseApi
         $this->db->table('models')->where('id', $m['id'])->update(['is_default' => 1, 'active' => 1]);
         $this->db->transComplete();
         Audit::log((int) $admin['id'], 'model_default', 'model', (int) $m['id'], ['upstream' => $m['upstream']]);
+
+        return ['ok' => true];
+    }
+
+    /** Opsi model: boleh dipilih pengguna, urutan cadangan (failover), dukungan gambar. */
+    public function modelOptions(): array
+    {
+        $admin = $this->user();
+        $m = $this->model();
+        $data = [];
+        if (array_key_exists('user_selectable', $this->input)) {
+            $data['user_selectable'] = $this->bool('user_selectable') ? 1 : 0;
+        }
+        if (array_key_exists('vision_enabled', $this->input)) {
+            $data['vision_enabled'] = $this->bool('vision_enabled') ? 1 : 0;
+        }
+        if (array_key_exists('fallback_order', $this->input)) {
+            $order = $this->input['fallback_order'];
+            if ($order === null || $order === '' || (int) $order === 0) {
+                $data['fallback_order'] = null;
+            } elseif (is_numeric($order) && (int) $order >= 1 && (int) $order <= 9) {
+                $data['fallback_order'] = (int) $order;
+            } else {
+                throw new ApiException('Urutan cadangan harus 1–9 atau kosong.', 422);
+            }
+        }
+        if (! $data) {
+            throw new ApiException('Tidak ada perubahan.', 422);
+        }
+        $this->db->table('models')->where('id', $m['id'])->update($data);
+        Audit::log((int) $admin['id'], 'model_options', 'model', (int) $m['id'], ['upstream' => $m['upstream']] + $data);
 
         return ['ok' => true];
     }

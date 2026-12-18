@@ -208,6 +208,7 @@ function sourcesList(sources) {
 /* ---------- PWA & notifikasi */
 
 const NOTIFY_KEY = 'chatai-notify';
+const MODEL_KEY = 'chatai-model';
 function notificationsSupported() { return 'Notification' in window; }
 function notificationsEnabled() {
   return notificationsSupported() && Notification.permission === 'granted' && localStorage.getItem(NOTIFY_KEY) === '1';

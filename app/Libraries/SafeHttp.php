@@ -51,6 +51,7 @@ final class SafeHttp
     {
         [$host, $port, $ip] = self::assertUrl($url, $allowPrivate);
         $received = '';
+        $abort = null;
         $start = microtime(true);
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -64,13 +65,19 @@ final class SafeHttp
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_USERAGENT      => 'ChatAI/1.0',
-            CURLOPT_WRITEFUNCTION  => static function ($ch, string $chunk) use (&$received, $onChunk): int {
+            CURLOPT_WRITEFUNCTION  => static function ($ch, string $chunk) use (&$received, $onChunk, &$abort): int {
                 if (strlen($received) + strlen($chunk) > self::MAX_RESPONSE) {
                     return 0;
                 }
                 $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
                 if ($onChunk && $status > 0 && $status < 400) {
-                    $onChunk($chunk);
+                    try {
+                        $onChunk($chunk);
+                    } catch (\Throwable $e) {
+                        $abort = $e; // hentikan transfer; dilempar ulang setelah curl_exec
+
+                        return 0;
+                    }
                     $received .= strlen($received) < 4096 ? $chunk : '';
                 } else {
                     $received .= $chunk;
@@ -86,7 +93,10 @@ final class SafeHttp
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $error = curl_error($ch);
         curl_close($ch);
-        Metrics::record($span, $ok === false ? 599 : $status, (microtime(true) - $start) * 1000);
+        Metrics::record($span, $abort ? 499 : ($ok === false ? 599 : $status), (microtime(true) - $start) * 1000);
+        if ($abort) {
+            throw $abort;
+        }
         if ($ok === false) {
             throw new ApiException('Layanan ' . $host . ' tidak dapat dihubungi: ' . ($error ?: 'koneksi gagal') . '.', 502);
         }

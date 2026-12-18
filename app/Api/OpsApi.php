@@ -85,7 +85,10 @@ class OpsApi extends BaseApi
         $this->user();
         $minutes = max(5, min(1440, (int) $this->int('minutes', 60)));
 
-        return Metrics::summary($minutes);
+        $fb = $this->db->table('messages')->select('SUM(feedback = 1) AS up, SUM(feedback = -1) AS down', false)
+            ->where('created_at >=', date('Y-m-d H:i:s', time() - 30 * 86400))->get()->getRowArray();
+
+        return Metrics::summary($minutes) + ['feedback_30d' => ['up' => (int) ($fb['up'] ?? 0), 'down' => (int) ($fb['down'] ?? 0)]];
     }
 
     public function backupCreate(): array

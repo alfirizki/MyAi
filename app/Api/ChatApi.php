@@ -11,6 +11,7 @@ use App\Libraries\ProviderClient;
 use App\Libraries\Quota;
 use App\Libraries\Research;
 use App\Libraries\Settings;
+use App\Libraries\StreamStopped;
 use App\Libraries\Skills;
 use App\Libraries\RateLimiter;
 use App\Libraries\Util;
@@ -83,7 +84,11 @@ class ChatApi extends BaseApi
             ->where('user_id', $user['id'])->where('workspace_id', $ws['id']);
         $q = trim($this->str('q', 100));
         if ($q !== '') {
-            $builder->like('title', $q);
+            // Judul ATAU isi pesan (LIKE dengan escape wildcard).
+            $like = '%' . $this->db->escapeLikeString($q) . '%';
+            $builder->groupStart()->like('title', $q)
+                ->orWhere('EXISTS (SELECT 1 FROM messages mm WHERE mm.conversation_id = conversations.id AND mm.content LIKE ' . $this->db->escape($like) . " ESCAPE '!')", null, false)
+                ->groupEnd();
         }
         $rows = $builder->orderBy('pinned', 'DESC')->orderBy('updated_at', 'DESC')->orderBy('id', 'DESC')
             ->limit(self::PAGE + 1, $offset)->get()->getResultArray();
@@ -102,7 +107,8 @@ class ChatApi extends BaseApi
     {
         $user = $this->user();
         $conv = $this->conversation($user);
-        $messages = $this->db->table('messages')->select('id, role, content, skill_code, meta_json, created_at')->where('conversation_id', $conv['id'])->orderBy('id')->get()->getResultArray();
+        $messages = $this->db->table('messages m')->select('m.id, m.role, m.content, m.skill_code, m.meta_json, m.feedback, m.created_at, md.name AS model')
+            ->join('models md', 'md.id = m.model_id', 'left')->where('m.conversation_id', $conv['id'])->orderBy('m.id')->get()->getResultArray();
         $attachments = $this->db->table('attachments a')->select('a.message_id, a.original_name AS name, a.size, a.kind')
             ->join('messages m', 'm.id = a.message_id')->where('m.conversation_id', $conv['id'])->orderBy('a.id')->get()->getResultArray();
         $documents = $this->db->table('generated_documents d')->select('d.message_id, d.name, d.kind, d.size')
@@ -113,6 +119,8 @@ class ChatApi extends BaseApi
             $m['id'] = (int) $m['id'];
             $meta = $m['meta_json'] ? json_decode($m['meta_json'], true) : null;
             $m['sources'] = $meta['sources'] ?? [];
+            $m['stopped'] = ! empty($meta['stopped']);
+            $m['feedback'] = $m['feedback'] === null ? 0 : (int) $m['feedback'];
             $m['skill'] = $m['skill_code'];
             unset($m['meta_json'], $m['skill_code']);
         }
@@ -249,7 +257,36 @@ class ChatApi extends BaseApi
         $this->user();
         $rows = $this->db->table('skills')->where('active', 1)->orderBy('sort_order')->get()->getResultArray();
 
-        return ['skills' => array_map([Skills::class, 'publicView'], $rows), 'research_live' => Research::configured(), 'image_ready' => Settings::get('image.model') !== ''];
+        return ['skills' => array_map([Skills::class, 'publicView'], $rows), 'research_live' => Research::configured(), 'image_ready' => Settings::get('image.model') !== '',
+            'models' => self::selectableModels()];
+    }
+
+    /** Model yang boleh dipilih pengguna (aktif, provider aktif, ditandai dapat dipilih). */
+    public static function selectableModels(): array
+    {
+        $rows = db_connect()->table('models m')->select('m.id, m.name, m.vision_enabled, m.is_default')->join('providers p', 'p.id = m.provider_id')
+            ->where(['m.active' => 1, 'p.active' => 1])->groupStart()->where('m.user_selectable', 1)->orWhere('m.is_default', 1)->groupEnd()
+            ->orderBy('m.is_default', 'DESC')->orderBy('m.name')->get()->getResultArray();
+
+        return array_map(static fn ($m) => ['id' => (int) $m['id'], 'name' => $m['name'], 'vision' => (bool) $m['vision_enabled'], 'is_default' => (bool) $m['is_default']], $rows);
+    }
+
+    /** Umpan balik jawaban: 1 (membantu), -1 (tidak membantu), 0 (hapus). */
+    public function feedback(): array
+    {
+        $user = $this->user();
+        $value = (int) $this->int('value', 0);
+        if (! in_array($value, [-1, 0, 1], true)) {
+            throw new ApiException('Nilai umpan balik tidak valid.', 422);
+        }
+        $msg = $this->db->table('messages m')->select('m.id')->join('conversations c', 'c.id = m.conversation_id')
+            ->where(['m.id' => (int) $this->int('message_id', 0), 'm.role' => 'assistant', 'c.user_id' => $user['id']])->get()->getRowArray();
+        if (! $msg) {
+            throw new ApiException('Pesan tidak ditemukan.', 404);
+        }
+        $this->db->table('messages')->where('id', $msg['id'])->update(['feedback' => $value ?: null]);
+
+        return ['ok' => true, 'feedback' => $value];
     }
 
     public function chat(): array
@@ -267,6 +304,7 @@ class ChatApi extends BaseApi
     {
         $ctx = $this->prepare();
         session_write_close(); // jangan kunci sesi selama stream berlangsung
+        ignore_user_abort(true); // tombol Stop: tetap simpan jawaban parsial lalu berhenti
         @set_time_limit(0);
         @ini_set('zlib.output_compression', '0');
         @ini_set('output_buffering', '0');
@@ -286,6 +324,9 @@ class ChatApi extends BaseApi
         @flush();
         try {
             $result = $this->execute($ctx, static function (string $type, $payload) use ($send): void {
+                if (connection_aborted()) {
+                    return;
+                }
                 $type === 'delta' ? $send('delta', ['t' => $payload]) : $send($type, is_array($payload) ? $payload : ['text' => (string) $payload]);
             });
             $send('done', $result);
@@ -306,6 +347,8 @@ class ChatApi extends BaseApi
         $user = $this->user();
         RateLimiter::hit('chat', (string) $user['id']);
         $text = trim($this->str('text', $cfg->chatMaxChars));
+        $editId = (int) $this->int('edit_message_id', 0);
+        $reuseMode = $editId > 0 || (bool) $this->bool('regenerate');
         $format = strtolower($this->str('document_format', 10));
         $skillCode = strtolower(trim($this->str('skill', 40)));
         $skill = $skillCode !== '' ? Skills::find($skillCode) : null;
@@ -318,12 +361,12 @@ class ChatApi extends BaseApi
         if ($format !== '' && ! isset(DocumentService::FORMATS[$format])) {
             throw new ApiException('Format dokumen tidak didukung.', 422);
         }
-        $ids = $this->input['attachment_ids'] ?? [];
+        $ids = $reuseMode ? [] : ($this->input['attachment_ids'] ?? []);
         if (! is_array($ids) || count($ids) > $cfg->attachmentMaxFiles) {
             throw new ApiException('Maksimal ' . $cfg->attachmentMaxFiles . ' lampiran per pesan.', 422);
         }
         $ids = array_values(array_unique(array_filter(array_map('strval', $ids), static fn ($v) => (bool) preg_match('/^[a-f0-9]{32}$/', $v))));
-        if ($text === '' && ! $ids) {
+        if ($text === '' && ! $ids && ! ($reuseMode && ! $editId)) {
             throw new ApiException('Pesan tidak boleh kosong.', 422);
         }
         $attachments = $ids ? $this->db->table('attachments')->where('user_id', $user['id'])->where('message_id', null)->whereIn('public_id', $ids)->get()->getResultArray() : [];
@@ -338,11 +381,51 @@ class ChatApi extends BaseApi
         $ws = $conv && $conv['workspace_id'] ? ['id' => (int) $conv['workspace_id']] : $this->workspace();
         $wsId = (int) $ws['id'];
 
-        $model = $this->db->table('models m')->select('m.*, p.name AS provider_name, p.url, p.api_key_enc, p.id AS pid')
-            ->join('providers p', 'p.id = m.provider_id')->where(['m.is_default' => 1, 'm.active' => 1, 'p.active' => 1])->get()->getRowArray();
+        // Buat ulang / edit: pakai pesan pengguna yang sudah ada; jawaban sesudahnya diganti setelah berhasil.
+        $reuse = null;
+        if ($reuseMode) {
+            if (! $conv) {
+                throw new ApiException('Percakapan tidak ditemukan.', 404);
+            }
+            $q = $this->db->table('messages')->where(['conversation_id' => $conv['id'], 'role' => 'user']);
+            $reuse = ($editId ? $q->where('id', $editId) : $q->orderBy('id', 'DESC')->limit(1))->get()->getRowArray();
+            if (! $reuse) {
+                throw new ApiException('Pesan tidak ditemukan.', 404);
+            }
+            if (! $editId) {
+                $text = (string) $reuse['content'];
+            }
+            $attachments = $this->db->table('attachments')->where('message_id', $reuse['id'])->orderBy('id')->get()->getResultArray();
+            if ($text === '' && ! $attachments) {
+                throw new ApiException('Pesan tidak boleh kosong.', 422);
+            }
+            if (! array_key_exists('skill', $this->input) && $reuse['skill_code']) {
+                $skill = Skills::find($reuse['skill_code']);
+            }
+            if (! array_key_exists('document_format', $this->input)) {
+                $reply = $this->db->table('messages')->select('id, role')->where('conversation_id', $conv['id'])->where('id >', $reuse['id'])->orderBy('id')->limit(1)->get()->getRowArray();
+                $prev = $reply && $reply['role'] === 'assistant'
+                    ? $this->db->table('generated_documents')->select('name')->where(['message_id' => $reply['id'], 'kind' => 'document'])->get()->getRowArray() : null;
+                $ext = $prev ? strtolower(pathinfo($prev['name'], PATHINFO_EXTENSION)) : '';
+                $format = isset(DocumentService::FORMATS[$ext]) ? $ext : '';
+            }
+        }
+
+        $models = static fn () => db_connect()->table('models m')->select('m.*, p.name AS provider_name, p.url, p.api_key_enc, p.id AS pid')
+            ->join('providers p', 'p.id = m.provider_id')->where(['m.active' => 1, 'p.active' => 1]);
+        $modelId = (int) $this->int('model_id', 0);
+        $model = null;
+        if ($modelId > 0) {
+            $model = $models()->where('m.id', $modelId)->groupStart()->where('m.user_selectable', 1)->orWhere('m.is_default', 1)->groupEnd()->get()->getRowArray();
+            if (! $model) {
+                throw new ApiException('Model yang dipilih tidak tersedia. Pilih model lain.', 422);
+            }
+        }
+        $model ??= $models()->where('m.is_default', 1)->get()->getRowArray();
         if (! $model) {
             throw new ApiException('Belum ada model aktif. Hubungi admin.', 503);
         }
+        $fallbacks = $models()->where('m.fallback_order IS NOT NULL', null, false)->where('m.id !=', $model['id'])->orderBy('m.fallback_order')->limit(3)->get()->getResultArray();
         Entitlements::assert($wsId, 'chat', 0, 0, 'Chat');
         if ($skill && $skill['plan_feature']) {
             Entitlements::assert($wsId, $skill['plan_feature'], Skills::usedThisMonth($wsId, $skill['code']), 1, 'Skill ' . $skill['name']);
@@ -365,7 +448,8 @@ class ChatApi extends BaseApi
             Entitlements::assert($wsId, 'generated_documents', $docsUsed, 1, 'Pembuatan dokumen');
         }
 
-        $ctx = compact('user', 'text', 'format', 'skill', 'capability', 'ids', 'attachments', 'conv', 'wsId', 'model');
+        $ctx = compact('user', 'text', 'format', 'skill', 'capability', 'ids', 'attachments', 'conv', 'wsId', 'model', 'fallbacks', 'reuse');
+        $ctx['editText'] = $editId ? $text : null;
         $ctx['sources'] = [];
         if ($capability === 'image') {
             $ctx['usageId'] = null;
@@ -383,8 +467,11 @@ class ChatApi extends BaseApi
         }
         $messages = [['role' => 'system', 'content' => $system]];
         if ($conv) {
-            $history = $this->db->table('messages')->select('role, content')->where('conversation_id', $conv['id'])
-                ->orderBy('id', 'DESC')->limit($cfg->chatHistoryMessages)->get()->getResultArray();
+            $hq = $this->db->table('messages')->select('role, content')->where('conversation_id', $conv['id']);
+            if ($reuse) {
+                $hq->where('id <', $reuse['id']);
+            }
+            $history = $hq->orderBy('id', 'DESC')->limit($cfg->chatHistoryMessages)->get()->getResultArray();
             foreach (array_reverse($history) as $h) {
                 $messages[] = ['role' => $h['role'], 'content' => mb_substr($h['content'], 0, 12000)];
             }
@@ -437,9 +524,11 @@ class ChatApi extends BaseApi
     {
         ['user' => $user, 'text' => $text, 'format' => $format, 'skill' => $skill, 'capability' => $capability, 'ids' => $ids,
             'attachments' => $attachments, 'conv' => $conv, 'wsId' => $wsId, 'model' => $model, 'usageId' => $usageId] = $ctx;
+        $reuse = $ctx['reuse'] ?? null;
         $isNew = $conv === null;
-        $userMessageId = null;
-        $provider = ['id' => $model['pid'], 'name' => $model['provider_name'], 'url' => $model['url'], 'api_key_enc' => $model['api_key_enc']];
+        $userMessageId = $reuse ? (int) $reuse['id'] : null;
+        $stopped = false;
+        $partial = '';
         try {
             if ($isNew) {
                 $title = Util::title($text !== '' ? $text : ($attachments[0]['original_name'] ?? 'Percakapan dengan lampiran'), 60) ?: 'Percakapan baru';
@@ -449,39 +538,88 @@ class ChatApi extends BaseApi
                 ]);
                 $conv = $this->db->table('conversations')->where('id', $this->db->insertID())->get()->getRowArray();
             }
-            $this->db->table('messages')->insert(['conversation_id' => $conv['id'], 'role' => 'user', 'content' => $text, 'skill_code' => $skill['code'] ?? null, 'created_at' => Util::now()]);
-            $userMessageId = (int) $this->db->insertID();
-            if ($ids) {
-                $this->db->table('attachments')->where('user_id', $user['id'])->where('message_id', null)->whereIn('public_id', $ids)->update(['message_id' => $userMessageId]);
+            if (! $reuse) {
+                $this->db->table('messages')->insert(['conversation_id' => $conv['id'], 'role' => 'user', 'content' => $text, 'skill_code' => $skill['code'] ?? null, 'created_at' => Util::now()]);
+                $userMessageId = (int) $this->db->insertID();
+                if ($ids) {
+                    $this->db->table('attachments')->where('user_id', $user['id'])->where('message_id', null)->whereIn('public_id', $ids)->update(['message_id' => $userMessageId]);
+                }
             }
             if ($emit) {
-                $emit('meta', ['id' => (int) $conv['id'], 'uuid' => $conv['uuid'], 'title' => $conv['title'], 'skill' => $skill['code'] ?? null]);
+                $emit('meta', ['id' => (int) $conv['id'], 'uuid' => $conv['uuid'], 'title' => $conv['title'], 'skill' => $skill['code'] ?? null,
+                    'user_message_id' => $userMessageId, 'replaces_after' => $reuse ? (int) $reuse['id'] : null, 'model' => $model['name']]);
             }
 
             if ($capability === 'image') {
                 if ($emit) {
                     $emit('status', 'Membuat gambar…');
                 }
-                $imgProvider = $provider;
+                $imgProvider = self::providerOf($model);
                 if ((int) Settings::get('image.provider_id') > 0) {
-                    $imgProvider = $this->db->table('providers')->where(['id' => (int) Settings::get('image.provider_id'), 'active' => 1])->get()->getRowArray() ?: $provider;
+                    $imgProvider = $this->db->table('providers')->where(['id' => (int) Settings::get('image.provider_id'), 'active' => 1])->get()->getRowArray() ?: $imgProvider;
                 }
                 $prompt = $text . ($skill['system_prompt'] ? "\n\n" . $skill['system_prompt'] : '');
                 $img = ProviderClient::image($imgProvider, (string) Settings::get('image.model'), mb_substr($prompt, 0, 3800), (string) Settings::get('image.size'));
                 $result = ['content' => "Gambar dibuat.\n\n" . ($img['revised_prompt'] ? '_Prompt: ' . $img['revised_prompt'] . '_' : '_Prompt: ' . $text . '_'), 'usage' => null, 'image' => $img];
-            } elseif ($emit) {
-                if ($ctx['sources']) {
+            } else {
+                if ($emit && $ctx['sources']) {
                     $emit('sources', ['sources' => $ctx['sources']]);
                 }
-                $result = ProviderClient::chatStream($provider, $model['upstream'], $ctx['messages'], $ctx['maxTokens'], static fn (string $d) => $emit('delta', $d));
-            } else {
-                $result = ProviderClient::chat($provider, $model['upstream'], $ctx['messages'], $ctx['maxTokens']);
+                // Model utama lalu cadangan (failover hanya bila belum ada teks yang terkirim).
+                $hasImages = false;
+                foreach ($ctx['messages'] as $m) {
+                    $hasImages = $hasImages || is_array($m['content']);
+                }
+                $candidates = [$model];
+                foreach ($ctx['fallbacks'] ?? [] as $fb) {
+                    if (! $hasImages || ! empty($fb['vision_enabled'])) {
+                        $candidates[] = $fb;
+                    }
+                }
+                $result = null;
+                foreach ($candidates as $i => $candidate) {
+                    $sent = false;
+                    try {
+                        if ($emit) {
+                            $result = ProviderClient::chatStream(self::providerOf($candidate), $candidate['upstream'], $ctx['messages'], $ctx['maxTokens'],
+                                static function (string $d) use ($emit, &$partial, &$sent): void {
+                                    $sent = true;
+                                    $partial .= $d;
+                                    $emit('delta', $d);
+                                    if (connection_aborted()) {
+                                        throw new StreamStopped('Dihentikan oleh pengguna.');
+                                    }
+                                });
+                        } else {
+                            $result = ProviderClient::chat(self::providerOf($candidate), $candidate['upstream'], $ctx['messages'], $ctx['maxTokens']);
+                        }
+                        $model = $candidate;
+                        break;
+                    } catch (StreamStopped $e) {
+                        $model = $candidate;
+                        $stopped = true;
+                        $result = ['content' => $partial, 'usage' => null];
+                        break;
+                    } catch (\Throwable $e) {
+                        $retryable = ! $sent && (! $e instanceof ApiException || $e->status() >= 500);
+                        if ($e instanceof ApiException && $e->status() === 502 || ! $e instanceof ApiException) {
+                            $this->markProvider((int) $candidate['pid'], mb_substr($e->getMessage(), 0, 255));
+                        }
+                        if (! $retryable || ! isset($candidates[$i + 1])) {
+                            throw $e;
+                        }
+                        log_message('warning', '[chat] model {m} gagal, beralih ke cadangan: {err}', ['m' => $candidate['name'], 'err' => $e->getMessage()]);
+                        if ($emit) {
+                            $emit('status', 'Beralih ke model cadangan…');
+                        }
+                    }
+                }
             }
         } catch (\Throwable $e) {
             if ($usageId) {
                 Quota::cancel($usageId);
             }
-            if ($userMessageId) {
+            if ($userMessageId && ! $reuse) {
                 if ($ids) {
                     $this->db->table('attachments')->where('message_id', $userMessageId)->update(['message_id' => null]);
                 }
@@ -490,10 +628,28 @@ class ChatApi extends BaseApi
             if ($isNew && $conv) {
                 $this->db->table('conversations')->where('id', $conv['id'])->delete();
             }
-            if ($e instanceof ApiException && $e->status() === 502) {
-                $this->db->table('providers')->where('id', $model['pid'])->update(['last_status' => 'error', 'last_error' => mb_substr($e->getMessage(), 0, 255), 'last_checked_at' => Util::now()]);
-            }
             throw $e;
+        }
+
+        // Buat ulang / edit berhasil: buang jawaban lama (dan pesan sesudahnya) beserta berkasnya.
+        if ($reuse) {
+            $this->deleteMessagesAfter((int) $conv['id'], (int) $reuse['id']);
+            if (($ctx['editText'] ?? null) !== null) {
+                $this->db->table('messages')->where('id', $reuse['id'])->update(['content' => $ctx['editText']]);
+            }
+        }
+        if ($usageId) {
+            $this->db->table('token_usage')->where('id', $usageId)->update(['provider_id' => $model['pid'], 'model_id' => $model['id']]);
+        }
+        if ($stopped) {
+            $format = '';
+            // Jawaban parsial disimpan apa adanya (tanpa baris terakhir yang terpotong); penanda "dihentikan" ada di meta.
+            $partialText = rtrim($result['content']);
+            $cut = strrpos($partialText, "\n");
+            if ($cut !== false && ! str_ends_with($partialText, '.') && preg_match('/^\s*(\||```)/', substr($partialText, $cut + 1))) {
+                $partialText = rtrim(substr($partialText, 0, $cut));
+            }
+            $result['content'] = $partialText;
         }
 
         $answer = $result['content'];
@@ -520,7 +676,10 @@ class ChatApi extends BaseApi
                 $content = '_Dokumen ' . strtoupper($format) . " gagal dibuat; berikut isinya sebagai teks._\n\n" . $answer;
             }
         }
-        $meta = $ctx['sources'] ? ['sources' => $ctx['sources']] : (isset($ctx['research_error']) ? ['research_error' => $ctx['research_error']] : null);
+        $meta = $ctx['sources'] ? ['sources' => $ctx['sources']] : (isset($ctx['research_error']) ? ['research_error' => $ctx['research_error']] : []);
+        if ($stopped) {
+            $meta['stopped'] = true;
+        }
         $this->db->table('messages')->insert(['conversation_id' => $conv['id'], 'role' => 'assistant', 'content' => $content, 'model_id' => $model['id'],
             'skill_code' => $skill['code'] ?? null, 'meta_json' => $meta ? json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null, 'created_at' => Util::now()]);
         $assistantId = (int) $this->db->insertID();
@@ -540,6 +699,34 @@ class ChatApi extends BaseApi
         $fresh = $this->db->table('users')->where('id', $user['id'])->get()->getRowArray();
 
         return ['id' => (int) $conv['id'], 'uuid' => $conv['uuid'], 'message_id' => $assistantId, 'answer' => $content, 'document' => $document,
-            'skill' => $skill['code'] ?? null, 'sources' => $ctx['sources'], 'quota' => Quota::status($fresh)];
+            'skill' => $skill['code'] ?? null, 'sources' => $ctx['sources'], 'quota' => Quota::status($fresh), 'stopped' => $stopped,
+            'model' => $model['name'], 'user_message_id' => $userMessageId, 'created_at' => Util::now()];
+    }
+
+    private static function providerOf(array $model): array
+    {
+        return ['id' => $model['pid'], 'name' => $model['provider_name'], 'url' => $model['url'], 'api_key_enc' => $model['api_key_enc']];
+    }
+
+    private function markProvider(int $providerId, string $error): void
+    {
+        $this->db->table('providers')->where('id', $providerId)->update(['last_status' => 'error', 'last_error' => $error, 'last_checked_at' => Util::now()]);
+    }
+
+    /** Hapus pesan sesudah $afterId (beserta lampiran/dokumen di disk; baris anak ikut terhapus via FK CASCADE). */
+    private function deleteMessagesAfter(int $conversationId, int $afterId): void
+    {
+        $cfg = config(ChatAI::class);
+        $ids = array_column($this->db->table('messages')->select('id')->where('conversation_id', $conversationId)->where('id >', $afterId)->get()->getResultArray(), 'id');
+        if (! $ids) {
+            return;
+        }
+        foreach ($this->db->table('attachments')->select('stored_name')->whereIn('message_id', $ids)->get()->getResultArray() as $r) {
+            @unlink($cfg->attachmentPath . '/' . basename($r['stored_name']));
+        }
+        foreach ($this->db->table('generated_documents')->select('stored_name')->whereIn('message_id', $ids)->get()->getResultArray() as $r) {
+            @unlink($cfg->documentPath . '/' . basename($r['stored_name']));
+        }
+        $this->db->table('messages')->whereIn('id', $ids)->delete();
     }
 }

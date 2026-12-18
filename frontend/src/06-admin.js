@@ -466,11 +466,24 @@ async function adminModels(ctx) {
             renderSeg();
             render();
           }, null, { ariaLabel: 'Aktifkan ' + m.name, disabled: isDefault });
+          const pick = h('label', { class: 'm-opt', title: 'Tampilkan di pemilih model pengguna' },
+            h('input', { type: 'checkbox', checked: Boolean(Number(m.user_selectable)), 'aria-label': 'Boleh dipilih pengguna: ' + m.name }), h('span', { text: 'Dapat dipilih' }));
+          pick.querySelector('input').addEventListener('change', async (event) => {
+            const el = event.currentTarget;
+            try { await api('model_options', { id: m.id, user_selectable: el.checked }); m.user_selectable = el.checked ? 1 : 0; toast('Disimpan.', 'success'); } catch (error) { el.checked = !el.checked; reportError(error); }
+          });
+          const order = h('select', { class: 'm-fallback', 'aria-label': 'Urutan cadangan ' + m.name, title: 'Dipakai otomatis bila model yang dipilih gagal' },
+            h('option', { value: '', text: 'Bukan cadangan' }), [1, 2, 3, 4, 5].map((n) => h('option', { value: String(n), text: 'Cadangan #' + n })));
+          order.value = m.fallback_order ? String(m.fallback_order) : '';
+          order.addEventListener('change', async () => {
+            const prev = m.fallback_order;
+            try { await api('model_options', { id: m.id, fallback_order: order.value ? Number(order.value) : null }); m.fallback_order = order.value ? Number(order.value) : null; toast('Urutan cadangan disimpan.', 'success'); } catch (error) { order.value = prev ? String(prev) : ''; reportError(error); }
+          });
           return h('div', { class: 'model-row' + (isDefault ? ' is-default' : '') },
             h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null),
               h('code', { text: m.upstream + (m.synced_at ? ' · sinkron ' + relTime(m.synced_at) : '') })),
             Number(m.active) ? badge('Aktif', 'success') : badge('Nonaktif', ''),
-            h('div', { class: 'row' }, star, toggle));
+            h('div', { class: 'row m-opts' }, pick, order, star, toggle));
         }));
     }));
   }
@@ -478,7 +491,7 @@ async function adminModels(ctx) {
   renderSeg();
   render();
   return [
-    def ? callout('success', 'star', 'Model utama: ' + def.name, 'Dipakai untuk semua percakapan baru. Pengguna tidak dapat memilih atau mengganti model.')
+    def ? callout('success', 'star', 'Model utama: ' + def.name, 'Dipakai bila pengguna memilih "Model otomatis". Centang "Dapat dipilih" agar model muncul di pemilih model pengguna, dan atur "Cadangan" untuk failover otomatis saat model gagal.')
       : callout('danger', 'triangle-exclamation', 'Belum ada model utama', 'Aktifkan satu model lalu klik ikon bintang untuk menjadikannya model utama.'),
     h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg), holder),
   ];

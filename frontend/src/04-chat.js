@@ -40,7 +40,15 @@ async function mountChat() {
     imageReady: Boolean(skillData.image_ready),
     skill: null,
     streamOk: true,
+    models: skillData.models || [],
+    modelId: null,
+    abort: null,
+    searchResults: null,
   };
+  {
+    const saved = Number(localStorage.getItem(MODEL_KEY) || 0);
+    ui.modelId = ui.models.some((m) => m.id === saved) ? saved : null;
+  }
   const skillByCode = (code) => ui.skills.find((item) => item.code === code) || null;
 
   /* ---------- sidebar */
@@ -71,11 +79,33 @@ async function mountChat() {
   });
   const menuToggle = iconBtn('bars', 'Buka menu', () => setNav(true), 'menu-toggle');
   menuToggle.setAttribute('aria-controls', 'chat-sidebar');
-  const top = h('header', { class: 'chat-top' }, menuToggle, titleEl, h('div', { class: 'spacer' }),
-    h('span', { class: 'model-pill', title: 'Model AI dipilih otomatis oleh admin' }, icon('microchip'), h('span', { class: 'pill-text', text: 'Model otomatis' })),
-    convMenuBtn);
+  const modelBtn = h('button', { type: 'button', class: 'model-pill model-btn', 'aria-haspopup': 'menu', title: 'Pilih model AI' });
+  modelBtn.addEventListener('click', () => {
+    if (ui.models.length < 2) return;
+    const def = ui.models.find((m) => m.is_default);
+    openMenu(modelBtn, [
+      { label: 'Otomatis' + (def ? ' (' + def.name + ')' : ''), icon: ui.modelId ? 'circle' : 'circle-check', onClick: () => setModel(null) },
+      { sep: true },
+      ...ui.models.map((m) => ({ label: m.name + (m.vision ? ' · gambar' : ''), icon: ui.modelId === m.id ? 'circle-check' : 'circle', onClick: () => setModel(m.id) })),
+    ]);
+  });
+  function setModel(id) {
+    ui.modelId = id;
+    if (id) localStorage.setItem(MODEL_KEY, String(id)); else localStorage.removeItem(MODEL_KEY);
+    renderModel();
+  }
+  function renderModel() {
+    const chosen = ui.models.find((m) => m.id === ui.modelId);
+    modelBtn.replaceChildren(icon('microchip'), h('span', { class: 'pill-text', text: chosen ? chosen.name : 'Model otomatis' }), ui.models.length > 1 ? icon('chevron-down', 'xs') : null);
+    modelBtn.classList.toggle('is-static', ui.models.length < 2);
+    modelBtn.title = ui.models.length < 2 ? 'Model AI dipilih otomatis oleh admin' : 'Pilih model AI';
+  }
+  const top = h('header', { class: 'chat-top' }, menuToggle, titleEl, h('div', { class: 'spacer' }), modelBtn, convMenuBtn);
   const messagesInner = h('div', { class: 'messages-inner' });
   const messages = h('div', { class: 'messages', role: 'log', 'aria-live': 'polite', 'aria-label': 'Pesan' }, messagesInner);
+  const toBottom = h('button', { type: 'button', class: 'scroll-bottom', 'aria-label': 'Gulir ke pesan terbaru', title: 'Ke pesan terbaru', hidden: true }, icon('arrow-down'));
+  toBottom.addEventListener('click', () => { messages.scrollTo({ top: messages.scrollHeight, behavior: 'smooth' }); });
+  messages.addEventListener('scroll', () => { toBottom.hidden = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 240; }, { passive: true });
 
   /* ---------- composer */
   const textarea = h('textarea', { rows: 1, placeholder: 'Tulis pesan untuk asisten AI…', 'aria-label': 'Pesan' });
@@ -85,16 +115,18 @@ async function mountChat() {
   const skillBtn = h('button', { type: 'button', class: 'fmt-btn skill-btn', 'aria-haspopup': 'menu', title: 'Pilih skill AI' });
   skillBtn.hidden = !ui.skills.length;
   const sendBtn = h('button', { type: 'submit', class: 'btn primary send', 'aria-label': 'Kirim pesan', title: 'Kirim (Enter)' }, icon('arrow-up'));
+  const stopBtn = h('button', { type: 'button', class: 'btn send stop', 'aria-label': 'Hentikan jawaban', title: 'Hentikan (Esc)', hidden: true }, icon('stop'));
+  stopBtn.addEventListener('click', () => ui.abort?.abort());
   const fileList = h('ul', { class: 'composer-files', 'aria-label': 'Lampiran dipilih', hidden: true });
   const statusEl = h('div', { class: 'composer-status', role: 'status', hidden: true });
   const composer = h('form', { class: 'composer' }, fileList, textarea,
-    h('div', { class: 'composer-tools' }, fileInput, attachBtn, skillBtn, fmtBtn, h('div', { class: 'spacer' }), sendBtn));
+    h('div', { class: 'composer-tools' }, fileInput, attachBtn, skillBtn, fmtBtn, h('div', { class: 'spacer' }), stopBtn, sendBtn));
   const composerArea = h('div', { class: 'composer-area' }, h('div', { class: 'composer-inner' }, statusEl, composer,
     h('div', { class: 'composer-foot' },
       h('span', { class: 'cf-hint', text: 'Enter untuk kirim · Shift+Enter baris baru · tempel atau seret file' }),
       h('span', { text: 'AI dapat keliru — periksa informasi penting.' }))));
 
-  const main = h('main', { class: 'chat-main' }, top, messages, composerArea);
+  const main = h('main', { class: 'chat-main' }, top, messages, toBottom, composerArea);
   const backdrop = h('button', { type: 'button', class: 'backdrop', 'aria-label': 'Tutup menu', onclick: () => setNav(false) });
   const root = h('div', { class: 'chat-layout' }, sidebar, backdrop, main);
   appRoot.replaceChildren(root);
@@ -199,6 +231,7 @@ async function mountChat() {
       { label: archived ? 'Keluarkan dari arsip' : 'Arsipkan', icon: 'box-archive', onClick: () => updateConv(conv, { archived: archived ? 0 : 1 }, archived ? 'Percakapan dipulihkan.' : 'Percakapan diarsipkan.') },
       { label: 'Bagikan tautan', icon: 'share-nodes', onClick: () => shareConv(conv) },
       { label: 'Salin tautan pribadi', icon: 'link', onClick: () => copyText(location.origin + conversationUrl(conv.uuid), 'Tautan disalin (hanya dapat dibuka oleh Anda).') },
+      { label: 'Ekspor Markdown', icon: 'file-arrow-down', onClick: () => exportConv(conv) },
       { sep: true },
       { label: 'Hapus', icon: 'trash-can', danger: true, onClick: () => deleteConv(conv) },
     ];
@@ -225,7 +258,9 @@ async function mountChat() {
   }
   function renderConvs() {
     const q = ui.search.trim().toLowerCase();
-    const items = ui.convs.filter((conv) => !q || String(conv.title || '').toLowerCase().includes(q));
+    const local = ui.convs.filter((conv) => !q || String(conv.title || '').toLowerCase().includes(q));
+    const known = new Set(local.map((c) => c.uuid));
+    const items = q && ui.searchResults ? [...local, ...ui.searchResults.filter((c) => !known.has(c.uuid))] : local;
     const pinned = items.filter((c) => Number(c.pinned) && !Number(c.archived));
     const recent = items.filter((c) => !Number(c.pinned) && !Number(c.archived));
     const archived = items.filter((c) => Number(c.archived));
@@ -253,8 +288,35 @@ async function mountChat() {
       })));
     }
   }
-  searchInput.addEventListener('input', debounce(() => { ui.search = searchInput.value; renderConvs(); }, 120));
+  let searchToken = 0;
+  searchInput.addEventListener('input', debounce(async () => {
+    ui.search = searchInput.value;
+    ui.searchResults = null;
+    renderConvs();
+    const q = ui.search.trim();
+    if (q.length < 2) return;
+    const token = ++searchToken;
+    try {
+      const found = await api('list', { q, archived: 'all' });
+      if (token !== searchToken) return;
+      ui.searchResults = found.conversations || [];
+      renderConvs();
+    } catch { /* pencarian lokal tetap tampil */ }
+  }, 250));
 
+  async function exportConv(conv) {
+    const result = await api('messages', { uuid: conv.uuid });
+    const title = result.conversation?.title || conv.title || 'Percakapan';
+    const lines = ['# ' + title, '', '_Diekspor ' + fmtDate(new Date()) + '_', ''];
+    for (const m of result.messages || []) {
+      lines.push('## ' + (m.role === 'user' ? 'Anda' : 'Asisten') + (m.created_at ? ' · ' + fmtDate(m.created_at) : ''), '', String(m.content || ''), '');
+      if (m.stopped) lines.push('*(Dihentikan oleh pengguna)*', '');
+      if (m.sources?.length) lines.push(...m.sources.map((src, i) => '[' + (i + 1) + '] ' + (src.title || src.url) + ' — ' + src.url), '');
+    }
+    const safe = title.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) || 'percakapan';
+    downloadBlob(new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' }), safe + '.md');
+    toast('Percakapan diekspor.', 'success');
+  }
   async function renameConv(conv) {
     const title = await promptDialog({ title: 'Ganti nama percakapan', label: 'Judul', value: conv.title || '', maxLength: 120 });
     if (!title || title === conv.title) return;
@@ -327,7 +389,11 @@ async function mountChat() {
   function messageEl(role, content, attachments = [], documentFile = null, extra = {}) {
     const isUser = role === 'user';
     const body = h('div', { class: 'msg-body' });
-    body.append(h('div', { class: 'msg-name' }, isUser ? 'Anda' : 'Asisten', extra.skill ? skillBadge(extra.skill) : null));
+    const meta = [];
+    if (!isUser && extra.model) meta.push(extra.model);
+    if (extra.created_at) meta.push(fmtDate(extra.created_at));
+    body.append(h('div', { class: 'msg-name' }, isUser ? 'Anda' : 'Asisten', extra.skill ? skillBadge(extra.skill) : null,
+      meta.length ? h('small', { class: 'msg-meta', text: meta.join(' · ') }) : null));
     const contentEl = isUser ? h('div', { class: 'msg-content', text: content }) : h('div', { class: 'msg-content' }, renderMarkdown(content));
     body.append(contentEl);
     const pills = attachmentPills(attachments);
@@ -338,8 +404,71 @@ async function mountChat() {
     }
     const sources = sourcesList(extra.sources);
     if (sources) body.append(sources);
-    if (content) body.append(h('div', { class: 'msg-actions' }, iconBtn('copy', 'Salin pesan', () => copyText(content, 'Pesan disalin.'), 'sm')));
-    return h('article', { class: 'msg ' + (isUser ? 'user' : 'assistant') }, h('div', { class: 'msg-avatar', 'aria-hidden': 'true' }, icon('wand-magic-sparkles')), body);
+    if (extra.stopped) body.append(h('div', { class: 'msg-stopped' }, icon('circle-stop'), 'Dihentikan oleh pengguna'));
+    const article = h('article', { class: 'msg ' + (isUser ? 'user' : 'assistant') + (extra.stopped ? ' is-stopped' : '') }, h('div', { class: 'msg-avatar', 'aria-hidden': 'true' }, icon('wand-magic-sparkles')), body);
+    if (extra.id) article.dataset.id = String(extra.id);
+    if (content || extra.id) body.append(msgActions(article, isUser, content, extra));
+    return article;
+  }
+  function msgActions(article, isUser, content, extra) {
+    const bar = h('div', { class: 'msg-actions' });
+    if (content) bar.append(iconBtn('copy', 'Salin pesan', () => copyText(content, 'Pesan disalin.'), 'sm'));
+    if (!extra.id) return bar;
+    if (isUser) {
+      bar.append(iconBtn('pen', 'Edit pesan', () => startEdit(article, content), 'sm edit-btn'));
+      return bar;
+    }
+    const up = iconBtn('thumbs-up', 'Jawaban membantu', () => sendFeedback(1), 'sm fb-btn');
+    const down = iconBtn('thumbs-down', 'Jawaban kurang membantu', () => sendFeedback(-1), 'sm fb-btn');
+    let current = Number(extra.feedback) || 0;
+    const paint = () => {
+      up.classList.toggle('is-on', current === 1); up.setAttribute('aria-pressed', String(current === 1));
+      down.classList.toggle('is-on', current === -1); down.setAttribute('aria-pressed', String(current === -1));
+    };
+    async function sendFeedback(value) {
+      const next = current === value ? 0 : value;
+      await api('message_feedback', { message_id: extra.id, value: next });
+      current = next;
+      paint();
+      if (next) toast(next === 1 ? 'Terima kasih atas umpan baliknya.' : 'Terima kasih, masukan Anda membantu kami memperbaiki jawaban.', 'success');
+    }
+    paint();
+    bar.append(up, down, iconBtn('rotate-right', 'Buat ulang jawaban', () => rerun(article, null), 'sm regen-btn'));
+    return bar;
+  }
+  /** Tombol buat ulang hanya di jawaban terakhir; edit/buat ulang disembunyikan saat sedang menjawab. */
+  function refreshActions() {
+    const answers = messagesInner.querySelectorAll('.msg.assistant');
+    const last = answers[answers.length - 1];
+    for (const el of answers) { const b = el.querySelector('.regen-btn'); if (b) b.hidden = el !== last || ui.pending; }
+    for (const b of messagesInner.querySelectorAll('.edit-btn')) b.hidden = ui.pending;
+  }
+  function startEdit(article, original) {
+    if (ui.pending || article.classList.contains('is-editing')) return;
+    const contentEl = article.querySelector('.msg-content');
+    const area = h('textarea', { class: 'msg-edit', rows: 3, 'aria-label': 'Edit pesan', maxlength: 20000 });
+    area.value = original;
+    const cancel = btn('Batal', { class: 'ghost sm' });
+    const save = btn('Simpan & kirim', { icon: 'paper-plane', class: 'primary sm' });
+    const form = h('div', { class: 'msg-edit-wrap' }, area, h('div', { class: 'row end' }, cancel, save));
+    article.classList.add('is-editing');
+    contentEl.hidden = true;
+    contentEl.after(form);
+    const close = () => { form.remove(); contentEl.hidden = false; article.classList.remove('is-editing'); };
+    cancel.addEventListener('click', close);
+    area.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') close();
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); save.click(); }
+    });
+    save.addEventListener('click', () => {
+      const text = area.value.trim();
+      if (!text) return toast('Pesan tidak boleh kosong.', 'warning');
+      close();
+      if (text === original) return;
+      rerun(article, text);
+    });
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
   }
   function typingEl() {
     return h('article', { class: 'msg assistant', role: 'status' }, h('div', { class: 'msg-avatar', 'aria-hidden': 'true' }, icon('wand-magic-sparkles')),
@@ -427,8 +556,10 @@ async function mountChat() {
         byMessage.get(key).push(att);
       }
       const docs = new Map((result.documents || []).map((file) => [String(file.message_id), file]));
-      messagesInner.replaceChildren(...(result.messages || []).map((m) => messageEl(m.role, m.content, byMessage.get(String(m.id)) || [], docs.get(String(m.id)), { skill: m.skill, sources: m.sources })));
+      messagesInner.replaceChildren(...(result.messages || []).map((m) => messageEl(m.role, m.content, byMessage.get(String(m.id)) || [], docs.get(String(m.id)),
+        { id: m.id, skill: m.skill, sources: m.sources, feedback: m.feedback, stopped: m.stopped, model: m.model, created_at: m.created_at })));
       if (!result.messages?.length) messagesInner.replaceChildren(welcome());
+      refreshActions();
       document.title = (conv?.title || 'Percakapan') + ' · Chat AI';
       scrollBottom(true);
     } catch (error) {
@@ -496,6 +627,8 @@ async function mountChat() {
   const readyAttachments = () => ui.attachments.filter((item) => item.state === 'ready');
   const uploadsPending = () => ui.attachments.some((item) => item.state === 'uploading');
   function updateSend() {
+    sendBtn.hidden = Boolean(ui.abort);
+    stopBtn.hidden = !ui.abort;
     sendBtn.disabled = textarea.disabled || ui.pending || uploadsPending() || (!textarea.value.trim() && !readyAttachments().length);
     attachBtn.disabled = textarea.disabled || ui.pending || ui.attachments.length >= ATTACHMENT_MAX_FILES;
   }
@@ -566,6 +699,7 @@ async function mountChat() {
   });
   textarea.addEventListener('input', () => { autosize(); updateSend(); });
   textarea.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && ui.abort) { event.preventDefault(); ui.abort.abort(); return; }
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       composer.requestSubmit();
@@ -591,6 +725,142 @@ async function mountChat() {
     if (!textarea.disabled) addFiles(Array.from(event.dataTransfer.files));
   });
 
+  /**
+   * Inti streaming satu jawaban. Mengembalikan hasil akhir (atau hasil "dihentikan" bila pengguna menekan Stop).
+   * hooks.onMeta(data) dipanggil saat server mengirim meta (uuid percakapan, id pesan pengguna).
+   */
+  async function streamAnswer(payload, typing, skillCode, hooks = {}) {
+    const ctrl = new AbortController();
+    const state$ = { live: null, text: '', meta: null };
+    ui.abort = ui.streamOk ? ctrl : null;
+    updateSend();
+    let sources = null;
+    let frame = 0;
+    let gotEvent = false;
+    const paint = () => {
+      frame = 0;
+      if (!state$.live) { state$.live = messageEl('assistant', '', [], null, { skill: skillCode }); state$.live.classList.add('is-streaming'); typing.replaceWith(state$.live); }
+      state$.live.querySelector('.msg-content').replaceChildren(renderMarkdown(state$.text));
+      scrollBottom();
+    };
+    try {
+      let result = null;
+      if (ui.streamOk) {
+        try {
+          result = await chatStream(payload, (type, data) => {
+            gotEvent = true;
+            if (type === 'meta') { state$.meta = data; hooks.onMeta?.(data); }
+            else if (type === 'delta') { state$.text += data.t || ''; if (!frame) frame = requestAnimationFrame(paint); }
+            else if (type === 'status') {
+              const label = typing.querySelector('.typing-label');
+              if (label) label.textContent = data.text || 'Memproses…';
+              if (state$.live) { const name = state$.live.querySelector('.msg-name'); (name.querySelector('.stream-status') || name.appendChild(h('small', { class: 'stream-status' }))).textContent = ' · ' + (data.text || ''); }
+            } else if (type === 'sources') sources = data.sources;
+          }, ctrl.signal);
+          if (frame) cancelAnimationFrame(frame);
+          if (sources && !result.sources) result.sources = sources;
+        } catch (error) {
+          if (frame) cancelAnimationFrame(frame);
+          if (ctrl.signal.aborted) {
+            // Server menyimpan jawaban parsial; tampilkan segera lalu sinkronkan dari server.
+            return { stopped: true, answer: state$.text.trimEnd(), sources,
+              id: state$.meta?.id, uuid: state$.meta?.uuid, user_message_id: state$.meta?.user_message_id, live: state$.live };
+          }
+          // Endpoint streaming tidak tersedia / diblokir proxy (sebelum ada data) → pakai chat biasa.
+          if (!gotEvent && !error.status && !error.streamBroken && !(error instanceof TypeError) && !(error instanceof DOMException)) {
+            ui.streamOk = false;
+            result = null;
+          } else {
+            error.live = state$.live;
+            throw error;
+          }
+        }
+      }
+      if (!result) result = await api('chat', payload);
+      result.live = state$.live;
+      return result;
+    } finally {
+      ui.abort = null;
+      updateSend();
+    }
+  }
+  function basePayload(skill) {
+    const payload = {};
+    if (ui.modelId) payload.model_id = ui.modelId;
+    if (skill) payload.skill = skill.code;
+    return payload;
+  }
+  function finishAnswer(result, typing, skillCode) {
+    if (result.quota) { ui.quota = normalizeQuota(result.quota); renderQuota(); }
+    const finalEl = messageEl('assistant', result.answer, [], result.document, {
+      id: result.message_id, skill: result.skill || skillCode, sources: result.sources, stopped: result.stopped, model: result.model, created_at: result.created_at || new Date(),
+    });
+    (result.live || typing).replaceWith(finalEl);
+    if (typing.isConnected) typing.remove();
+    scrollBottom();
+    if (result.stopped) {
+      // Ambil versi tersimpan (id pesan untuk umpan balik / buat ulang) setelah server selesai menyimpan.
+      const uuid = ui.currentUuid;
+      setTimeout(() => { if (!ui.pending && ui.currentUuid === uuid) openFromUrl().catch(() => {}); }, 1500);
+    }
+    return finalEl;
+  }
+  function markBroken(live, error) {
+    live.classList.remove('is-streaming');
+    live.querySelector('.msg-body').append(h('div', { class: 'msg-error' }, icon('circle-exclamation'), 'Jawaban terputus. Muat ulang percakapan untuk melihat versi tersimpan.'));
+    setStatus('error', error.message);
+  }
+
+  /** Buat ulang jawaban terakhir (newText = null) atau edit pesan pengguna lalu kirim ulang. */
+  async function rerun(article, newText) {
+    if (ui.pending || !ui.currentUuid) return;
+    let userEl = article;
+    if (!newText) {
+      userEl = article.previousElementSibling;
+      while (userEl && !userEl.classList.contains('user')) userEl = userEl.previousElementSibling;
+    }
+    const userId = Number(userEl?.dataset.id || 0);
+    if (!userEl || !userId) return toast('Pesan belum tersimpan. Muat ulang percakapan lalu coba lagi.', 'warning');
+    ui.pending = true;
+    refreshActions();
+    clearStatus();
+    // Simpan elemen sesudah pesan pengguna; dikembalikan bila gagal.
+    const removed = [];
+    for (let el = userEl.nextElementSibling; el; el = el.nextElementSibling) removed.push(el);
+    removed.forEach((el) => el.remove());
+    const contentEl = userEl.querySelector('.msg-content');
+    const oldText = contentEl.textContent;
+    if (newText) contentEl.textContent = newText;
+    const typing = typingEl();
+    messagesInner.append(typing);
+    scrollBottom(true);
+    const skillCode = ui.skill?.code;
+    const payload = { ...basePayload(null), uuid: ui.currentUuid };
+    if (newText) { payload.edit_message_id = userId; payload.text = newText; if (ui.skill) payload.skill = ui.skill.code; } else payload.regenerate = true;
+    try {
+      const result = await streamAnswer(payload, typing, skillCode);
+      finishAnswer(result, typing, skillCode);
+      if (newText) {
+        // Perbarui tombol salin/edit agar memakai teks baru.
+        const fresh = messageEl('user', newText, [], null, { id: userId, created_at: new Date() });
+        const pills = userEl.querySelector('.att-list');
+        if (pills) fresh.querySelector('.msg-content').after(pills);
+        userEl.replaceWith(fresh);
+      }
+      notifyAnswer('Jawaban siap · ' + (titleEl.textContent || 'Chat AI'), result.answer, conversationUrl(ui.currentUuid));
+    } catch (error) {
+      typing.remove();
+      if (error.live) { markBroken(error.live, error); return; }
+      if (newText) contentEl.textContent = oldText;
+      messagesInner.append(...removed);
+      setStatus('error', error.message);
+    } finally {
+      ui.pending = false;
+      refreshActions();
+      refreshQuota();
+    }
+  }
+
   composer.addEventListener('submit', async (event) => {
     event.preventDefault();
     const content = textarea.value.trim();
@@ -600,9 +870,10 @@ async function mountChat() {
     clearStatus();
     const wasNew = !ui.currentUuid;
     messagesInner.querySelector('.welcome')?.remove();
-    const sent = messageEl('user', content, outgoing.map((item) => item.server));
+    const sent = messageEl('user', content, outgoing.map((item) => item.server), null, { created_at: new Date() });
     const typing = typingEl();
     messagesInner.append(sent, typing);
+    refreshActions();
     scrollBottom(true);
     textarea.value = '';
     autosize();
@@ -621,71 +892,40 @@ async function mountChat() {
       convMenuBtn.hidden = false;
       renderConvs();
     };
-    let live = null;
+    const adoptUserId = (id) => {
+      if (!id || sent.dataset.id) return;
+      const fresh = messageEl('user', content, outgoing.map((item) => item.server), null, { id, created_at: new Date() });
+      sent.replaceWith(fresh);
+      sentRef = fresh;
+    };
+    let sentRef = sent;
     try {
-      const payload = { text: content, attachment_ids: outgoing.map((item) => item.server.id) };
+      const payload = { ...basePayload(usedSkill), text: content, attachment_ids: outgoing.map((item) => item.server.id) };
       if (ui.docFormatExplicit || !usedSkill) payload.document_format = ui.docFormat;
-      if (usedSkill) payload.skill = usedSkill.code;
       if (ui.currentUuid) payload.uuid = ui.currentUuid;
-      let result = null;
-      if (ui.streamOk) {
-        let text = '';
-        let sources = null;
-        let frame = 0;
-        let gotEvent = false;
-        const paint = () => {
-          frame = 0;
-          if (!live) { live = messageEl('assistant', '', [], null, { skill: usedSkill?.code }); live.classList.add('is-streaming'); typing.replaceWith(live); }
-          live.querySelector('.msg-content').replaceChildren(renderMarkdown(text));
-          scrollBottom();
-        };
-        try {
-          result = await chatStream(payload, (type, data) => {
-            gotEvent = true;
-            if (type === 'meta') adoptConversation(data.id, data.uuid);
-            else if (type === 'delta') { text += data.t || ''; if (!frame) frame = requestAnimationFrame(paint); }
-            else if (type === 'status') { const label = typing.querySelector('.typing-label'); if (label) label.textContent = data.text || 'Memproses…'; if (live) { const name = live.querySelector('.msg-name'); (name.querySelector('.stream-status') || name.appendChild(h('small', { class: 'stream-status' }))).textContent = ' · ' + (data.text || ''); } }
-            else if (type === 'sources') sources = data.sources;
-          });
-          if (frame) cancelAnimationFrame(frame);
-          if (sources && !result.sources) result.sources = sources;
-        } catch (error) {
-          if (frame) cancelAnimationFrame(frame);
-          // Endpoint streaming tidak tersedia / diblokir proxy (sebelum ada data) → pakai chat biasa.
-          if (!gotEvent && !error.status && !error.streamBroken && !(error instanceof TypeError) && !(error instanceof DOMException)) {
-            ui.streamOk = false;
-            result = null;
-          } else throw error;
-        }
-      }
-      if (!result) result = await api('chat', payload);
-      if (result.quota) { ui.quota = normalizeQuota(result.quota); renderQuota(); }
-      const finalEl = messageEl('assistant', result.answer, [], result.document, { skill: result.skill || usedSkill?.code, sources: result.sources });
-      (live || typing).replaceWith(finalEl);
-      live = null;
-      scrollBottom();
+      const result = await streamAnswer(payload, typing, usedSkill?.code, {
+        onMeta: (data) => { adoptConversation(data.id, data.uuid); adoptUserId(data.user_message_id); },
+      });
       adoptConversation(result.id, result.uuid);
-      notifyAnswer('Jawaban siap · ' + (titleEl.textContent || 'Chat AI'), result.answer, conversationUrl(ui.currentUuid));
+      adoptUserId(result.user_message_id);
+      finishAnswer(result, typing, usedSkill?.code);
+      if (!result.stopped) notifyAnswer('Jawaban siap · ' + (titleEl.textContent || 'Chat AI'), result.answer, conversationUrl(ui.currentUuid));
       if (ui.docFormatExplicit) setDocFormat(usedSkill?.default_format || '');
     } catch (error) {
       typing.remove();
-      if (live) {
-        live.classList.remove('is-streaming');
-        live.querySelector('.msg-body').append(h('div', { class: 'msg-error' }, icon('circle-exclamation'), 'Jawaban terputus. Muat ulang percakapan untuk melihat versi tersimpan.'));
-        setStatus('error', error.message);
-        return;
-      }
+      if (error.live) { markBroken(error.live, error); return; }
       ui.attachments = [...outgoing, ...ui.attachments];
       renderFiles();
       if (!textarea.value) {
-        sent.remove();
+        sentRef.remove();
         textarea.value = content;
         autosize();
-      } else sent.querySelector('.msg-body').append(h('div', { class: 'msg-error' }, icon('circle-exclamation'), 'Gagal dikirim.'));
+      } else sentRef.querySelector('.msg-body').append(h('div', { class: 'msg-error' }, icon('circle-exclamation'), 'Gagal dikirim.'));
       setStatus('error', error.message + ' Jika koneksi terputus, periksa riwayat sebelum mengirim ulang — jawaban mungkin sudah tersimpan.');
       if (wasNew && !messagesInner.childElementCount) messagesInner.replaceChildren(welcome());
     } finally {
       ui.pending = false;
+      refreshActions();
       renderFiles();
       refreshQuota();
       textarea.focus();
@@ -693,6 +933,7 @@ async function mountChat() {
   });
 
   renderWorkspace();
+  renderModel();
   renderQuota();
   renderConvs();
   updateSend();

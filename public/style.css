@@ -792,3 +792,27 @@ button.fc-open { cursor: zoom-in; }
 .spark i { flex: 1; min-width: 2px; background: linear-gradient(var(--accent), var(--accent-2)); border-radius: 2px 2px 0 0; opacity: .8; }
 .spark i:hover { opacity: 1; }
 .check-row.skip .ui-icon { color: var(--text-3); }
+
+/* ---------- chat: stop, model, umpan balik, edit, gulir */
+.chat-main { position: relative; }
+.model-btn { cursor: pointer; font: inherit; font-size: 12.5px; }
+.model-btn:hover:not(.is-static) { border-color: var(--accent); color: var(--text); }
+.model-btn.is-static { cursor: default; }
+.model-btn .xs { font-size: 10px; color: var(--text-3); }
+.composer-tools .send.stop { width: 38px; height: 38px; border-radius: 12px; padding: 0; background: var(--text); color: var(--bg); border-color: var(--text); }
+.composer-tools .send.stop:hover { opacity: .85; }
+.msg-meta { color: var(--text-3); font-weight: 500; font-size: 11.5px; }
+.msg-actions .fb-btn.is-on { color: var(--accent); background: var(--bg-soft); }
+.msg.is-stopped .msg-content > :last-child { color: var(--text-2); }
+.msg-edit-wrap { display: grid; gap: 8px; width: min(640px, 100%); margin-left: auto; }
+.msg-edit { width: 100%; min-height: 80px; resize: vertical; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--accent); background: var(--bg); color: var(--text); font: inherit; }
+.row.end { justify-content: flex-end; }
+.msg.is-editing .msg-actions { display: none; }
+.scroll-bottom { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); width: 36px; height: 36px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--text-2); box-shadow: 0 4px 14px rgba(0,0,0,.12); cursor: pointer; z-index: 5; }
+.scroll-bottom:hover { color: var(--accent); }
+.scroll-bottom[hidden] { display: none; }
+.m-opts { flex-wrap: wrap; justify-content: flex-end; }
+.m-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.m-fallback { font: inherit; font-size: 12.5px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+@media (max-width: 720px) { .model-row { grid-template-columns: minmax(0, 1fr); } .m-opts { justify-content: flex-start; } }
+.msg-stopped { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 3px 10px; border-radius: 999px; background: var(--bg-soft); border: 1px solid var(--border); color: var(--text-2); font-size: 12px; font-weight: 600; }

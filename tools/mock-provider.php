@@ -12,7 +12,7 @@ if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer mock-key') {
     return;
 }
 if ($path === '/v1/models') {
-    echo json_encode(['object' => 'list', 'data' => [['id' => 'mock-chat'], ['id' => 'mock-vision']]]);
+    echo json_encode(['object' => 'list', 'data' => [['id' => 'mock-chat'], ['id' => 'mock-vision'], ['id' => 'mock-down']]]);
     return;
 }
 if ($path === '/v1/chat/completions') {
@@ -20,6 +20,11 @@ if ($path === '/v1/chat/completions') {
     $system = $req['messages'][0]['content'] ?? '';
     $last = end($req['messages'])['content'];
     $text = is_array($last) ? ($last[0]['text'] ?? '') : $last;
+    if (($req['model'] ?? '') === 'mock-down') { // uji failover
+        http_response_code(503);
+        echo json_encode(['error' => ['message' => 'upstream overloaded']]);
+        return;
+    }
     if (str_contains($text, 'LAMBAT')) {
         sleep(3);
     }
@@ -39,9 +44,11 @@ if ($path === '/v1/chat/completions') {
     $prompt = (int) ceil(strlen(json_encode($req['messages'])) / 4);
     if (! empty($req['stream'])) {
         header('Content-Type: text/event-stream');
+        $slow = str_contains($text, 'PANJANG'); // uji tombol Stop
+        $answer = $slow ? str_repeat($answer . "\n\n", 8) : $answer;
         foreach (preg_split('/(?<=\s)/u', $answer) as $piece) {
             echo 'data: ' . json_encode(['choices' => [['delta' => ['content' => $piece]]]]) . "\n\n";
-            @ob_flush(); flush(); usleep(15000);
+            @ob_flush(); flush(); usleep($slow ? 60000 : 15000);
         }
         $completion = (int) ceil(strlen($answer) / 4);
         echo 'data: ' . json_encode(['choices' => [], 'usage' => ['prompt_tokens' => $prompt, 'completion_tokens' => $completion, 'total_tokens' => $prompt + $completion]]) . "\n\n";
