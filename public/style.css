@@ -930,3 +930,47 @@ button.fc-open { cursor: zoom-in; }
 .voucher-note.ok { color: var(--success); font-weight: 600; }
 .pack-price s { font-size: 14px; font-weight: 500; }
 @media (max-width: 520px) { .voucher-bar { flex-wrap: wrap; } .voucher-bar input { max-width: none; } }
+
+/* ---------- dasbor member */
+button.quota { width: 100%; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: background .15s var(--ease); }
+button.quota:hover { background: var(--bg-sunken); }
+button.quota:focus-visible { outline: none; box-shadow: var(--focus); }
+.dash-page { display: grid; gap: 20px; }
+.dash-page .grid.cols-2 { gap: 20px; align-items: start; }
+.usage-row { display: grid; gap: 6px; }
+.usage-row.is-off { opacity: .65; }
+.usage-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13.5px; }
+.usage-head > span:first-child { color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+.usage-head > span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+.usage-head small { font-weight: 400; }
+.link-row { color: inherit; text-decoration: none; border-radius: 8px; }
+.link-row:hover .lr-text strong { color: var(--accent-text); }
+.link-row > .ui-icon:last-child { color: var(--text-3); }
+.daychart { position: relative; height: 170px; padding-left: 44px; }
+.daychart-max { position: absolute; left: 0; top: -2px; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.daychart-cols { height: 100%; display: flex; align-items: stretch; gap: 3px; border-bottom: 1px solid var(--border-strong); background: linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 100% 50%; }
+.daychart-col { flex: 1; min-width: 0; display: flex; align-items: flex-end; cursor: default; border-radius: 4px 4px 0 0; outline: none; }
+.daychart-col:hover, .daychart-col:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.daychart-stack { width: 100%; height: 100%; display: flex; flex-direction: column-reverse; gap: 0; }
+.daychart-stack i { display: block; width: 100%; min-height: 0; }
+.daychart-stack i.mine { background: var(--accent); }
+.daychart-stack i.rest { background: var(--border-strong); }
+.daychart-stack i.top { border-radius: 4px 4px 0 0; }
+.daychart-stack.split { gap: 2px; }
+.daychart-col.is-empty .daychart-stack::after { content: ""; display: block; height: 2px; background: var(--border); border-radius: 2px; }
+.daychart-tip { position: absolute; top: 6px; transform: translateX(-50%); background: var(--bg-elev); border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: 10px; padding: 8px 10px; font-size: 12.5px; display: grid; gap: 2px; pointer-events: none; white-space: nowrap; z-index: 2; margin-left: 22px; }
+.daychart-tip.to-left { transform: translateX(-100%); }
+.daychart-tip.to-right { transform: none; }
+.daychart-axis { display: flex; justify-content: space-between; padding-left: 44px; font-size: 11.5px; color: var(--text-3); }
+.daychart-table summary { cursor: pointer; font-size: 13px; color: var(--text-2); }
+.daychart-table .table-wrap { margin-top: 10px; max-height: 260px; overflow: auto; }
+.legend i.dl-mine { background: var(--accent); }
+.legend i.dl-rest { background: var(--border-strong); }
+@media (max-width: 1100px) { .dash-page .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) {
+  .dash-page .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .dash-page .kpi { padding: 14px; }
+  .dash-page .kpi strong { font-size: 21px; }
+  .dash-page .kpi .kpi-icon { width: 28px; height: 28px; }
+  .daychart-cols { gap: 1px; }
+}

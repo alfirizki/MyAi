@@ -27,6 +27,7 @@ async function renderRoute() {
   if (view === 'workspace') { chatUI = null; return showWorkspacePage(); }
   if (view === 'api') { chatUI = null; return showApiPage(); }
   if (view === 'toko') { chatUI = null; return showStorePage(); }
+  if (view === 'dasbor') { chatUI = null; return showDashboardPage(); }
   return showChat();
 }
 

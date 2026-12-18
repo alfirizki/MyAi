@@ -248,7 +248,9 @@ class ChatApi extends BaseApi
 
     public function tokenStatus(): array
     {
-        return Quota::status($this->user());
+        $user = $this->user();
+
+        return Quota::status($user, (int) $this->workspace()['id']);
     }
 
     /** Daftar skill aktif untuk composer. */
@@ -712,7 +714,7 @@ class ChatApi extends BaseApi
         $fresh = $this->db->table('users')->where('id', $user['id'])->get()->getRowArray();
 
         return ['id' => (int) $conv['id'], 'uuid' => $conv['uuid'], 'message_id' => $assistantId, 'answer' => $content, 'document' => $document,
-            'skill' => $skill['code'] ?? null, 'sources' => $ctx['sources'], 'quota' => Quota::status($fresh), 'stopped' => $stopped,
+            'skill' => $skill['code'] ?? null, 'sources' => $ctx['sources'], 'quota' => Quota::status($fresh, $wsId), 'stopped' => $stopped,
             'model' => $model['name'], 'user_message_id' => $userMessageId, 'created_at' => Util::now()];
     }
 

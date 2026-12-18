@@ -207,6 +207,15 @@ def main():
     order = next((o for o in store.get('orders', []) if o['invoice_number'] == number), {})
     check(order.get('status') == 'paid' and order.get('voucher') == vcode and store['wallet']['balance'] >= pack['tokens'], 'pesanan lunas & saldo token di Toko', order)
 
+    # dasbor member & kuota sidebar mencerminkan kuota paket workspace + token tambahan
+    code, d = U.call('member_dashboard')
+    check(code == 200 and d['subscription']['plan_code'] == 'free' and d['plan_tokens']['limit'] == 100000
+          and d['wallet']['balance'] >= pack['tokens'] and len(d['daily']) == 30
+          and any(i['invoice_number'] == number and i['status'] == 'paid' for i in d['invoices'])
+          and next(f for f in d['features'] if f['key'] == 'api_access')['enabled'] is False, 'dasbor member', d)
+    code, q = U.call('token_status')
+    check(code == 200 and q.get('workspace', {}).get('limit') == 100000 and q['workspace']['wallet'] >= pack['tokens'], 'kuota sidebar: paket workspace', q)
+
     # batas per workspace: voucher yang sama untuk paket lain di workspace ini ditolak
     code, j = U.call('store_buy_tokens', {'pack_code': next((p['code'] for p in store['packs'] if p['code'] != pack['code']), pack['code']), 'voucher': vcode})
     check(code == 422 and 'workspace' in j.get('error', ''), 'voucher dibatasi 1× per workspace', j)

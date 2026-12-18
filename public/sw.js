@@ -1,7 +1,7 @@
 /* Service worker Chat AI: cache cangkang statis, navigasi network-first dengan fallback offline.
  * API (?action=…), layanan /v1, webhook, metrics, pratinjau, dan unduhan TIDAK pernah di-cache. */
 'use strict';
-const VERSION = 'chatai-v7';
+const VERSION = 'chatai-v8';
 const SHELL = ['/offline.html', '/landing.css', '/style.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png',
   '/assets/fontawesome/css/fontawesome.min.css?v=6.7.2', '/assets/fontawesome/css/solid.min.css?v=6.7.2'];
 

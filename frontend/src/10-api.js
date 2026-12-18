@@ -112,7 +112,8 @@ async function renderApiPage(container) {
   const defaultModel = (data.models.find((m) => m.is_default) || data.models[0] || { name: 'auto' }).name;
   const createBtn = btn('Buat API key', { icon: 'plus', class: 'primary', disabled: Boolean(blocked) || activeKeys.length >= data.limits.max_keys, onClick: () => createApiKeyDialog(data) });
 
-  const planText = data.plan.limit === null ? fmtNum(data.plan.used) + ' request bulan ini · tanpa batas paket'
+  const planText = !data.plan.enabled ? 'Belum termasuk paket ini' + (credit ? ' · request dibayar dari saldo API' : '')
+    : data.plan.limit === null ? fmtNum(data.plan.used) + ' request bulan ini · tanpa batas paket'
     : fmtNum(data.plan.used) + ' / ' + fmtNum(data.plan.limit) + ' request bulan ini';
   const notices = [];
   if (blocked === 'service') notices.push(callout('warning', 'triangle-exclamation', 'Layanan API dinonaktifkan', 'Admin sedang menonaktifkan layanan API. API key yang ada tidak dapat dipakai sementara.'));

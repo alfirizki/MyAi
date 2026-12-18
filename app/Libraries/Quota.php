@@ -39,8 +39,13 @@ final class Quota
     }
 
     /** Status kuota. Admin mendapat angka lengkap; user mendapat persentase. */
-    public static function status(array $user): array
+    public static function status(array $user, ?int $workspaceId = null): array
     {
+        $ws = null;
+        if ($workspaceId) {
+            // Kuota token paket workspace + token tambahan: batas yang benar-benar berlaku bagi member.
+            $ws = TokenWallet::plan($workspaceId) + ['wallet' => TokenWallet::balance($workspaceId)];
+        }
         $usage = self::usedThisMonth((int) $user['id']);
         $limit = (int) ($user['monthly_token_limit'] ?? 0);
         $inflight = db_connect()->table('token_inflight')->where('user_id', $user['id'])->countAllResults() > 0;
@@ -59,13 +64,13 @@ final class Quota
         if ($user['role'] === 'admin') {
             $full['monthly_token_limit'] = $limit;
 
-            return $full;
+            return $full + ($ws ? ['workspace' => $ws] : []);
         }
         if (! $limit) {
-            return ['state' => 'unlimited', 'blocked' => false];
+            return ['state' => 'unlimited', 'blocked' => false] + ($ws ? ['workspace' => $ws] : []);
         }
 
-        return ['state' => 'available', 'percentage' => round(min(100, $usage['used'] / $limit * 100), 1), 'blocked' => $full['blocked']];
+        return ['state' => 'available', 'percentage' => round(min(100, $usage['used'] / $limit * 100), 1), 'blocked' => $full['blocked']] + ($ws ? ['workspace' => $ws] : []);
     }
 
     /**

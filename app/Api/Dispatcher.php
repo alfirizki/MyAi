@@ -120,6 +120,7 @@ final class Dispatcher
         'admin_api_key_revoke'          => [ApiKeyApi::class, 'adminRevoke', 'admin', 'POST'],
         'admin_credit_adjust'           => [ApiKeyApi::class, 'adminCreditAdjust', 'admin', 'POST'],
         'store_overview'                => [StoreApi::class, 'overview', 'user', 'POST'],
+        'member_dashboard'              => [DashboardApi::class, 'member', 'user', 'POST'],
         'store_buy_tokens'              => [StoreApi::class, 'buyTokens', 'user', 'POST'],
         'store_voucher_check'           => [StoreApi::class, 'voucherCheck', 'user', 'POST'],
         'billing_receipt'               => [BillingApi::class, 'receipt', 'user', 'POST'],

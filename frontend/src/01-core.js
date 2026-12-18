@@ -425,6 +425,12 @@ async function mailStatus(force = false) {
 
 /** Menormalkan bentuk kuota (token_status / result.quota). */
 function normalizeQuota(value) {
+  const q = normalizeQuotaBase(value);
+  const w = value?.workspace;
+  if (w) q.ws = { limit: w.limit === null || w.limit === undefined ? null : Number(w.limit), used: Number(w.used) || 0, remaining: w.remaining === null || w.remaining === undefined ? null : Number(w.remaining), wallet: Number(w.wallet) || 0 };
+  return q;
+}
+function normalizeQuotaBase(value) {
   if (!value) return { known: false };
   if (value.state) {
     if (value.state === 'unlimited') return { known: true, unlimited: true };
@@ -487,7 +493,7 @@ function adminPath(page) {
 }
 function viewFromUrl() {
   const view = new URL(location.href).searchParams.get('view');
-  return ['akun', 'workspace', 'api', 'toko'].includes(view) ? view : null;
+  return ['akun', 'workspace', 'api', 'toko', 'dasbor'].includes(view) ? view : null;
 }
 function uuidFromUrl() {
   const value = new URL(location.href).searchParams.get('conversation');

@@ -53,7 +53,7 @@ async function mountChat() {
   const wsButton = h('button', { type: 'button', class: 'ws-switch', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   const convScroll = h('nav', { class: 'conv-scroll', 'aria-label': 'Riwayat percakapan' });
   const searchInput = input('search', { placeholder: 'Cari percakapan…', 'aria-label': 'Cari percakapan', autocomplete: 'off' });
-  const quotaBox = h('div', { class: 'quota', role: 'status', 'aria-live': 'polite' });
+  const quotaBox = h('button', { type: 'button', class: 'quota', title: 'Buka Dasbor saya', 'aria-live': 'polite', onclick: () => navigate('/?view=dasbor') });
   const userChip = h('button', { type: 'button', class: 'user-chip', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
     avatar(state.user.email),
     h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: state.user.role === 'admin' ? 'Administrator' : 'Pengguna' })),
@@ -174,6 +174,7 @@ async function mountChat() {
     openMenu(userChip, [
       { head: { title: state.user.email, sub: state.user.role === 'admin' ? 'Administrator' : 'Pengguna' } },
       { sep: true },
+      { label: 'Dasbor saya', icon: 'chart-pie', onClick: () => navigate('/?view=dasbor') },
       { label: 'Pengaturan akun', icon: 'user-gear', onClick: () => navigate('/?view=akun') },
       { label: 'Toko · beli paket & token', icon: 'store', onClick: () => navigate('/?view=toko') },
       { label: 'Kelola workspace', icon: 'users', onClick: () => navigate('/?view=workspace') },
@@ -195,6 +196,21 @@ async function mountChat() {
     const meter = h('div', { class: 'meter' }, h('i'));
     let value = 'Tidak tersedia';
     let sub = 'Bulan berjalan (UTC)';
+    const ws = q.ws;
+    const personal = q.known && !q.unlimited;
+    if (!personal && ws && ws.limit !== null) {
+      // Batas yang berlaku: kuota token paket workspace (+ token tambahan dari Toko).
+      const left = ws.remaining + ws.wallet;
+      value = fmtCompact(left) + ' tersisa';
+      const pct = ws.used / Math.max(1, ws.limit) * 100;
+      meter.firstChild.style.width = Math.min(100, pct) + '%';
+      if (left <= 0 || pct >= 90) meter.classList.add('danger'); else if (pct >= 70) meter.classList.add('warn');
+      sub = ws.remaining <= 0 && ws.wallet > 0 ? 'Kuota paket habis · memakai token tambahan'
+        : 'Paket ' + fmtCompact(ws.used) + ' / ' + fmtCompact(ws.limit) + (ws.wallet > 0 ? ' · +' + fmtCompact(ws.wallet) + ' tambahan' : '');
+      quotaBox.replaceChildren(h('div', { class: 'quota-head' }, h('span', null, icon('gauge-high'), ' Kuota token'), h('strong', { text: value })), meter, h('small', { text: sub }));
+      if (left <= 0) setStatus('warn', 'Kuota token paket workspace bulan ini habis. Beli paket token di Toko atau tingkatkan paket.');
+      return;
+    }
     if (q.known && q.unlimited) {
       value = 'Tak terbatas';
       meter.hidden = true;
