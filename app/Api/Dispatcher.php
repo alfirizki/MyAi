@@ -1,0 +1,180 @@
+<?php
+
+namespace App\Api;
+
+use App\Libraries\ApiException;
+use App\Libraries\Auth;
+use App\Libraries\Csrf;
+use App\Libraries\Ops;
+use App\Libraries\Util;
+use CodeIgniter\HTTP\IncomingRequest;
+use CodeIgniter\HTTP\ResponseInterface;
+
+/**
+ * Router API `?action=...` (kontrak identik dengan frontend).
+ * - GET hanya untuk session & mail_status; aksi lain wajib POST + header X-CSRF-Token.
+ * - Akses: public | user | admin.
+ */
+final class Dispatcher
+{
+    /** action => [class, method, access, http] */
+    private const ROUTES = [
+        'session'                       => [AuthApi::class, 'session', 'public', 'GET'],
+        'mail_status'                   => [AuthApi::class, 'mailStatus', 'public', 'GET'],
+        'login'                         => [AuthApi::class, 'login', 'public', 'POST'],
+        'register'                      => [AuthApi::class, 'register', 'public', 'POST'],
+        'logout'                        => [AuthApi::class, 'logout', 'public', 'POST'],
+        'totp_challenge'                => [AuthApi::class, 'totpChallenge', 'public', 'POST'],
+        'password_reset_request'        => [AuthApi::class, 'passwordResetRequest', 'public', 'POST'],
+        'password_reset'                => [AuthApi::class, 'passwordReset', 'public', 'POST'],
+        'email_verify'                  => [AuthApi::class, 'emailVerify', 'public', 'POST'],
+        'email_verify_request'          => [AuthApi::class, 'emailVerifyRequest', 'user', 'POST'],
+        'password_change'               => [AuthApi::class, 'passwordChange', 'user', 'POST'],
+
+        'totp_status'                   => [SecurityApi::class, 'totpStatus', 'user', 'POST'],
+        'totp_begin'                    => [SecurityApi::class, 'totpBegin', 'user', 'POST'],
+        'totp_qr'                       => [SecurityApi::class, 'totpQr', 'user', 'POST'],
+        'totp_enable'                   => [SecurityApi::class, 'totpEnable', 'user', 'POST'],
+        'totp_disable'                  => [SecurityApi::class, 'totpDisable', 'user', 'POST'],
+        'session_devices'               => [SecurityApi::class, 'sessionDevices', 'user', 'POST'],
+        'session_revoke'                => [SecurityApi::class, 'sessionRevoke', 'user', 'POST'],
+        'session_revoke_all'            => [SecurityApi::class, 'sessionRevokeAll', 'user', 'POST'],
+        'login_history'                 => [SecurityApi::class, 'loginHistory', 'user', 'POST'],
+        'account_export'                => [SecurityApi::class, 'accountExport', 'user', 'POST'],
+        'account_delete'                => [SecurityApi::class, 'accountDelete', 'user', 'POST'],
+
+        'list'                          => [ChatApi::class, 'list', 'user', 'POST'],
+        'messages'                      => [ChatApi::class, 'messages', 'user', 'POST'],
+        'delete'                        => [ChatApi::class, 'delete', 'user', 'POST'],
+        'chat'                          => [ChatApi::class, 'chat', 'user', 'POST'],
+        'chat_stream'                   => [ChatApi::class, 'chatStream', 'user', 'POST'],
+        'skill_list'                    => [ChatApi::class, 'skills', 'user', 'POST'],
+        'conversation_update'           => [ChatApi::class, 'conversationUpdate', 'user', 'POST'],
+        'conversation_share_create'     => [ChatApi::class, 'shareCreate', 'user', 'POST'],
+        'conversation_share_revoke'     => [ChatApi::class, 'shareRevoke', 'user', 'POST'],
+        'attachment_upload'             => [ChatApi::class, 'attachmentUpload', 'user', 'POST'],
+        'document_download'             => [ChatApi::class, 'documentDownload', 'user', 'POST'],
+        'token_status'                  => [ChatApi::class, 'tokenStatus', 'user', 'POST'],
+
+        'workspace_list'                => [WorkspaceApi::class, 'list', 'user', 'POST'],
+        'workspace_create'              => [WorkspaceApi::class, 'create', 'user', 'POST'],
+        'workspace_switch'              => [WorkspaceApi::class, 'switch', 'user', 'POST'],
+        'workspace_members'             => [WorkspaceApi::class, 'members', 'user', 'POST'],
+        'workspace_member_update'       => [WorkspaceApi::class, 'memberUpdate', 'user', 'POST'],
+        'workspace_invite_create'       => [WorkspaceApi::class, 'inviteCreate', 'user', 'POST'],
+        'workspace_invite_accept'       => [WorkspaceApi::class, 'inviteAccept', 'user', 'POST'],
+        'billing_workspace_status'      => [WorkspaceApi::class, 'billingStatus', 'user', 'POST'],
+        'billing_checkout'              => [BillingApi::class, 'checkout', 'user', 'POST'],
+        'billing_invoice_status'        => [BillingApi::class, 'invoiceStatus', 'user', 'POST'],
+        'admin_plan_save'               => [BillingApi::class, 'planSave', 'admin', 'POST'],
+        'admin_subscription_set'        => [BillingApi::class, 'subscriptionSet', 'admin', 'POST'],
+
+        'admin_list'                    => [AdminApi::class, 'list', 'admin', 'POST'],
+        'user_update'                   => [AdminApi::class, 'userUpdate', 'admin', 'POST'],
+        'token_limit_set'               => [AdminApi::class, 'tokenLimitSet', 'admin', 'POST'],
+        'admin_password_reset'          => [AdminApi::class, 'passwordReset', 'admin', 'POST'],
+        'provider_save'                 => [AdminApi::class, 'providerSave', 'admin', 'POST'],
+        'provider_sync'                 => [AdminApi::class, 'providerSync', 'admin', 'POST'],
+        'model_active'                  => [AdminApi::class, 'modelActive', 'admin', 'POST'],
+        'model_default'                 => [AdminApi::class, 'modelDefault', 'admin', 'POST'],
+        'token_report'                  => [AdminApi::class, 'tokenReport', 'admin', 'POST'],
+        'admin_audit'                   => [AdminApi::class, 'audit', 'admin', 'POST'],
+        'admin_health'                  => [AdminApi::class, 'health', 'admin', 'POST'],
+        'admin_backup_migration_status' => [AdminApi::class, 'backupMigrationStatus', 'admin', 'POST'],
+        'admin_token_inflight'          => [AdminApi::class, 'tokenInflight', 'admin', 'POST'],
+        'billing_status'                => [AdminApi::class, 'billingStatus', 'admin', 'POST'],
+
+        'admin_settings'                => [OpsApi::class, 'settingsGet', 'admin', 'POST'],
+        'admin_settings_save'           => [OpsApi::class, 'settingsSave', 'admin', 'POST'],
+        'admin_test_email'              => [OpsApi::class, 'testEmail', 'admin', 'POST'],
+        'admin_metrics'                 => [OpsApi::class, 'metrics', 'admin', 'POST'],
+        'admin_backup_create'           => [OpsApi::class, 'backupCreate', 'admin', 'POST'],
+        'admin_restore_test'            => [OpsApi::class, 'restoreTest', 'admin', 'POST'],
+        'admin_verify'                  => [OpsApi::class, 'verify', 'admin', 'POST'],
+        'admin_alert_test'              => [OpsApi::class, 'alertTest', 'admin', 'POST'],
+        'admin_readiness'               => [OpsApi::class, 'readiness', 'admin', 'POST'],
+        'admin_skill_list'              => [AdminApi::class, 'skillList', 'admin', 'POST'],
+        'admin_skill_save'              => [AdminApi::class, 'skillSave', 'admin', 'POST'],
+    ];
+
+    /** Aksi yang tetap boleh saat maintenance (agar admin bisa melihat status). */
+    private const MAINTENANCE_ALLOW = ['session', 'mail_status', 'login', 'logout', 'totp_challenge', 'admin_health', 'admin_backup_migration_status'];
+
+    public static function handle(IncomingRequest $request, ResponseInterface $response, string $action): ResponseInterface
+    {
+        $start = microtime(true);
+        $cid = Util::correlationId();
+        $response->setHeader('X-Correlation-ID', $cid)->setHeader('Cache-Control', 'no-store');
+        $status = 200;
+        try {
+            $route = self::ROUTES[$action] ?? null;
+            if (! $route) {
+                throw new ApiException('Tidak ditemukan.', 404);
+            }
+            [$class, $method, $access, $http] = $route;
+            if ($request->getMethod() !== $http) {
+                throw new ApiException('Metode tidak diizinkan.', 405);
+            }
+            if ($http === 'POST' && ! Csrf::verify((string) $request->getHeaderLine('X-CSRF-Token'))) {
+                throw new ApiException('Sesi keamanan kedaluwarsa. Muat ulang halaman.', 403, ['csrf' => Csrf::token()]);
+            }
+            $user = null;
+            if ($access !== 'public') {
+                $user = Auth::user();
+                if (! $user) {
+                    throw new ApiException('Silakan masuk terlebih dahulu.', 401);
+                }
+                if ($access === 'admin' && $user['role'] !== 'admin') {
+                    throw new ApiException('Akses khusus admin.', 403);
+                }
+            }
+            if (Ops::maintenance() && ! in_array($action, self::MAINTENANCE_ALLOW, true) && ($user['role'] ?? (Auth::user()['role'] ?? null)) !== 'admin') {
+                throw new ApiException('Layanan sedang dalam pemeliharaan. Coba beberapa saat lagi.', 503);
+            }
+            $input = [];
+            if ($http === 'POST' && str_contains(strtolower($request->getHeaderLine('Content-Type')), 'application/json')) {
+                $raw = (string) $request->getBody();
+                if (strlen($raw) > 1_000_000) {
+                    throw new ApiException('Permintaan terlalu besar.', 413);
+                }
+                $input = $raw === '' ? [] : json_decode($raw, true);
+                if (! is_array($input)) {
+                    throw new ApiException('JSON tidak valid.', 400);
+                }
+            } elseif ($http === 'GET') {
+                $input = $request->getGet();
+            }
+            $result = (new $class($request, $input))->{$method}();
+            if ($result instanceof ResponseInterface) {
+                self::log($action, $result->getStatusCode(), $start, $cid);
+
+                return $result;
+            }
+            $body = $result;
+        } catch (ApiException $e) {
+            $status = $e->status();
+            $body = ['error' => $e->getMessage()] + $e->extra();
+            if ($status === 429 && isset($body['retry_after'])) {
+                $response->setHeader('Retry-After', (string) $body['retry_after']);
+            }
+        } catch (\Throwable $e) {
+            $status = 500;
+            log_message('error', '[api] {cid} {action}: {msg} @ {file}:{line}', ['cid' => $cid, 'action' => $action, 'msg' => $e->getMessage(), 'file' => $e->getFile(), 'line' => $e->getLine()]);
+            $body = ['error' => 'Terjadi kesalahan pada server. Kode referensi: ' . $cid, 'correlation_id' => $cid];
+        }
+        self::log($action, $status, $start, $cid);
+
+        return $response->setStatusCode($status)->setContentType('application/json', 'utf-8')
+            ->setBody(json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+
+    /** Log terstruktur (JSON per baris) untuk observability: action, status, durasi, correlation id. */
+    private static function log(string $action, int $status, float $start, string $cid): void
+    {
+        \App\Libraries\Metrics::record(isset(self::ROUTES[$action]) ? $action : 'unknown', $status, (microtime(true) - $start) * 1000);
+        log_message($status >= 500 ? 'error' : 'info', json_encode([
+            'type' => 'api', 'action' => mb_substr($action, 0, 60), 'status' => $status,
+            'ms' => round((microtime(true) - $start) * 1000, 1), 'cid' => $cid, 'uid' => session()->get('uid'),
+        ]));
+    }
+}

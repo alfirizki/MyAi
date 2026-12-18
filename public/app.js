@@ -1,0 +1,3356 @@
+/*! Chat AI UI — dibangun 2026-12-10T07:11:04Z dari frontend/src/. Jangan edit langsung. */
+(() => {
+/* =========================================================================
+ * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
+ * Patuh CSP: script-src 'self', style-src 'self', img-src 'self'.
+ *  - Tidak memakai innerHTML untuk konten dinamis.
+ *  - Tidak memakai atribut style (hanya CSSOM element.style.*).
+ *  - Gambar/PDF hasil AI dimuat sebagai blob: (img-src & frame-src mengizinkan blob:).
+ * ========================================================================= */
+'use strict';
+
+/* ---------------------------------------------------------------- config */
+
+/**
+ * Endpoint opsional yang belum dipakai UI lama. Backend sudah punya kolom
+ * `pinned`/`archived` dan migrasi "expiring snapshot shares", tetapi nama
+ * action-nya belum terverifikasi. Sesuaikan nama di sini bila berbeda —
+ * jika server menjawab 404 "Tidak ditemukan.", UI menampilkan pesan
+ * "belum tersedia" tanpa merusak fitur lain.
+ */
+const OPTIONAL_ACTIONS = Object.freeze({
+  conversationUpdate: 'conversation_update', // {uuid, title?, pinned?, archived?}
+  shareCreate: 'conversation_share_create',  // {uuid, ttl_seconds} -> {share:{url|token, expires_at}}
+  shareRevoke: 'conversation_share_revoke',  // {uuid}
+  accountExport: 'account_export',           // {} -> JSON / file
+  accountDelete: 'account_delete',           // {current_password}
+});
+
+const ATTACHMENT_MAX_FILES = 5;
+const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+const ATTACHMENT_MAX_TOTAL_BYTES = 25 * 1024 * 1024;
+const ATTACHMENT_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.bmp,.avif';
+const ATTACHMENT_EXTENSIONS = new Set(ATTACHMENT_ACCEPT.split(','));
+const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.avif']);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MIN_PASSWORD = 12;
+
+const DOC_FORMATS = [
+  ['', 'Chat biasa', 'comment'],
+  ['txt', 'Dokumen TXT', 'file-lines'],
+  ['docx', 'Dokumen Word (DOCX)', 'file-word'],
+  ['xlsx', 'Spreadsheet (XLSX)', 'file-excel'],
+  ['pptx', 'Presentasi (PPTX)', 'file-powerpoint'],
+  ['pdf', 'Dokumen PDF', 'file-pdf'],
+  ['html', 'Halaman HTML (pratinjau)', 'file-code'],
+];
+
+const ADMIN_ROUTES = Object.freeze({
+  '/dashboard': 'overview',
+  '/dashboard/pengguna': 'users',
+  '/dashboard/laporan-token': 'report',
+  '/dashboard/provider': 'providers',
+  '/dashboard/model': 'models',
+  '/dashboard/billing': 'billing',
+  '/dashboard/audit': 'audit',
+  '/dashboard/sistem': 'system',
+  '/dashboard/skill': 'skills',
+  '/dashboard/pengaturan-akun': 'account',
+});
+
+/* ---------------------------------------------------------------- state */
+
+const state = {
+  csrf: '',
+  user: null,
+  mail: null,       // hasil mail_status (cache)
+  adminData: null,  // hasil admin_list (cache)
+  app: null,        // {name, registration_open} dari session
+};
+
+const appRoot = document.querySelector('#app');
+
+/* ---------------------------------------------------------------- DOM helpers */
+
+const PROP_KEYS = new Set(['value', 'checked', 'disabled', 'hidden', 'selected', 'multiple', 'readOnly', 'required', 'rows', 'type', 'accept', 'min', 'max', 'step', 'placeholder', 'autocomplete', 'inputMode', 'maxLength', 'tabIndex', 'id', 'name', 'htmlFor', 'title', 'href', 'download', 'open']);
+
+/** h('div', {class, text, onclick, 'aria-label'}, ...children) */
+function h(tag, props, ...children) {
+  const node = document.createElement(tag);
+  if (props) {
+    for (const [key, value] of Object.entries(props)) {
+      if (value === null || value === undefined || value === false) continue;
+      if (key === 'style') throw Error('Atribut style tidak diizinkan (CSP).');
+      if (key === 'class') node.className = value;
+      else if (key === 'text') node.textContent = value;
+      else if (key === 'dataset') Object.assign(node.dataset, value);
+      else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2), value);
+      else if (PROP_KEYS.has(key)) node[key] = value;
+      else node.setAttribute(key, value === true ? '' : String(value));
+    }
+  }
+  appendKids(node, children);
+  return node;
+}
+
+function appendKids(node, children) {
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function icon(name, cls = '') {
+  return h('i', { class: 'fa-solid fa-' + name + ' ui-icon ' + cls, 'aria-hidden': 'true' });
+}
+
+/** Tombol standar. opts: {icon, class, onClick, title, type, label (aria)} */
+function btn(label, opts = {}) {
+  const node = h('button', {
+    type: opts.type || 'button',
+    class: 'btn ' + (opts.class || ''),
+    title: opts.title,
+    'aria-label': opts.ariaLabel,
+    disabled: opts.disabled,
+  }, opts.icon ? icon(opts.icon) : null, label ? h('span', { text: label }) : null);
+  if (opts.onClick) node.addEventListener('click', (event) => runBusy(node, () => opts.onClick(event)));
+  return node;
+}
+
+function iconBtn(name, label, onClick, cls = '') {
+  const node = h('button', { type: 'button', class: 'icon-btn ' + cls, 'aria-label': label, title: label }, icon(name));
+  if (onClick) node.addEventListener('click', (event) => runBusy(node, () => onClick(event)));
+  return node;
+}
+
+/** Menjalankan aksi async dengan status loading + error toast. */
+async function runBusy(button, fn) {
+  if (button.classList.contains('is-loading')) return;
+  const wasDisabled = button.disabled;
+  button.classList.add('is-loading');
+  button.disabled = true;
+  try {
+    return await fn();
+  } catch (error) {
+    reportError(error);
+  } finally {
+    if (button.isConnected) {
+      button.classList.remove('is-loading');
+      button.disabled = wasDisabled;
+    }
+  }
+}
+
+function reportError(error) {
+  if (!error) return;
+  if (error.status === 401 && state.user) {
+    state.user = null;
+    toast('Sesi berakhir. Silakan masuk kembali.', 'warning');
+    showAuth('login');
+    return;
+  }
+  console.error(error);
+  toast(error.message || String(error), 'error');
+}
+
+function field(label, input, hint) {
+  return h('label', { class: 'field' }, h('span', { text: label }), input, hint ? h('small', { text: hint }) : null);
+}
+
+function input(type = 'text', props = {}) {
+  return h('input', Object.assign({ type }, props));
+}
+
+function passwordInput(props = {}) {
+  const inp = input('password', Object.assign({ autocomplete: 'current-password' }, props));
+  const toggle = iconBtn('eye', 'Tampilkan kata sandi', () => {
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    toggle.replaceChildren(icon(show ? 'eye-slash' : 'eye'));
+    toggle.setAttribute('aria-label', show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+  }, 'sm');
+  const wrap = h('div', { class: 'input-wrap has-action' }, inp, toggle);
+  wrap.input = inp;
+  return wrap;
+}
+
+function selectEl(options, value, props = {}) {
+  const node = h('select', props);
+  for (const opt of options) {
+    const [val, label] = Array.isArray(opt) ? opt : [opt, opt];
+    node.append(h('option', { value: String(val), text: label, selected: String(val) === String(value) }));
+  }
+  return node;
+}
+
+function switchEl(checked, onChange, label, props = {}) {
+  const inp = h('input', { type: 'checkbox', checked: Boolean(checked), disabled: props.disabled, 'aria-label': props.ariaLabel || label });
+  const node = h('label', { class: 'switch', title: props.title }, inp, h('span', { class: 'track' }), label ? h('span', { text: label }) : null);
+  if (onChange) inp.addEventListener('change', async () => {
+    inp.disabled = true;
+    try { await onChange(inp.checked); } catch (error) { inp.checked = !inp.checked; reportError(error); }
+    finally { if (!props.disabled) inp.disabled = false; }
+  });
+  node.input = inp;
+  return node;
+}
+
+function badge(text, tone = '', plain = false) {
+  return h('span', { class: 'badge ' + tone + (plain ? ' plain' : ''), text });
+}
+
+function callout(tone, iconName, title, text) {
+  return h('div', { class: 'callout ' + tone }, icon(iconName), h('div', null, title ? h('strong', { text: title }) : null, text ? h('span', { text }) : null));
+}
+
+function emptyState(iconName, title, text, action) {
+  return h('div', { class: 'empty-state' }, icon(iconName), h('strong', { text: title }), text ? h('span', { text }) : null, action || null);
+}
+
+function card(title, desc, body, headExtra) {
+  return h('section', { class: 'card' },
+    title ? h('div', { class: 'card-head' }, h('div', null, h('h2', { text: title }), desc ? h('p', { text: desc }) : null), headExtra || null) : null,
+    h('div', { class: 'card-body' }, body));
+}
+
+function skeletonRows(count = 3) {
+  return h('div', { class: 'stack' }, Array.from({ length: count }, () => h('div', { class: 'skeleton' })));
+}
+
+function table(columns, rows, opts = {}) {
+  const thead = h('thead', null, h('tr', null, columns.map((col) => h('th', { class: col.num ? 'num' : '', text: col.label }))));
+  const tbody = h('tbody', null, rows.map((row) => h('tr', null, columns.map((col) => {
+    const value = col.render ? col.render(row) : row[col.key];
+    return h('td', { class: col.num ? 'num' : '' }, value === null || value === undefined || value === '' ? '—' : value);
+  }))));
+  const tbl = h('table', { class: 'table' }, thead, tbody);
+  if (opts.footer) tbl.append(h('tfoot', null, h('tr', null, opts.footer.map((cell, i) => h('td', { class: columns[i]?.num ? 'num' : '' }, cell)))));
+  return h('div', { class: 'table-wrap' }, tbl);
+}
+
+/* ---------------------------------------------------------------- format */
+
+const nf = new Intl.NumberFormat('id-ID');
+function fmtNum(value) {
+  if (value === null || value === undefined || value === '') return 'Tidak tersedia';
+  const n = Number(value);
+  return Number.isFinite(n) ? nf.format(n) : String(value);
+}
+function fmtCompact(value) {
+  const n = Number(value) || 0;
+  return new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+}
+function fmtBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 1) return '0 B';
+  const units = ['B', 'KiB', 'MiB', 'GiB'];
+  const level = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  return (bytes / 1024 ** level).toLocaleString('id-ID', { maximumFractionDigits: level ? 1 : 0 }) + ' ' + units[level];
+}
+function toDate(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number' || /^\d+$/.test(String(value))) return new Date(Number(value) * 1000);
+  // "2026-12-10 03:42:32" dianggap UTC
+  const text = String(value);
+  const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(text) ? text.replace(' ', 'T') + 'Z' : text;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+function fmtDate(value, withTime = true) {
+  const date = toDate(value);
+  if (!date) return '—';
+  return date.toLocaleString('id-ID', withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' });
+}
+function relTime(value) {
+  const date = toDate(value);
+  if (!date) return '—';
+  const diff = (date.getTime() - Date.now()) / 1000;
+  const rtf = new Intl.RelativeTimeFormat('id-ID', { numeric: 'auto' });
+  const steps = [[60, 'second'], [3600, 'minute'], [86400, 'hour'], [604800, 'day'], [2629800, 'week'], [31557600, 'month'], [Infinity, 'year']];
+  const div = { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2629800, year: 31557600 };
+  for (const [limit, unit] of steps) if (Math.abs(diff) < limit) return rtf.format(Math.round(diff / div[unit]), unit);
+  return fmtDate(value);
+}
+function fmtMoney(minor, currency = 'IDR') {
+  const n = Number(minor) || 0;
+  const digits = currency === 'IDR' ? 0 : 2;
+  const amount = currency === 'IDR' ? n : n / 100;
+  try { return new Intl.NumberFormat('id-ID', { style: 'currency', currency, maximumFractionDigits: digits }).format(amount); }
+  catch { return currency + ' ' + nf.format(amount); }
+}
+function initials(email) {
+  const name = String(email || '?').split('@')[0].replace(/[^a-z0-9]+/gi, ' ').trim();
+  const parts = name.split(' ').filter(Boolean);
+  return ((parts[0]?.[0] || '?') + (parts[1]?.[0] || '')).toUpperCase();
+}
+function avatar(email, size = '') {
+  let hash = 0;
+  for (const ch of String(email)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return h('span', { class: 'avatar ' + size + ' c' + (hash % 5), 'aria-hidden': 'true', text: initials(email) });
+}
+function parseDevice(ua) {
+  const text = String(ua || '');
+  if (!text) return { name: 'Perangkat tidak dikenal', icon: 'question' };
+  if (/^curl\//i.test(text)) return { name: 'cURL (skrip/CLI)', icon: 'terminal' };
+  const browser = /Edg\//.test(text) ? 'Edge' : /OPR\//.test(text) ? 'Opera' : /Firefox\//.test(text) ? 'Firefox' : /Chrome\//.test(text) ? 'Chrome' : /Safari\//.test(text) ? 'Safari' : 'Browser';
+  const os = /Windows/.test(text) ? 'Windows' : /Android/.test(text) ? 'Android' : /iPhone|iPad/.test(text) ? 'iOS' : /Mac OS X/.test(text) ? 'macOS' : /Linux/.test(text) ? 'Linux' : 'OS tidak dikenal';
+  const mobile = /Android|iPhone|iPad|Mobile/.test(text);
+  return { name: browser + ' · ' + os, icon: mobile ? 'mobile-screen' : 'desktop' };
+}
+function passwordScore(value) {
+  if (!value) return 0;
+  let score = value.length >= MIN_PASSWORD ? 1 : 0;
+  if (score && /[a-z]/.test(value) && /[A-Z]/.test(value)) score++;
+  if (score && /\d/.test(value)) score++;
+  if (score && /[^A-Za-z0-9]/.test(value) && value.length >= 14) score++;
+  return Math.max(value.length ? 1 : 0, score);
+}
+function pwMeter(inputEl) {
+  const meter = h('div', { class: 'pw-meter', dataset: { score: '0' }, 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'));
+  inputEl.addEventListener('input', () => { meter.dataset.score = String(passwordScore(inputEl.value)); });
+  return meter;
+}
+function debounce(fn, ms = 200) {
+  let timer;
+  return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); };
+}
+async function copyText(text, message = 'Disalin ke clipboard.') {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(message, 'success');
+  } catch {
+    toast('Tidak dapat menyalin otomatis. Salin secara manual.', 'warning');
+  }
+}
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = h('a', { href: url, download: filename });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+/* ---------------------------------------------------------------- API */
+
+async function parseApiResponse(response) {
+  const raw = await response.text();
+  let result;
+  try {
+    result = JSON.parse(raw);
+  } catch {
+    const status = response.status + (response.statusText ? ' ' + response.statusText : '');
+    throw Error('Respons server bukan JSON (HTTP ' + status + '). Permintaan mungkin diblokir oleh server perantara.');
+  }
+  if (!response.ok) {
+    const error = Error(result.error || 'Terjadi kesalahan (HTTP ' + response.status + ').');
+    error.status = response.status;
+    error.data = result;
+    throw error;
+  }
+  return result;
+}
+
+async function api(action, data) {
+  const get = action === 'session' || action === 'mail_status';
+  const response = await fetch('?action=' + encodeURIComponent(action), {
+    method: get ? 'GET' : 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': state.csrf },
+    body: get ? undefined : JSON.stringify(data || {}),
+  });
+  const result = await parseApiResponse(response);
+  if (result && typeof result.csrf === 'string' && result.csrf) state.csrf = result.csrf;
+  return result;
+}
+
+/** Untuk endpoint opsional: 404 "Tidak ditemukan." → pesan fitur belum tersedia. */
+async function apiOptional(key, data) {
+  const action = OPTIONAL_ACTIONS[key];
+  try {
+    return await api(action, data);
+  } catch (error) {
+    if (error.status === 404 && /^Tidak ditemukan\.?$/.test(error.message)) {
+      const unavailable = Error('Fitur ini belum tersedia di server (action "' + action + '").');
+      unavailable.unavailable = true;
+      throw unavailable;
+    }
+    throw error;
+  }
+}
+
+async function apiBlob(action, data) {
+  const response = await fetch('?action=' + encodeURIComponent(action), {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': state.csrf },
+    body: JSON.stringify(data || {}),
+  });
+  if (!response.ok) await parseApiResponse(response);
+  return response;
+}
+
+async function uploadAttachment(file) {
+  const data = new FormData();
+  data.append('files[]', file, file.name);
+  const response = await fetch('?action=attachment_upload', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'X-CSRF-Token': state.csrf },
+    body: data,
+  });
+  const result = await parseApiResponse(response);
+  if (!Array.isArray(result.attachments) || result.attachments.length !== 1) throw Error('Respons upload lampiran tidak valid.');
+  return result.attachments[0];
+}
+
+async function mailStatus(force = false) {
+  if (!state.mail || force) {
+    try { state.mail = await api('mail_status'); }
+    catch { state.mail = { status: 'unknown' }; }
+  }
+  return state.mail;
+}
+
+/** Menormalkan bentuk kuota (token_status / result.quota). */
+function normalizeQuota(value) {
+  if (!value) return { known: false };
+  if (value.state) {
+    if (value.state === 'unlimited') return { known: true, unlimited: true };
+    if (value.state === 'available' && Number.isFinite(Number(value.percentage))) return { known: true, pct: Number(value.percentage), blocked: Boolean(value.blocked) };
+    return { known: false };
+  }
+  if (Object.prototype.hasOwnProperty.call(value, 'monthly_token_limit')) {
+    const limit = Number(value.monthly_token_limit) || 0;
+    if (!limit) return { known: true, unlimited: true, used: value.used_tokens, month: value.month };
+    if (Number(value.unavailable_requests) > 0 || value.used_tokens === null || value.used_tokens === undefined) return { known: false, limit };
+    const used = Number(value.used_tokens);
+    return {
+      known: true, limit, used,
+      remaining: value.remaining_tokens ?? Math.max(0, limit - used),
+      pct: Math.round((used / limit) * 1000) / 10,
+      blocked: Boolean(value.blocked),
+      month: value.month,
+    };
+  }
+  return { known: false };
+}
+
+/* ---------------------------------------------------------------- theme */
+
+const THEME_KEY = 'chatai-theme';
+function getThemePref() {
+  try { return localStorage.getItem(THEME_KEY) || 'system'; } catch { return 'system'; }
+}
+function applyTheme(pref = getThemePref()) {
+  const dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+}
+function setTheme(pref) {
+  try { localStorage.setItem(THEME_KEY, pref); } catch { /* abaikan */ }
+  applyTheme(pref);
+}
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
+applyTheme();
+
+function themeToggleButton() {
+  const node = iconBtn(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 'Ganti tema', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    node.replaceChildren(icon(next === 'dark' ? 'sun' : 'moon'));
+  }, 'theme-toggle');
+  return node;
+}
+
+/* ---------------------------------------------------------------- routing */
+
+function normalizedPath() {
+  const path = new URL(location.href).pathname.replace(/\/+$/, '');
+  return path || '/';
+}
+function adminPageFromUrl() {
+  return ADMIN_ROUTES[normalizedPath()] || null;
+}
+function adminPath(page) {
+  return Object.keys(ADMIN_ROUTES).find((key) => ADMIN_ROUTES[key] === page) || '/dashboard';
+}
+function viewFromUrl() {
+  const view = new URL(location.href).searchParams.get('view');
+  return ['akun', 'workspace'].includes(view) ? view : null;
+}
+function uuidFromUrl() {
+  const value = new URL(location.href).searchParams.get('conversation');
+  return value && UUID_RE.test(value) ? value.toLowerCase() : null;
+}
+function hasInvalidConversationUrl() {
+  const value = new URL(location.href).searchParams.get('conversation');
+  return value !== null && !UUID_RE.test(value);
+}
+function isUuid(value) {
+  return typeof value === 'string' && UUID_RE.test(value);
+}
+function conversationUrl(uuid) {
+  return '/' + (uuid ? '?conversation=' + uuid : '');
+}
+function setConversationUrl(uuid, replace = false) {
+  history[replace ? 'replaceState' : 'pushState']({ conversation: uuid || null }, '', conversationUrl(uuid));
+}
+function navigate(path, replace = false) {
+  const url = new URL(path, location.origin);
+  history[replace ? 'replaceState' : 'pushState']({ page: url.pathname }, '', url.pathname + url.search + url.hash);
+  return renderRoute();
+}
+/* ---------------------------------------------------------------- toast */
+
+let toastHost = null;
+function toast(message, type = 'info', title = '') {
+  if (!toastHost || !toastHost.isConnected) {
+    toastHost = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
+    document.body.append(toastHost);
+  }
+  const icons = { info: 'circle-info', success: 'circle-check', error: 'circle-exclamation', warning: 'triangle-exclamation' };
+  const node = h('div', { class: 'toast ' + type },
+    icon(icons[type] || icons.info),
+    h('div', { class: 'toast-text' }, title ? h('strong', { text: title }) : null, h('span', { text: message })));
+  const close = () => {
+    node.classList.add('is-leaving');
+    setTimeout(() => node.remove(), 200);
+  };
+  node.append(iconBtn('xmark', 'Tutup notifikasi', close, 'sm'));
+  toastHost.append(node);
+  setTimeout(close, type === 'error' ? 7000 : 4200);
+}
+
+/* ---------------------------------------------------------------- modal */
+
+const modalStack = [];
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && modalStack.length) {
+    const top = modalStack[modalStack.length - 1];
+    if (top.dismissible) top.close();
+  }
+});
+
+/**
+ * openModal({title, desc, icon, tone, body, actions, wide, dismissible, onClose})
+ * actions: [{label, icon, class, onClick(ctx) → false untuk tetap terbuka, submit}]
+ */
+function openModal(opts) {
+  const previousFocus = document.activeElement;
+  const backdrop = h('div', { class: 'modal-backdrop' });
+  const dialog = h('form', { class: 'modal' + (opts.wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.title, novalidate: true });
+  const ctx = {
+    dismissible: opts.dismissible !== false,
+    root: dialog,
+    close(result) {
+      const index = modalStack.indexOf(ctx);
+      if (index >= 0) modalStack.splice(index, 1);
+      backdrop.remove();
+      if (previousFocus && previousFocus.focus) previousFocus.focus();
+      if (opts.onClose) opts.onClose(result);
+    },
+    setBody(...nodes) { body.replaceChildren(); appendKids(body, nodes); },
+    setActions(actions) { renderActions(actions); },
+  };
+  const head = h('div', { class: 'modal-head' },
+    opts.icon ? h('div', { class: 'modal-icon ' + (opts.tone || '') }, icon(opts.icon)) : null,
+    h('div', null, h('h2', { text: opts.title }), opts.desc ? h('p', { text: opts.desc }) : null),
+    ctx.dismissible ? iconBtn('xmark', 'Tutup', () => ctx.close()) : null);
+  const body = h('div', { class: 'modal-body' });
+  appendKids(body, [opts.body]);
+  const foot = h('div', { class: 'modal-foot' });
+  let submitAction = null;
+  function renderActions(actions = []) {
+    foot.replaceChildren();
+    submitAction = null;
+    for (const action of actions) {
+      const button = btn(action.label, { icon: action.icon, class: action.class || '', type: action.submit ? 'submit' : 'button' });
+      if (action.submit) submitAction = { action, button };
+      else button.addEventListener('click', () => runBusy(button, async () => {
+        const keep = action.onClick ? await action.onClick(ctx) : undefined;
+        if (keep !== false) ctx.close(action.value);
+      }));
+      foot.append(button);
+    }
+    foot.hidden = !actions.length;
+  }
+  renderActions(opts.actions);
+  dialog.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!submitAction) return;
+    const { action, button } = submitAction;
+    runBusy(button, async () => {
+      const keep = action.onClick ? await action.onClick(ctx) : undefined;
+      if (keep !== false) ctx.close(action.value);
+    });
+  });
+  dialog.append(head, body, foot);
+  backdrop.append(dialog);
+  backdrop.addEventListener('mousedown', (event) => {
+    if (event.target === backdrop && ctx.dismissible) ctx.close();
+  });
+  document.body.append(backdrop);
+  modalStack.push(ctx);
+  requestAnimationFrame(() => {
+    const focusable = dialog.querySelector('input:not([type=hidden]), select, textarea') || foot.querySelector('.btn.primary, .btn.danger') || dialog.querySelector('button');
+    focusable?.focus();
+  });
+  return ctx;
+}
+
+function confirmDialog({ title, text, confirmLabel = 'Lanjutkan', danger = false, iconName }) {
+  return new Promise((resolve) => {
+    let answered = false;
+    openModal({
+      title, desc: text,
+      icon: iconName || (danger ? 'triangle-exclamation' : 'circle-question'),
+      tone: danger ? 'danger' : '',
+      onClose: () => { if (!answered) resolve(false); },
+      actions: [
+        { label: 'Batal', class: 'ghost' },
+        { label: confirmLabel, class: danger ? 'danger' : 'primary', submit: true, onClick: () => { answered = true; resolve(true); } },
+      ],
+    });
+  });
+}
+
+function promptDialog({ title, label, value = '', placeholder = '', confirmLabel = 'Simpan', desc, maxLength = 120 }) {
+  return new Promise((resolve) => {
+    let answered = false;
+    const inp = input('text', { value, placeholder, maxLength });
+    openModal({
+      title, desc, icon: 'pen',
+      body: field(label, inp),
+      onClose: () => { if (!answered) resolve(null); },
+      actions: [
+        { label: 'Batal', class: 'ghost' },
+        { label: confirmLabel, class: 'primary', submit: true, onClick: () => {
+          if (!inp.value.trim()) { toast('Isian tidak boleh kosong.', 'warning'); return false; }
+          answered = true; resolve(inp.value.trim());
+        } },
+      ],
+    });
+    requestAnimationFrame(() => inp.select());
+  });
+}
+
+/* ---------------------------------------------------------------- dropdown menu */
+
+let activeMenu = null;
+function closeMenu() {
+  if (!activeMenu) return;
+  const { node, anchor, onClose } = activeMenu;
+  activeMenu = null;
+  node.remove();
+  anchor.setAttribute('aria-expanded', 'false');
+  if (onClose) onClose();
+}
+document.addEventListener('mousedown', (event) => {
+  if (activeMenu && !activeMenu.node.contains(event.target) && !activeMenu.anchor.contains(event.target)) closeMenu();
+});
+document.addEventListener('keydown', (event) => {
+  if (!activeMenu) return;
+  if (event.key === 'Escape') { const a = activeMenu.anchor; closeMenu(); a.focus(); }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const items = [...activeMenu.node.querySelectorAll('.menu-item:not(:disabled)')];
+    const index = items.indexOf(document.activeElement);
+    const next = event.key === 'ArrowDown' ? (index + 1) % items.length : (index - 1 + items.length) % items.length;
+    items[next]?.focus();
+  }
+});
+window.addEventListener('resize', closeMenu);
+
+/**
+ * openMenu(anchor, items, {align, onClose})
+ * item: {label, icon, onClick, danger, checked, hint, disabled} | {sep:true} | {heading} | {head: {title, sub}}
+ */
+function openMenu(anchor, items, opts = {}) {
+  if (activeMenu && activeMenu.anchor === anchor) { closeMenu(); return; }
+  closeMenu();
+  const node = h('div', { class: 'menu', role: 'menu' });
+  for (const item of items) {
+    if (!item) continue;
+    if (item.sep) { node.append(h('div', { class: 'menu-sep', role: 'separator' })); continue; }
+    if (item.heading) { node.append(h('div', { class: 'menu-label', text: item.heading })); continue; }
+    if (item.head) { node.append(h('div', { class: 'menu-head' }, h('strong', { text: item.head.title }), item.head.sub ? h('small', { text: item.head.sub }) : null)); continue; }
+    const button = h('button', {
+      type: 'button', role: 'menuitem', disabled: item.disabled,
+      class: 'menu-item' + (item.danger ? ' danger' : '') + (item.checked ? ' is-checked' : ''),
+    }, icon(item.checked ? 'check' : (item.icon || 'circle')), h('span', { text: item.label }), item.hint ? h('small', { text: item.hint }) : null);
+    button.addEventListener('click', async () => {
+      closeMenu();
+      try { await item.onClick?.(); } catch (error) { reportError(error); }
+    });
+    node.append(button);
+  }
+  document.body.append(node);
+  const rect = anchor.getBoundingClientRect();
+  const menuRect = node.getBoundingClientRect();
+  let top = opts.placement === 'top' ? rect.top - menuRect.height - 6 : rect.bottom + 6;
+  if (top + menuRect.height > window.innerHeight - 8) top = Math.max(8, rect.top - menuRect.height - 6);
+  if (top < 8) top = 8;
+  let left = opts.align === 'start' ? rect.left : rect.right - menuRect.width;
+  left = Math.min(Math.max(8, left), window.innerWidth - menuRect.width - 8);
+  node.style.top = top + 'px';
+  node.style.left = left + 'px';
+  anchor.setAttribute('aria-expanded', 'true');
+  activeMenu = { node, anchor, onClose: opts.onClose };
+  requestAnimationFrame(() => node.querySelector('.menu-item')?.focus({ preventScroll: true }));
+}
+
+/* ---------------------------------------------------------------- markdown (aman, berbasis DOM) */
+
+const INLINE_RE = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)|\*\*(?=\S)([\s\S]*?\S)\*\*|__(?=\S)([\s\S]*?\S)__|~~(?=\S)([\s\S]*?\S)~~|\*(?=[^\s*])([^*\n]*?[^\s*])\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"\]])/g;
+
+function renderInline(text, target) {
+  // Regex baru per panggilan: fungsi ini rekursif, lastIndex tidak boleh dibagi.
+  const re = new RegExp(INLINE_RE.source, 'g');
+  let last = 0;
+  let match;
+  while ((match = re.exec(text))) {
+    if (match.index > last) target.append(document.createTextNode(text.slice(last, match.index)));
+    if (match[2] !== undefined) target.append(h('code', { text: match[2].trim() }));
+    else if (match[3] !== undefined || match[4] !== undefined) target.append(renderInline(match[3] ?? match[4], h('strong')));
+    else if (match[5] !== undefined) target.append(renderInline(match[5], h('del')));
+    else if (match[6] !== undefined) target.append(renderInline(match[6], h('em')));
+    else if (match[7] !== undefined) target.append(h('a', { href: match[8], target: '_blank', rel: 'noopener noreferrer nofollow' }, renderInline(match[7], document.createDocumentFragment())));
+    else if (match[9] !== undefined) target.append(h('a', { href: match[9], target: '_blank', rel: 'noopener noreferrer nofollow', text: match[9] }));
+    last = re.lastIndex;
+  }
+  if (last < text.length) target.append(document.createTextNode(text.slice(last)));
+  return target;
+}
+
+function codeBlock(code, lang) {
+  return h('div', { class: 'code-block' },
+    h('div', { class: 'code-head' }, h('span', { text: lang || 'kode' }),
+      (() => {
+        const copy = h('button', { type: 'button', class: 'icon-btn' }, icon('copy'), h('span', { text: 'Salin' }));
+        copy.addEventListener('click', () => copyText(code, 'Kode disalin.'));
+        return copy;
+      })()),
+    h('pre', null, h('code', { text: code })));
+}
+
+function renderMarkdown(source) {
+  const root = h('div', { class: 'md' });
+  const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
+  let i = 0;
+  const isTableSep = (line) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line);
+  const splitRow = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    const fence = line.match(/^\s*(```|~~~)\s*([\w+#.-]*)\s*$/);
+    if (fence) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) buf.push(lines[i++]);
+      i++;
+      root.append(codeBlock(buf.join('\n'), fence[2]));
+      continue;
+    }
+    const heading = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
+    if (heading) {
+      const level = Math.min(heading[1].length + 1, 4);
+      root.append(renderInline(heading[2], h('h' + level)));
+      i++; continue;
+    }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { root.append(h('hr')); i++; continue; }
+    if (/^\s*>/.test(line)) {
+      const buf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ''));
+      const quote = h('blockquote');
+      quote.append(...renderMarkdown(buf.join('\n')).childNodes);
+      root.append(quote);
+      continue;
+    }
+    if (line.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      const header = splitRow(line);
+      i += 2;
+      const body = [];
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) body.push(splitRow(lines[i++]));
+      root.append(h('table', null,
+        h('thead', null, h('tr', null, header.map((cell) => renderInline(cell, h('th'))))),
+        h('tbody', null, body.map((row) => h('tr', null, header.map((_, idx) => renderInline(row[idx] || '', h('td'))))))));
+      continue;
+    }
+    const listMatch = line.match(/^(\s*)([-*+]|\d+[.)])\s+/);
+    if (listMatch) {
+      const ordered = /\d/.test(listMatch[2]);
+      const list = h(ordered ? 'ol' : 'ul');
+      if (ordered) { const start = parseInt(listMatch[2], 10); if (start > 1) list.setAttribute('start', String(start)); }
+      let current = null;
+      while (i < lines.length) {
+        const l = lines[i];
+        const m = l.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+        if (m && (/\d/.test(m[2]) === ordered) && m[1].length <= listMatch[1].length + 1) {
+          current = h('li');
+          const task = m[3].match(/^\[( |x|X)\]\s+(.*)$/);
+          if (task) current.append(task[1] === ' ' ? '☐ ' : '☑ ');
+          renderInline(task ? task[2] : m[3], current);
+          list.append(current);
+          i++;
+        } else if (current && l.trim() && /^\s{2,}/.test(l)) {
+          const nested = l.match(/^\s+([-*+]|\d+[.)])\s+/);
+          if (nested) {
+            const buf = [];
+            while (i < lines.length && /^\s{2,}/.test(lines[i]) && lines[i].trim()) buf.push(lines[i++].replace(/^\s{2,4}/, ''));
+            current.append(...renderMarkdown(buf.join('\n')).childNodes);
+          } else { current.append(h('br')); renderInline(l.trim(), current); i++; }
+        } else break;
+      }
+      root.append(list);
+      continue;
+    }
+    const buf = [];
+    while (i < lines.length && lines[i].trim() && !/^\s*(```|~~~|#{1,6}\s|>|([-*+]|\d+[.)])\s+)/.test(lines[i]) && !(lines[i].includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1]))) buf.push(lines[i++]);
+    if (!buf.length) { buf.push(lines[i++]); }
+    const p = h('p');
+    buf.forEach((text, idx) => { if (idx) p.append(h('br')); renderInline(text, p); });
+    root.append(p);
+  }
+  return root;
+}
+/* ---------------------------------------------------------------- auth screens */
+
+function authShell(content) {
+  const hero = h('aside', { class: 'auth-hero' },
+    h('a', { class: 'logo', href: '/', title: 'Beranda' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), 'Chat AI'),
+    h('div', null,
+      h('h1', { text: 'Asisten AI untuk tim Anda — aman, terukur, siap kerja.' }),
+      h('p', { class: 'lead', text: 'Ajukan pertanyaan, analisis dokumen, dan hasilkan file kerja dalam satu percakapan.' })),
+    h('div', { class: 'hero-features' },
+      heroFeature('file-circle-check', 'Analisis dokumen & OCR', 'PDF, Office, dan gambar — termasuk PDF hasil scan, Bahasa Indonesia & Inggris.'),
+      heroFeature('wand-magic-sparkles', 'Skill AI spesialis', 'UI frontend, presentasi, Office, riset web, gambar, backend, dan analisis file.'),
+      heroFeature('file-export', 'Hasilkan file siap pakai', 'Buat TXT, PDF, DOCX, XLSX, PPTX, atau HTML langsung dari chat.'),
+      heroFeature('shield-halved', 'Keamanan berlapis', 'Enkripsi kunci provider, 2FA Authenticator, dan kontrol sesi perangkat.')),
+    h('div', { class: 'hero-foot', text: '© ' + new Date().getFullYear() + ' Chat AI · Data Anda privat dan hanya dapat diakses pemiliknya.' }));
+  const panel = h('main', { class: 'auth-panel' }, themeToggleButton(), content);
+  appRoot.replaceChildren(h('div', { class: 'auth-page' }, hero, panel));
+}
+
+function heroFeature(iconName, title, text) {
+  return h('div', { class: 'hero-feature' }, icon(iconName), h('div', null, h('strong', { text: title }), h('span', { text })));
+}
+
+function authCardBase(title, subtitle) {
+  return h('div', { class: 'auth-card' },
+    h('div', { class: 'logo mobile-logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), 'Chat AI'),
+    h('h2', { text: title }), h('p', { text: subtitle }));
+}
+
+function showAuth(mode = 'login') {
+  const registrationOpen = state.app?.registration_open !== false;
+  if (mode === 'register' && !registrationOpen) mode = 'login';
+  const cardEl = authCardBase(mode === 'register' ? 'Buat akun baru' : mode === 'forgot' ? 'Lupa kata sandi' : 'Selamat datang kembali',
+    mode === 'register' ? 'Daftar gratis dan mulai percakapan pertama Anda.' : mode === 'forgot' ? 'Kami akan mengirim tautan reset satu kali ke email Anda.' : 'Masuk untuk melanjutkan percakapan Anda.');
+
+  if (mode !== 'forgot') {
+    const tabs = h('div', { class: 'tabs', role: 'tablist' },
+      h('button', { type: 'button', role: 'tab', class: 'tab' + (mode === 'login' ? ' is-active' : ''), 'aria-selected': String(mode === 'login'), onclick: () => showAuth('login') }, icon('right-to-bracket'), 'Masuk'),
+      registrationOpen ? h('button', { type: 'button', role: 'tab', class: 'tab' + (mode === 'register' ? ' is-active' : ''), 'aria-selected': String(mode === 'register'), onclick: () => showAuth('register') }, icon('user-plus'), 'Daftar') : null);
+    cardEl.append(tabs);
+    if (!registrationOpen) cardEl.append(callout('info', 'user-lock', 'Registrasi ditutup', 'Pendaftaran akun baru sedang tidak dibuka. Hubungi admin untuk mendapatkan akses.'));
+  }
+
+  const email = input('email', { autocomplete: 'email', placeholder: 'nama@perusahaan.com', required: true });
+  const form = h('form', { class: 'form-grid', novalidate: true });
+
+  if (mode === 'forgot') {
+    const submit = btn('Kirim tautan reset', { icon: 'paper-plane', class: 'primary lg block', type: 'submit' });
+    const note = h('div');
+    form.append(field('Email', email), note, submit,
+      h('button', { type: 'button', class: 'link-btn', onclick: () => showAuth('login') }, '← Kembali ke halaman masuk'));
+    mailStatus().then((status) => {
+      if (status.status !== 'configured') {
+        note.replaceChildren(callout('warning', 'envelope-circle-check', 'Layanan email belum dikonfigurasi', 'Reset mandiri belum dapat dikirim. Hubungi admin untuk reset kata sandi.'));
+        submit.disabled = true;
+      }
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      runBusy(submit, async () => {
+        if (!email.value.trim()) throw Error('Masukkan email Anda.');
+        const result = await api('password_reset_request', { email: email.value.trim() });
+        note.replaceChildren(callout('success', 'circle-check', 'Permintaan diterima', result.message || 'Jika email terdaftar, tautan reset telah dikirim.'));
+      });
+    });
+    cardEl.append(form);
+    return authShell(cardEl);
+  }
+
+  const pwWrap = passwordInput({ autocomplete: mode === 'register' ? 'new-password' : 'current-password', placeholder: 'Minimal ' + MIN_PASSWORD + ' karakter', required: true });
+  const submit = btn(mode === 'register' ? 'Buat akun' : 'Masuk', { icon: mode === 'register' ? 'user-plus' : 'right-to-bracket', class: 'primary lg block', type: 'submit' });
+  form.append(field('Email', email));
+  if (mode === 'register') {
+    form.append(field('Kata sandi', pwWrap, 'Gunakan minimal ' + MIN_PASSWORD + ' karakter; kombinasi huruf besar, angka, dan simbol lebih kuat.'), pwMeter(pwWrap.input));
+    const consent = h('input', { type: 'checkbox', required: true });
+    form.append(h('label', { class: 'row small muted' }, consent, h('span', { text: 'Saya menyetujui ketentuan layanan dan kebijakan privasi.' })));
+    form.consent = consent;
+  } else {
+    const forgot = h('button', { type: 'button', class: 'link-btn', onclick: () => showAuth('forgot') }, 'Lupa kata sandi?');
+    form.append(field('Kata sandi', pwWrap), h('div', { class: 'auth-meta' }, h('span'), forgot));
+  }
+  form.append(submit);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runBusy(submit, async () => {
+      if (!email.value.trim() || !pwWrap.input.value) throw Error('Email dan kata sandi wajib diisi.');
+      if (mode === 'register') {
+        if (pwWrap.input.value.length < MIN_PASSWORD) throw Error('Kata sandi minimal ' + MIN_PASSWORD + ' karakter.');
+        if (!form.consent.checked) throw Error('Setujui ketentuan layanan untuk melanjutkan.');
+        await api('register', { email: email.value.trim(), password: pwWrap.input.value });
+        toast('Akun berhasil dibuat. Selamat datang!', 'success');
+        return start();
+      }
+      const result = await api('login', { email: email.value.trim(), password: pwWrap.input.value });
+      if (result.two_factor_required) return showTwoFactor();
+      await start();
+    });
+  });
+  cardEl.append(form, h('div', { class: 'auth-foot' }, icon('lock'), 'Koneksi terenkripsi · sesi dilindungi CSRF & cookie aman'));
+  authShell(cardEl);
+  requestAnimationFrame(() => email.focus());
+}
+
+function showTwoFactor() {
+  const cardEl = authCardBase('Verifikasi dua langkah', 'Masukkan 6 digit kode dari aplikasi Authenticator, atau salah satu recovery code.');
+  const code = input('text', { autocomplete: 'one-time-code', inputMode: 'numeric', class: 'code-input', placeholder: '000000', maxLength: 32 });
+  const submit = btn('Verifikasi', { icon: 'shield-halved', class: 'primary lg block', type: 'submit' });
+  const form = h('form', { class: 'form-grid' }, field('Kode verifikasi', code), submit,
+    h('button', { type: 'button', class: 'link-btn', onclick: () => showAuth('login') }, '← Gunakan akun lain'));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runBusy(submit, async () => {
+      await api('totp_challenge', { code: code.value.trim() });
+      await start();
+    });
+  });
+  cardEl.append(form);
+  authShell(cardEl);
+  requestAnimationFrame(() => code.focus());
+}
+
+function showEmailToken(kind, token) {
+  if (kind === 'verify') {
+    const cardEl = authCardBase('Verifikasi email', 'Konfirmasi tautan verifikasi satu kali untuk akun Anda.');
+    cardEl.append(btn('Verifikasi email sekarang', {
+      icon: 'envelope-circle-check', class: 'primary lg block', onClick: async () => {
+        await api('email_verify', { token });
+        history.replaceState(null, '', location.pathname);
+        toast('Email berhasil diverifikasi.', 'success');
+        start();
+      },
+    }));
+    return authShell(cardEl);
+  }
+  const cardEl = authCardBase('Atur kata sandi baru', 'Tautan ini hanya berlaku satu kali. Semua sesi lama akan dibatalkan.');
+  const pw = passwordInput({ autocomplete: 'new-password', placeholder: 'Minimal ' + MIN_PASSWORD + ' karakter' });
+  const confirm = passwordInput({ autocomplete: 'new-password' });
+  const submit = btn('Simpan kata sandi', { icon: 'key', class: 'primary lg block', type: 'submit' });
+  const form = h('form', { class: 'form-grid' }, field('Kata sandi baru', pw), pwMeter(pw.input), field('Ulangi kata sandi', confirm), submit);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runBusy(submit, async () => {
+      if (pw.input.value.length < MIN_PASSWORD) throw Error('Kata sandi minimal ' + MIN_PASSWORD + ' karakter.');
+      if (pw.input.value !== confirm.input.value) throw Error('Konfirmasi kata sandi tidak sama.');
+      await api('password_reset', { token, new_password: pw.input.value });
+      history.replaceState(null, '', location.pathname);
+      toast('Kata sandi berhasil direset. Silakan masuk.', 'success');
+      start();
+    });
+  });
+  cardEl.append(form);
+  authShell(cardEl);
+}
+
+async function logout() {
+  try { await api('logout'); } catch { /* sesi mungkin sudah habis */ }
+  state.user = null;
+  state.adminData = null;
+  chatUI = null;
+  adminUI = null;
+  history.replaceState(null, '', '/');
+  await start();
+}
+/* ---------------------------------------------------------------- chat */
+
+let chatUI = null;
+
+async function showChat() {
+  if (!chatUI || !chatUI.root.isConnected) chatUI = await mountChat();
+  await chatUI.openFromUrl();
+}
+
+function docMeta(name) {
+  const ext = (String(name).split('.').pop() || 'txt').toLowerCase();
+  const icons = { docx: 'file-word', xlsx: 'file-excel', pptx: 'file-powerpoint', pdf: 'file-pdf', txt: 'file-lines', html: 'file-code', png: 'image', jpg: 'image', webp: 'image' };
+  const labels = { docx: 'Dokumen Word', xlsx: 'Spreadsheet Excel', pptx: 'Presentasi PowerPoint', pdf: 'Dokumen PDF', txt: 'Teks biasa', html: 'Halaman HTML', png: 'Gambar PNG', jpg: 'Gambar JPG', webp: 'Gambar WebP' };
+  return { ext, icon: icons[ext] || 'file', label: labels[ext] || 'Dokumen' };
+}
+
+async function mountChat() {
+  const [listData, workspaceData, quotaData, skillData] = await Promise.all([
+    api('list', {}),
+    api('workspace_list').catch(() => ({ workspaces: [], current_uuid: null })),
+    api('token_status').catch(() => null),
+    api('skill_list').catch(() => ({ skills: [] })),
+  ]);
+
+  const ui = {
+    convs: listData.conversations || [],
+    hasMore: Boolean(listData.has_more),
+    nextOffset: listData.next_offset ?? null,
+    workspaces: workspaceData,
+    quota: normalizeQuota(quotaData),
+    currentUuid: null,
+    search: '',
+    showArchived: false,
+    pending: false,
+    attachments: [],
+    docFormat: '',
+    docFormatExplicit: false,
+    skills: skillData.skills || [],
+    researchLive: Boolean(skillData.research_live),
+    imageReady: Boolean(skillData.image_ready),
+    skill: null,
+    streamOk: true,
+  };
+  const skillByCode = (code) => ui.skills.find((item) => item.code === code) || null;
+
+  /* ---------- sidebar */
+  const wsButton = h('button', { type: 'button', class: 'ws-switch', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
+  const convScroll = h('nav', { class: 'conv-scroll', 'aria-label': 'Riwayat percakapan' });
+  const searchInput = input('search', { placeholder: 'Cari percakapan…', 'aria-label': 'Cari percakapan', autocomplete: 'off' });
+  const quotaBox = h('div', { class: 'quota', role: 'status', 'aria-live': 'polite' });
+  const userChip = h('button', { type: 'button', class: 'user-chip', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+    avatar(state.user.email),
+    h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: state.user.role === 'admin' ? 'Administrator' : 'Pengguna' })),
+    icon('ellipsis-vertical'));
+  const sidebar = h('aside', { class: 'sidebar', id: 'chat-sidebar' },
+    h('div', { class: 'sidebar-top' },
+      h('div', { class: 'sidebar-brand' },
+        h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), 'Chat AI'),
+        themeToggleButton()),
+      wsButton,
+      btn('Percakapan baru', { icon: 'pen-to-square', class: 'primary block new-chat', onClick: () => newConversation() })),
+    h('div', { class: 'sidebar-search' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), searchInput)),
+    convScroll,
+    h('div', { class: 'sidebar-bottom' }, quotaBox, userChip));
+
+  /* ---------- main */
+  const titleEl = h('div', { class: 'title truncate', text: 'Percakapan baru' });
+  const convMenuBtn = iconBtn('ellipsis', 'Opsi percakapan', (event) => {
+    const conv = findConv(ui.currentUuid);
+    if (conv) openMenu(event.currentTarget, convMenuItems(conv));
+  });
+  const menuToggle = iconBtn('bars', 'Buka menu', () => setNav(true), 'menu-toggle');
+  menuToggle.setAttribute('aria-controls', 'chat-sidebar');
+  const top = h('header', { class: 'chat-top' }, menuToggle, titleEl, h('div', { class: 'spacer' }),
+    h('span', { class: 'model-pill', title: 'Model AI dipilih otomatis oleh admin' }, icon('microchip'), h('span', { class: 'pill-text', text: 'Model otomatis' })),
+    convMenuBtn);
+  const messagesInner = h('div', { class: 'messages-inner' });
+  const messages = h('div', { class: 'messages', role: 'log', 'aria-live': 'polite', 'aria-label': 'Pesan' }, messagesInner);
+
+  /* ---------- composer */
+  const textarea = h('textarea', { rows: 1, placeholder: 'Tulis pesan untuk asisten AI…', 'aria-label': 'Pesan' });
+  const fileInput = input('file', { multiple: true, accept: ATTACHMENT_ACCEPT, hidden: true, 'aria-label': 'Pilih lampiran' });
+  const attachBtn = iconBtn('paperclip', 'Lampirkan file', () => fileInput.click());
+  const fmtBtn = h('button', { type: 'button', class: 'fmt-btn', 'aria-haspopup': 'menu', title: 'Format keluaran' });
+  const skillBtn = h('button', { type: 'button', class: 'fmt-btn skill-btn', 'aria-haspopup': 'menu', title: 'Pilih skill AI' });
+  skillBtn.hidden = !ui.skills.length;
+  const sendBtn = h('button', { type: 'submit', class: 'btn primary send', 'aria-label': 'Kirim pesan', title: 'Kirim (Enter)' }, icon('arrow-up'));
+  const fileList = h('ul', { class: 'composer-files', 'aria-label': 'Lampiran dipilih', hidden: true });
+  const statusEl = h('div', { class: 'composer-status', role: 'status', hidden: true });
+  const composer = h('form', { class: 'composer' }, fileList, textarea,
+    h('div', { class: 'composer-tools' }, fileInput, attachBtn, skillBtn, fmtBtn, h('div', { class: 'spacer' }), sendBtn));
+  const composerArea = h('div', { class: 'composer-area' }, h('div', { class: 'composer-inner' }, statusEl, composer,
+    h('div', { class: 'composer-foot' },
+      h('span', { class: 'cf-hint', text: 'Enter untuk kirim · Shift+Enter baris baru · tempel atau seret file' }),
+      h('span', { text: 'AI dapat keliru — periksa informasi penting.' }))));
+
+  const main = h('main', { class: 'chat-main' }, top, messages, composerArea);
+  const backdrop = h('button', { type: 'button', class: 'backdrop', 'aria-label': 'Tutup menu', onclick: () => setNav(false) });
+  const root = h('div', { class: 'chat-layout' }, sidebar, backdrop, main);
+  appRoot.replaceChildren(root);
+
+  function setNav(open) {
+    root.classList.toggle('is-nav-open', open);
+    menuToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  /* ---------- workspace switcher */
+  function renderWorkspace() {
+    const list = ui.workspaces.workspaces || [];
+    const current = list.find((item) => item.uuid === ui.workspaces.current_uuid) || list[0];
+    wsButton.replaceChildren(
+      h('span', { class: 'ws-mark', text: initials(current?.name || 'W').slice(0, 1) }),
+      h('span', { class: 'ws-text' }, h('strong', { class: 'truncate', text: current?.name || 'Workspace' }), h('small', { text: current ? 'Peran: ' + current.role : 'Workspace pribadi' })),
+      icon('chevron-down'));
+  }
+  wsButton.addEventListener('click', () => {
+    const list = ui.workspaces.workspaces || [];
+    openMenu(wsButton, [
+      { heading: 'Workspace' },
+      ...list.map((item) => ({
+        label: item.name, hint: item.role, icon: 'building', checked: item.uuid === ui.workspaces.current_uuid,
+        onClick: async () => {
+          if (item.uuid === ui.workspaces.current_uuid) return;
+          await api('workspace_switch', { workspace_uuid: item.uuid });
+          toast('Beralih ke ' + item.name + '.', 'success');
+          setConversationUrl(null, true);
+          chatUI = null;
+          await showChat();
+        },
+      })),
+      { sep: true },
+      { label: 'Kelola workspace', icon: 'users-gear', onClick: () => navigate('/?view=workspace') },
+      { label: 'Buat workspace baru', icon: 'plus', onClick: async () => {
+        const name = await promptDialog({ title: 'Workspace baru', label: 'Nama workspace', placeholder: 'mis. Tim Pemasaran', confirmLabel: 'Buat workspace' });
+        if (!name) return;
+        await api('workspace_create', { name });
+        ui.workspaces = await api('workspace_list');
+        renderWorkspace();
+        toast('Workspace "' + name + '" dibuat.', 'success');
+      } },
+    ], { align: 'start' });
+  });
+
+  /* ---------- user menu */
+  userChip.addEventListener('click', () => {
+    const pref = getThemePref();
+    openMenu(userChip, [
+      { head: { title: state.user.email, sub: state.user.role === 'admin' ? 'Administrator' : 'Pengguna' } },
+      { sep: true },
+      { label: 'Pengaturan akun', icon: 'user-gear', onClick: () => navigate('/?view=akun') },
+      { label: 'Kelola workspace', icon: 'users', onClick: () => navigate('/?view=workspace') },
+      state.user.role === 'admin' ? { label: 'Dashboard admin', icon: 'gauge-high', onClick: () => navigate('/dashboard') } : null,
+      { sep: true },
+      { heading: 'Tema' },
+      { label: 'Terang', icon: 'sun', checked: pref === 'light', onClick: () => setTheme('light') },
+      { label: 'Gelap', icon: 'moon', checked: pref === 'dark', onClick: () => setTheme('dark') },
+      { label: 'Ikuti sistem', icon: 'circle-half-stroke', checked: pref === 'system', onClick: () => setTheme('system') },
+      { sep: true },
+      { label: 'Keluar', icon: 'right-from-bracket', danger: true, onClick: logout },
+    ], { placement: 'top', align: 'start' });
+  });
+
+  /* ---------- quota */
+  function renderQuota() {
+    const q = ui.quota;
+    const meter = h('div', { class: 'meter' }, h('i'));
+    let value = 'Tidak tersedia';
+    let sub = 'Bulan berjalan (UTC)';
+    if (q.known && q.unlimited) {
+      value = 'Tak terbatas';
+      meter.hidden = true;
+      if (q.used !== undefined && q.used !== null) sub = fmtNum(q.used) + ' token terpakai bulan ini';
+    } else if (q.known) {
+      const pct = Math.max(0, q.pct);
+      value = pct.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%';
+      meter.firstChild.style.width = Math.min(100, pct) + '%';
+      if (pct >= 90) meter.classList.add('danger'); else if (pct >= 70) meter.classList.add('warn');
+      if (q.limit) sub = fmtCompact(q.used) + ' / ' + fmtCompact(q.limit) + ' token';
+    } else meter.hidden = true;
+    quotaBox.replaceChildren(h('div', { class: 'quota-head' }, h('span', null, icon('gauge-high'), ' Kuota token'), h('strong', { text: value })), meter, h('small', { text: sub }));
+    if (q.blocked || (q.known && q.pct >= 100)) setStatus('warn', 'Kuota token bulan ini telah habis. Hubungi admin untuk menambah batas.');
+  }
+  async function refreshQuota(fromResult) {
+    if (fromResult) ui.quota = normalizeQuota(fromResult);
+    try { ui.quota = normalizeQuota(await api('token_status')); } catch { /* biarkan */ }
+    renderQuota();
+  }
+
+  /* ---------- conversation list */
+  function findConv(uuid) {
+    return ui.convs.find((item) => String(item.uuid || '').toLowerCase() === uuid);
+  }
+  function convMenuItems(conv) {
+    const pinned = Number(conv.pinned) === 1;
+    const archived = Number(conv.archived) === 1;
+    return [
+      { label: 'Ganti nama', icon: 'pen', onClick: () => renameConv(conv) },
+      { label: pinned ? 'Lepas sematan' : 'Sematkan', icon: 'thumbtack', onClick: () => updateConv(conv, { pinned: pinned ? 0 : 1 }, pinned ? 'Sematan dilepas.' : 'Percakapan disematkan.') },
+      { label: archived ? 'Keluarkan dari arsip' : 'Arsipkan', icon: 'box-archive', onClick: () => updateConv(conv, { archived: archived ? 0 : 1 }, archived ? 'Percakapan dipulihkan.' : 'Percakapan diarsipkan.') },
+      { label: 'Bagikan tautan', icon: 'share-nodes', onClick: () => shareConv(conv) },
+      { label: 'Salin tautan pribadi', icon: 'link', onClick: () => copyText(location.origin + conversationUrl(conv.uuid), 'Tautan disalin (hanya dapat dibuka oleh Anda).') },
+      { sep: true },
+      { label: 'Hapus', icon: 'trash-can', danger: true, onClick: () => deleteConv(conv) },
+    ];
+  }
+  function convRow(conv) {
+    const uuid = String(conv.uuid || '').toLowerCase();
+    const active = uuid && uuid === ui.currentUuid;
+    const row = h('div', { class: 'conv' + (active ? ' is-active' : '') });
+    const open = h('button', { type: 'button', class: 'conv-open', title: conv.title, 'aria-current': active ? 'page' : null },
+      icon(Number(conv.pinned) ? 'thumbtack' : Number(conv.archived) ? 'box-archive' : 'message'), h('span', { text: conv.title || 'Tanpa judul' }));
+    open.addEventListener('click', () => {
+      if (!isUuid(conv.uuid)) return toast('UUID percakapan tidak tersedia.', 'error');
+      setNav(false);
+      if (uuid === ui.currentUuid) return;
+      setConversationUrl(uuid);
+      openFromUrl().catch(reportError);
+    });
+    const more = iconBtn('ellipsis', 'Opsi untuk ' + (conv.title || 'percakapan'), (event) => {
+      row.classList.add('menu-open');
+      openMenu(event.currentTarget, convMenuItems(conv), { onClose: () => row.classList.remove('menu-open') });
+    }, 'sm');
+    row.append(open, more);
+    return row;
+  }
+  function renderConvs() {
+    const q = ui.search.trim().toLowerCase();
+    const items = ui.convs.filter((conv) => !q || String(conv.title || '').toLowerCase().includes(q));
+    const pinned = items.filter((c) => Number(c.pinned) && !Number(c.archived));
+    const recent = items.filter((c) => !Number(c.pinned) && !Number(c.archived));
+    const archived = items.filter((c) => Number(c.archived));
+    convScroll.replaceChildren();
+    if (!items.length) {
+      convScroll.append(h('div', { class: 'sidebar-empty' }, q ? 'Tidak ada percakapan yang cocok dengan "' + ui.search + '".' : 'Belum ada percakapan. Mulai dengan menulis pesan.'));
+    }
+    if (pinned.length) convScroll.append(h('div', { class: 'conv-group' }, h('div', { class: 'conv-group-title' }, icon('thumbtack'), 'Disematkan'), pinned.map(convRow)));
+    if (recent.length) convScroll.append(h('div', { class: 'conv-group' }, h('div', { class: 'conv-group-title' }, icon('clock-rotate-left'), 'Terbaru'), recent.map(convRow)));
+    if (archived.length) {
+      const toggle = h('button', { type: 'button', class: 'link-btn small', text: ui.showArchived ? 'Sembunyikan' : 'Tampilkan (' + archived.length + ')' });
+      toggle.addEventListener('click', () => { ui.showArchived = !ui.showArchived; renderConvs(); });
+      convScroll.append(h('div', { class: 'conv-group' }, h('div', { class: 'conv-group-title' }, icon('box-archive'), 'Arsip', toggle), ui.showArchived ? archived.map(convRow) : null));
+    }
+    if (ui.hasMore && !q) {
+      convScroll.append(h('div', { class: 'conv-more' }, btn('Muat lebih banyak', {
+        icon: 'angles-down', class: 'ghost sm', onClick: async () => {
+          const more = await api('list', { offset: ui.nextOffset });
+          const known = new Set(ui.convs.map((c) => c.uuid));
+          ui.convs.push(...(more.conversations || []).filter((c) => !known.has(c.uuid)));
+          ui.hasMore = Boolean(more.has_more);
+          ui.nextOffset = more.next_offset ?? null;
+          renderConvs();
+        },
+      })));
+    }
+  }
+  searchInput.addEventListener('input', debounce(() => { ui.search = searchInput.value; renderConvs(); }, 120));
+
+  async function renameConv(conv) {
+    const title = await promptDialog({ title: 'Ganti nama percakapan', label: 'Judul', value: conv.title || '', maxLength: 120 });
+    if (!title || title === conv.title) return;
+    await updateConv(conv, { title }, 'Judul diperbarui.');
+  }
+  async function updateConv(conv, changes, message) {
+    await apiOptional('conversationUpdate', Object.assign({ uuid: conv.uuid }, changes));
+    Object.assign(conv, changes);
+    renderConvs();
+    if (String(conv.uuid).toLowerCase() === ui.currentUuid) titleEl.textContent = conv.title;
+    toast(message, 'success');
+  }
+  async function deleteConv(conv) {
+    const ok = await confirmDialog({ title: 'Hapus percakapan?', text: '"' + (conv.title || 'Tanpa judul') + '" beserta pesan dan lampirannya akan dihapus permanen.', confirmLabel: 'Hapus', danger: true });
+    if (!ok) return;
+    await api('delete', isUuid(conv.uuid) ? { uuid: conv.uuid } : { id: conv.id });
+    ui.convs = ui.convs.filter((item) => item !== conv);
+    if (String(conv.uuid).toLowerCase() === ui.currentUuid) {
+      setConversationUrl(null, true);
+      await openFromUrl();
+    } else renderConvs();
+    toast('Percakapan dihapus.', 'success');
+  }
+  function shareConv(conv) {
+    const ttl = selectEl([[3600, '1 jam'], [86400, '24 jam'], [604800, '7 hari'], [2592000, '30 hari']], 86400);
+    const result = h('div');
+    openModal({
+      title: 'Bagikan percakapan', icon: 'share-nodes',
+      desc: 'Membuat snapshot hanya-baca yang dapat dibuka siapa pun yang memiliki tautan, sampai kedaluwarsa.',
+      body: [field('Masa berlaku tautan', ttl), callout('info', 'circle-info', null, 'Snapshot tidak ikut berubah saat percakapan dilanjutkan. Lampiran privat tidak ikut dibagikan.'), result],
+      actions: [
+        { label: 'Cabut tautan', class: 'danger-ghost', icon: 'link-slash', onClick: async () => {
+          await apiOptional('shareRevoke', { uuid: conv.uuid });
+          toast('Tautan berbagi dicabut.', 'success');
+        } },
+        { label: 'Buat tautan', class: 'primary', icon: 'link', submit: true, onClick: async () => {
+          const res = await apiOptional('shareCreate', { uuid: conv.uuid, ttl_seconds: Number(ttl.value) });
+          const share = res.share || res;
+          const url = share.url || (share.token ? location.origin + '/?share=' + share.token : '');
+          result.replaceChildren(h('div', { class: 'secret-box' }, h('span', { text: url || 'Tautan dibuat.' }), url ? iconBtn('copy', 'Salin tautan', () => copyText(url, 'Tautan berbagi disalin.'), 'sm') : null),
+            share.expires_at ? h('small', { class: 'hint', text: 'Kedaluwarsa ' + fmtDate(share.expires_at) }) : null);
+          return false;
+        } },
+      ],
+    });
+  }
+
+  /* ---------- messages */
+  function attachmentPills(attachments) {
+    if (!attachments?.length) return null;
+    return h('ul', { class: 'att-list', 'aria-label': 'Lampiran' }, attachments.map((att) =>
+      h('li', { class: 'att-pill' }, icon(att.kind === 'image' ? 'image' : 'file-lines'), h('span', { class: 'truncate', text: String(att.name || 'Lampiran') }), h('small', { text: fmtBytes(Number(att.size) || 0) }))));
+  }
+  function docCard(documentFile, markdown) {
+    const safeName = DOC_EXT_RE.test(documentFile.name) ? documentFile.name : 'dokumen.txt';
+    const meta = docMeta(safeName);
+    const dl = btn('Unduh', {
+      icon: 'download', class: 'sm', onClick: async () => downloadBlob(await documentBlob(documentFile.message_id), safeName),
+    });
+    const preview = btn('Pratinjau', { icon: 'eye', class: 'sm ghost', onClick: () => openPreview({ ...documentFile, name: safeName, markdown }) });
+    const size = Number(documentFile.size) ? ' · ' + fmtBytes(Number(documentFile.size)) : '';
+    return h('div', { class: 'doc-card' }, h('div', { class: 'doc-icon ' + meta.ext }, icon(meta.icon)),
+      h('div', { class: 'doc-text' }, h('strong', { class: 'truncate', text: safeName }), h('small', { text: meta.label + size })), h('div', { class: 'doc-actions' }, preview, dl));
+  }
+  function skillBadge(code) {
+    const skill = skillByCode(code);
+    if (!code) return null;
+    return h('span', { class: 'skill-badge' }, icon(skill?.icon || 'wand-magic-sparkles'), h('span', { text: skill?.name || code }));
+  }
+  function messageEl(role, content, attachments = [], documentFile = null, extra = {}) {
+    const isUser = role === 'user';
+    const body = h('div', { class: 'msg-body' });
+    body.append(h('div', { class: 'msg-name' }, isUser ? 'Anda' : 'Asisten', extra.skill ? skillBadge(extra.skill) : null));
+    const contentEl = isUser ? h('div', { class: 'msg-content', text: content }) : h('div', { class: 'msg-content' }, renderMarkdown(content));
+    body.append(contentEl);
+    const pills = attachmentPills(attachments);
+    if (pills) body.append(pills);
+    if (documentFile) {
+      if (documentFile.kind === 'image') body.append(generatedImage(documentFile, (blob) => openPreview({ ...documentFile }, blob)), docCard(documentFile, content));
+      else body.append(docCard(documentFile, content));
+    }
+    const sources = sourcesList(extra.sources);
+    if (sources) body.append(sources);
+    if (content) body.append(h('div', { class: 'msg-actions' }, iconBtn('copy', 'Salin pesan', () => copyText(content, 'Pesan disalin.'), 'sm')));
+    return h('article', { class: 'msg ' + (isUser ? 'user' : 'assistant') }, h('div', { class: 'msg-avatar', 'aria-hidden': 'true' }, icon('wand-magic-sparkles')), body);
+  }
+  function typingEl() {
+    return h('article', { class: 'msg assistant', role: 'status' }, h('div', { class: 'msg-avatar', 'aria-hidden': 'true' }, icon('wand-magic-sparkles')),
+      h('div', { class: 'msg-body' }, h('div', { class: 'msg-name', text: 'Asisten' }),
+        h('div', { class: 'row' }, h('span', { class: 'typing', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', { class: 'typing-label', text: ui.skill?.capability === 'image' ? 'Membuat gambar…' : ui.skill?.capability === 'research' ? 'Mencari sumber…' : ui.attachments.length || ui.docFormat ? 'Memproses…' : 'Sedang mengetik…' }))));
+  }
+  function scrollBottom(force = false) {
+    const near = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 160;
+    if (force || near) requestAnimationFrame(() => { messages.scrollTop = messages.scrollHeight; });
+  }
+  function welcome() {
+    const suggestions = [
+      ['file-powerpoint', 'Buat presentasi 5 slide tentang perkembangan AI', 'ppt'],
+      ['file-excel', 'Buat tabel anggaran bulanan sederhana dalam Excel', 'office', 'xlsx'],
+      ['file-pdf', 'Ringkas dokumen PDF yang saya lampirkan', 'file', '', true],
+      ['lightbulb', 'Jelaskan perbedaan machine learning dan deep learning', ''],
+    ];
+    const skillCards = ui.skills.length ? h('div', { class: 'skill-cards' }, ui.skills.map((skill) => {
+      const card = h('button', { type: 'button', class: 'skill-card' }, h('span', { class: 'sk-icon' }, icon(skill.icon || 'wand-magic-sparkles')),
+        h('span', { class: 'sk-text' }, h('strong', { text: skill.name }), h('small', { text: skill.description || '' })));
+      card.addEventListener('click', () => { setSkill(skill.code); textarea.focus(); });
+      return card;
+    })) : null;
+    return h('div', { class: 'welcome' },
+      h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')),
+      h('h2', { text: 'Apa yang bisa saya bantu hari ini?' }),
+      h('p', { text: 'Pilih skill di bawah, tanyakan apa saja, lampirkan dokumen atau gambar (termasuk OCR), atau minta file DOCX, XLSX, PPTX, PDF, HTML, dan TXT.' }),
+      skillCards,
+      h('div', { class: 'suggestions' }, suggestions.map(([ic, text, skillCode, fmt, needFile]) => {
+        const chip = h('button', { type: 'button', class: 'chip' }, icon(ic), h('span', { text }));
+        chip.addEventListener('click', () => {
+          textarea.value = text;
+          setSkill(skillByCode(skillCode) ? skillCode : null);
+          if (fmt) setDocFormat(fmt, true);
+          else if (!skillByCode(skillCode) && skillCode === 'ppt') setDocFormat('pptx', true);
+          autosize();
+          updateSend();
+          textarea.focus();
+          if (needFile) fileInput.click();
+        });
+        return chip;
+      })));
+  }
+  function notice(iconName, title, text) {
+    return h('div', { class: 'notice-page' }, emptyState(iconName, title, text, btn('Mulai percakapan baru', { icon: 'plus', class: 'primary', onClick: () => newConversation() })));
+  }
+
+  async function newConversation() {
+    setNav(false);
+    setConversationUrl(null);
+    await openFromUrl();
+    textarea.focus();
+  }
+
+  let loadToken = 0;
+  async function openFromUrl() {
+    const token = ++loadToken;
+    const uuid = uuidFromUrl();
+    ui.currentUuid = uuid;
+    renderConvs();
+    clearStatus();
+    const invalid = hasInvalidConversationUrl();
+    const conv = uuid ? findConv(uuid) : null;
+    titleEl.textContent = uuid ? (conv?.title || 'Percakapan') : 'Percakapan baru';
+    convMenuBtn.hidden = !conv;
+    setComposerEnabled(!invalid);
+    if (invalid) {
+      messagesInner.replaceChildren(notice('link-slash', 'Tautan percakapan tidak valid', 'Gunakan tautan UUID percakapan yang lengkap.'));
+      setComposerEnabled(false);
+      return;
+    }
+    if (!uuid) {
+      messagesInner.replaceChildren(welcome());
+      document.title = 'Chat AI';
+      return;
+    }
+    messagesInner.replaceChildren(skeletonRows(4));
+    try {
+      const result = await api('messages', { uuid });
+      if (token !== loadToken) return;
+      const byMessage = new Map();
+      for (const att of result.attachments || []) {
+        const key = String(att.message_id);
+        if (!byMessage.has(key)) byMessage.set(key, []);
+        byMessage.get(key).push(att);
+      }
+      const docs = new Map((result.documents || []).map((file) => [String(file.message_id), file]));
+      messagesInner.replaceChildren(...(result.messages || []).map((m) => messageEl(m.role, m.content, byMessage.get(String(m.id)) || [], docs.get(String(m.id)), { skill: m.skill, sources: m.sources })));
+      if (!result.messages?.length) messagesInner.replaceChildren(welcome());
+      document.title = (conv?.title || 'Percakapan') + ' · Chat AI';
+      scrollBottom(true);
+    } catch (error) {
+      if (token !== loadToken) return;
+      if (error.status !== 404) throw error;
+      convMenuBtn.hidden = true;
+      messagesInner.replaceChildren(notice('magnifying-glass', 'Percakapan tidak ditemukan', 'Tautan tidak tersedia atau bukan milik akun ini.'));
+      setComposerEnabled(false);
+    }
+  }
+
+  /* ---------- composer logic */
+  function setStatus(kind, text) {
+    statusEl.className = 'composer-status ' + kind;
+    statusEl.replaceChildren(icon(kind === 'error' ? 'circle-exclamation' : 'triangle-exclamation'), h('span', { text }));
+    statusEl.hidden = false;
+  }
+  function clearStatus() { statusEl.hidden = true; }
+  function setComposerEnabled(enabled) {
+    textarea.disabled = !enabled;
+    attachBtn.disabled = !enabled;
+    fmtBtn.disabled = !enabled;
+    skillBtn.disabled = !enabled;
+    textarea.placeholder = enabled ? (ui.skill?.placeholder || 'Tulis pesan untuk asisten AI…') : 'Pilih percakapan lain atau mulai percakapan baru';
+    updateSend();
+  }
+  function formatsForSkill() {
+    if (!ui.skill) return DOC_FORMATS;
+    if (ui.skill.capability === 'image') return [];
+    const allowed = new Set(ui.skill.allowed_formats || []);
+    return DOC_FORMATS.filter(([value]) => value === '' || !allowed.size || allowed.has(value));
+  }
+  function setDocFormat(value, explicit = false) {
+    ui.docFormat = value;
+    ui.docFormatExplicit = explicit;
+    const fmt = DOC_FORMATS.find(([v]) => v === value) || DOC_FORMATS[0];
+    fmtBtn.classList.toggle('is-set', Boolean(value));
+    fmtBtn.replaceChildren(icon(fmt[2]), h('span', { text: value ? value.toUpperCase() : 'Chat' }), icon('chevron-down'));
+    fmtBtn.setAttribute('aria-label', 'Format keluaran: ' + fmt[1]);
+    fmtBtn.hidden = ui.skill?.capability === 'image';
+  }
+  function setSkill(code) {
+    ui.skill = code ? skillByCode(code) : null;
+    const skill = ui.skill;
+    skillBtn.classList.toggle('is-set', Boolean(skill));
+    skillBtn.replaceChildren(icon(skill?.icon || 'wand-magic-sparkles'), h('span', { text: skill ? skill.name : 'Skill' }), icon('chevron-down'));
+    skillBtn.setAttribute('aria-label', 'Skill AI: ' + (skill ? skill.name : 'tanpa skill'));
+    setDocFormat(skill?.default_format || '', false);
+    if (!textarea.disabled) textarea.placeholder = skill?.placeholder || 'Tulis pesan untuk asisten AI…';
+    clearStatus();
+    if (skill?.capability === 'research' && !ui.researchLive) setStatus('warning', 'Pencarian web belum dikonfigurasi admin — jawaban riset memakai pengetahuan model tanpa sumber terkini.');
+    if (skill?.capability === 'image' && !ui.imageReady) setStatus('warning', 'Model gambar belum dikonfigurasi admin.');
+  }
+  fmtBtn.addEventListener('click', () => openMenu(fmtBtn, [
+    { heading: ui.skill ? 'Format · ' + ui.skill.name : 'Format jawaban' },
+    ...formatsForSkill().map(([value, label, ic]) => ({ label, icon: ic, checked: ui.docFormat === value, onClick: () => setDocFormat(value, true) })),
+  ], { placement: 'top', align: 'start' }));
+  skillBtn.addEventListener('click', () => openMenu(skillBtn, [
+    { heading: 'Skill AI' },
+    { label: 'Tanpa skill (chat umum)', icon: 'comment', checked: !ui.skill, onClick: () => setSkill(null) },
+    ...ui.skills.map((skill) => ({ label: skill.name, hint: skill.capability === 'image' ? 'gambar' : skill.capability === 'research' ? 'web' : (skill.default_format || '').toUpperCase(), icon: skill.icon || 'wand-magic-sparkles', checked: ui.skill?.code === skill.code, onClick: () => { setSkill(skill.code); textarea.focus(); } })),
+  ], { placement: 'top', align: 'start' }));
+  setSkill(null);
+
+  const readyAttachments = () => ui.attachments.filter((item) => item.state === 'ready');
+  const uploadsPending = () => ui.attachments.some((item) => item.state === 'uploading');
+  function updateSend() {
+    sendBtn.disabled = textarea.disabled || ui.pending || uploadsPending() || (!textarea.value.trim() && !readyAttachments().length);
+    attachBtn.disabled = textarea.disabled || ui.pending || ui.attachments.length >= ATTACHMENT_MAX_FILES;
+  }
+  function autosize() {
+    textarea.style.height = 'auto';
+    textarea.style.height = Math.min(textarea.scrollHeight, 220) + 'px';
+  }
+  function renderFiles() {
+    fileList.hidden = !ui.attachments.length;
+    fileList.replaceChildren(...ui.attachments.map((item) => {
+      const ext = item.file.name.slice(item.file.name.lastIndexOf('.')).toLowerCase();
+      const ic = item.state === 'uploading' ? 'spinner' : item.state === 'error' ? 'circle-exclamation' : IMAGE_EXTENSIONS.has(ext) ? 'image' : docMeta(item.file.name).icon;
+      const statusText = item.state === 'uploading' ? 'Mengunggah…' : item.state === 'ready' ? fmtBytes(item.file.size) + ' · siap' : item.error;
+      const remove = iconBtn('xmark', 'Hapus lampiran ' + item.file.name, () => {
+        ui.attachments = ui.attachments.filter((candidate) => candidate !== item);
+        if (item.thumb) URL.revokeObjectURL(item.thumb);
+        renderFiles();
+      }, 'sm');
+      remove.disabled = ui.pending || item.state === 'uploading';
+      const previewable = item.state !== 'error' && (IMAGE_EXTENSIONS.has(ext) || ext === '.pdf');
+      let lead = icon(ic);
+      if (previewable && item.state === 'ready' && IMAGE_EXTENSIONS.has(ext) && ext !== '.avif') {
+        if (!item.thumb) item.thumb = URL.createObjectURL(item.file);
+        lead = h('img', { class: 'fc-thumb', alt: '' });
+        lead.src = item.thumb;
+      }
+      const text = h('span', { class: 'fc-text' }, h('strong', { text: item.file.name }), h('small', { text: statusText }));
+      const opener = previewable
+        ? h('button', { type: 'button', class: 'fc-open', title: 'Pratinjau ' + item.file.name, onclick: () => previewLocalFile(item.file) }, lead, text)
+        : h('span', { class: 'fc-open' }, lead, text);
+      return h('li', { class: 'file-chip is-' + item.state }, opener, remove);
+    }));
+    updateSend();
+  }
+  async function queueFile(file) {
+    const item = { file, state: 'uploading', server: null, error: '' };
+    ui.attachments.push(item);
+    renderFiles();
+    try {
+      item.server = await uploadAttachment(file);
+      item.state = 'ready';
+    } catch (error) {
+      item.state = 'error';
+      item.error = error.message;
+    }
+    renderFiles();
+  }
+  function addFiles(files) {
+    let total = ui.attachments.reduce((sum, item) => sum + item.file.size, 0);
+    for (const file of files) {
+      if (ui.attachments.length >= ATTACHMENT_MAX_FILES) { toast('Maksimal ' + ATTACHMENT_MAX_FILES + ' lampiran per pesan.', 'warning'); break; }
+      const dot = file.name.lastIndexOf('.');
+      const ext = dot >= 0 ? file.name.slice(dot).toLowerCase() : '';
+      let error = '';
+      if (!ATTACHMENT_EXTENSIONS.has(ext)) error = 'Format tidak didukung';
+      else if (file.size < 1 || file.size > ATTACHMENT_MAX_BYTES) error = 'Ukuran wajib 1 B–10 MiB';
+      else if (total + file.size > ATTACHMENT_MAX_TOTAL_BYTES) error = 'Total melewati 25 MiB';
+      if (error) { ui.attachments.push({ file, state: 'error', server: null, error }); continue; }
+      total += file.size;
+      queueFile(file);
+    }
+    renderFiles();
+  }
+  fileInput.addEventListener('change', () => {
+    const files = Array.from(fileInput.files || []);
+    fileInput.value = '';
+    addFiles(files);
+  });
+  textarea.addEventListener('input', () => { autosize(); updateSend(); });
+  textarea.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      composer.requestSubmit();
+    }
+  });
+  textarea.addEventListener('paste', (event) => {
+    const files = Array.from(event.clipboardData?.files || []);
+    if (files.length && !textarea.disabled) { event.preventDefault(); addFiles(files.map((f) => f.name && f.name !== 'image.png' ? f : new File([f], 'tempelan-' + Date.now() + '.' + (f.type.split('/')[1] || 'png'), { type: f.type }))); }
+  });
+  let dragDepth = 0;
+  main.addEventListener('dragenter', (event) => {
+    if (!event.dataTransfer?.types?.includes('Files') || textarea.disabled) return;
+    dragDepth++;
+    composer.classList.add('is-drag');
+  });
+  main.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) composer.classList.remove('is-drag'); });
+  main.addEventListener('dragover', (event) => { if (event.dataTransfer?.types?.includes('Files')) event.preventDefault(); });
+  main.addEventListener('drop', (event) => {
+    if (!event.dataTransfer?.files?.length) return;
+    event.preventDefault();
+    dragDepth = 0;
+    composer.classList.remove('is-drag');
+    if (!textarea.disabled) addFiles(Array.from(event.dataTransfer.files));
+  });
+
+  composer.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const content = textarea.value.trim();
+    const outgoing = readyAttachments();
+    if (ui.pending || uploadsPending() || (!content && !outgoing.length) || textarea.disabled) return;
+    ui.pending = true;
+    clearStatus();
+    const wasNew = !ui.currentUuid;
+    messagesInner.querySelector('.welcome')?.remove();
+    const sent = messageEl('user', content, outgoing.map((item) => item.server));
+    const typing = typingEl();
+    messagesInner.append(sent, typing);
+    scrollBottom(true);
+    textarea.value = '';
+    autosize();
+    ui.attachments = ui.attachments.filter((item) => item.state === 'error');
+    renderFiles();
+    const usedSkill = ui.skill;
+    const adoptConversation = (id, rawUuid) => {
+      if (!isUuid(rawUuid)) return;
+      const uuid = rawUuid.toLowerCase();
+      if (!wasNew || ui.currentUuid === uuid) return;
+      const title = Array.from(content || outgoing[0]?.server?.name || 'Percakapan dengan lampiran').slice(0, 60).join('');
+      ui.convs.unshift({ id: Number(id), uuid, title, pinned: 0, archived: 0 });
+      ui.currentUuid = uuid;
+      setConversationUrl(uuid);
+      titleEl.textContent = title;
+      convMenuBtn.hidden = false;
+      renderConvs();
+    };
+    let live = null;
+    try {
+      const payload = { text: content, attachment_ids: outgoing.map((item) => item.server.id) };
+      if (ui.docFormatExplicit || !usedSkill) payload.document_format = ui.docFormat;
+      if (usedSkill) payload.skill = usedSkill.code;
+      if (ui.currentUuid) payload.uuid = ui.currentUuid;
+      let result = null;
+      if (ui.streamOk) {
+        let text = '';
+        let sources = null;
+        let frame = 0;
+        let gotEvent = false;
+        const paint = () => {
+          frame = 0;
+          if (!live) { live = messageEl('assistant', '', [], null, { skill: usedSkill?.code }); live.classList.add('is-streaming'); typing.replaceWith(live); }
+          live.querySelector('.msg-content').replaceChildren(renderMarkdown(text));
+          scrollBottom();
+        };
+        try {
+          result = await chatStream(payload, (type, data) => {
+            gotEvent = true;
+            if (type === 'meta') adoptConversation(data.id, data.uuid);
+            else if (type === 'delta') { text += data.t || ''; if (!frame) frame = requestAnimationFrame(paint); }
+            else if (type === 'status') { const label = typing.querySelector('.typing-label'); if (label) label.textContent = data.text || 'Memproses…'; if (live) { const name = live.querySelector('.msg-name'); (name.querySelector('.stream-status') || name.appendChild(h('small', { class: 'stream-status' }))).textContent = ' · ' + (data.text || ''); } }
+            else if (type === 'sources') sources = data.sources;
+          });
+          if (frame) cancelAnimationFrame(frame);
+          if (sources && !result.sources) result.sources = sources;
+        } catch (error) {
+          if (frame) cancelAnimationFrame(frame);
+          // Endpoint streaming tidak tersedia / diblokir proxy (sebelum ada data) → pakai chat biasa.
+          if (!gotEvent && !error.status && !error.streamBroken && !(error instanceof TypeError) && !(error instanceof DOMException)) {
+            ui.streamOk = false;
+            result = null;
+          } else throw error;
+        }
+      }
+      if (!result) result = await api('chat', payload);
+      if (result.quota) { ui.quota = normalizeQuota(result.quota); renderQuota(); }
+      const finalEl = messageEl('assistant', result.answer, [], result.document, { skill: result.skill || usedSkill?.code, sources: result.sources });
+      (live || typing).replaceWith(finalEl);
+      live = null;
+      scrollBottom();
+      adoptConversation(result.id, result.uuid);
+      notifyAnswer('Jawaban siap · ' + (titleEl.textContent || 'Chat AI'), result.answer, conversationUrl(ui.currentUuid));
+      if (ui.docFormatExplicit) setDocFormat(usedSkill?.default_format || '');
+    } catch (error) {
+      typing.remove();
+      if (live) {
+        live.classList.remove('is-streaming');
+        live.querySelector('.msg-body').append(h('div', { class: 'msg-error' }, icon('circle-exclamation'), 'Jawaban terputus. Muat ulang percakapan untuk melihat versi tersimpan.'));
+        setStatus('error', error.message);
+        return;
+      }
+      ui.attachments = [...outgoing, ...ui.attachments];
+      renderFiles();
+      if (!textarea.value) {
+        sent.remove();
+        textarea.value = content;
+        autosize();
+      } else sent.querySelector('.msg-body').append(h('div', { class: 'msg-error' }, icon('circle-exclamation'), 'Gagal dikirim.'));
+      setStatus('error', error.message + ' Jika koneksi terputus, periksa riwayat sebelum mengirim ulang — jawaban mungkin sudah tersimpan.');
+      if (wasNew && !messagesInner.childElementCount) messagesInner.replaceChildren(welcome());
+    } finally {
+      ui.pending = false;
+      renderFiles();
+      refreshQuota();
+      textarea.focus();
+    }
+  });
+
+  renderWorkspace();
+  renderQuota();
+  renderConvs();
+  updateSend();
+
+  return { root, openFromUrl };
+}
+/* ---------------------------------------------------------------- page shell (non-admin) */
+
+function pageShell(title, backLabel, backPath) {
+  const body = h('div', { class: 'page-body' });
+  const page = h('div', { class: 'page' },
+    h('header', { class: 'page-top' },
+      iconBtn('arrow-left', backLabel, () => navigate(backPath)),
+      h('h1', { text: title }), h('div', { class: 'spacer' }), themeToggleButton()),
+    body);
+  appRoot.replaceChildren(page);
+  return body;
+}
+
+/* ---------------------------------------------------------------- account settings */
+
+const ACCOUNT_TABS = [
+  ['profil', 'Profil', 'user'],
+  ['keamanan', 'Keamanan', 'shield-halved'],
+  ['sesi', 'Sesi & perangkat', 'laptop'],
+  ['privasi', 'Privasi & data', 'user-shield'],
+];
+
+async function showAccountPage() {
+  const body = pageShell('Pengaturan akun', 'Kembali ke chat', '/');
+  await renderAccountSettings(body);
+}
+
+async function renderAccountSettings(container, initialTab = 'profil') {
+  container.dataset.account = '1';
+  const nav = h('nav', { class: 'settings-nav', 'aria-label': 'Bagian pengaturan' });
+  const content = h('div', { class: 'stack lg' });
+  container.replaceChildren(h('div', { class: 'settings-layout' }, nav, content));
+  let active = initialTab;
+  async function select(tab) {
+    active = tab;
+    nav.replaceChildren(...ACCOUNT_TABS.map(([key, label, ic]) => h('button', {
+      type: 'button', class: 'nav-link' + (key === active ? ' is-active' : ''), 'aria-current': key === active ? 'page' : null,
+      onclick: () => select(key),
+    }, icon(ic), label)));
+    content.replaceChildren(skeletonRows(5));
+    const renderers = { profil: accountProfile, keamanan: accountSecurity, sesi: accountSessions, privasi: accountPrivacy };
+    try {
+      const nodes = await renderers[tab]();
+      if (active === tab) content.replaceChildren(...[nodes].flat());
+    } catch (error) {
+      content.replaceChildren(callout('danger', 'circle-exclamation', 'Gagal memuat', error.message));
+    }
+  }
+  await select(active);
+}
+
+async function accountProfile() {
+  const verified = Boolean(state.user?.email_verified_at);
+  const mail = await mailStatus();
+  const mailReady = mail.status === 'configured';
+  const sendVerify = btn('Kirim tautan verifikasi', {
+    icon: 'paper-plane', class: 'sm', disabled: verified || !mailReady,
+    onClick: async () => {
+      const result = await api('email_verify_request', { email: state.user.email });
+      toast(result.message || 'Tautan verifikasi dikirim.', 'success');
+    },
+  });
+  const themeSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Tema' });
+  function renderSeg() {
+    const pref = getThemePref();
+    themeSeg.replaceChildren(...[['light', 'Terang', 'sun'], ['dark', 'Gelap', 'moon'], ['system', 'Sistem', 'circle-half-stroke']].map(([value, label, ic]) =>
+      h('button', { type: 'button', role: 'radio', 'aria-checked': String(pref === value), class: pref === value ? 'is-active' : '', onclick: () => { setTheme(value); renderSeg(); } }, icon(ic), ' ', label)));
+  }
+  renderSeg();
+  return [
+    h('div', { class: 'section-title' }, h('div', null, h('h2', { text: 'Profil' }), h('p', { text: 'Informasi akun dan preferensi tampilan.' }))),
+    h('section', { class: 'card card-pad' }, h('div', { class: 'profile-card' }, avatar(state.user.email, 'lg'),
+      h('div', { class: 'p-text' }, h('strong', { class: 'truncate', text: state.user.email }),
+        h('div', { class: 'row wrap' }, badge(state.user.role === 'admin' ? 'Administrator' : 'Pengguna', 'accent'), verified ? badge('Email terverifikasi', 'success') : badge('Email belum terverifikasi', 'warning'))))),
+    card('Verifikasi email', 'Email terverifikasi diperlukan untuk reset kata sandi mandiri dan notifikasi.', h('div', { class: 'stack' },
+      verified ? callout('success', 'circle-check', 'Email terverifikasi', 'Diverifikasi ' + fmtDate(state.user.email_verified_at) + '.')
+        : mailReady ? callout('info', 'envelope', 'Belum terverifikasi', 'Kirim tautan verifikasi satu kali ke ' + state.user.email + '.')
+          : callout('warning', 'envelope-circle-check', 'Layanan email belum dikonfigurasi', 'Pengiriman tautan verifikasi dinonaktifkan sampai SMTP/provider email diatur admin.'),
+      verified ? null : h('div', null, sendVerify))),
+    card('Tampilan', 'Tema disimpan di perangkat ini.', themeSeg),
+    card('Aplikasi & notifikasi', 'Pasang Chat AI sebagai aplikasi (PWA) dan terima notifikasi saat jawaban siap ketika tab tidak aktif.', h('div', { class: 'stack' },
+      notificationsSupported()
+        ? switchEl(notificationsEnabled(), async (on) => { await setNotifications(on); toast(on ? 'Notifikasi diaktifkan di perangkat ini.' : 'Notifikasi dinonaktifkan.', 'success'); }, 'Notifikasi jawaban di perangkat ini')
+        : callout('info', 'bell-slash', 'Notifikasi tidak didukung', 'Browser ini tidak mendukung notifikasi web.'),
+      h('div', null, btn('Pasang aplikasi', { icon: 'download', class: 'sm', onClick: async () => { await installApp(); } })),
+      h('small', { class: 'muted', text: 'iPhone/iPad: buka di Safari → Bagikan → “Tambahkan ke Layar Utama”.' }))),
+  ];
+}
+
+async function accountSecurity() {
+  const current = passwordInput({ autocomplete: 'current-password' });
+  const next = passwordInput({ autocomplete: 'new-password', placeholder: 'Minimal ' + MIN_PASSWORD + ' karakter' });
+  const confirm = passwordInput({ autocomplete: 'new-password' });
+  const save = btn('Simpan kata sandi', { icon: 'floppy-disk', class: 'primary', type: 'submit' });
+  const form = h('form', { class: 'form-grid' }, field('Kata sandi saat ini', current), h('div', { class: 'form-grid two' }, h('div', { class: 'stack' }, field('Kata sandi baru', next), pwMeter(next.input)), field('Ulangi kata sandi baru', confirm)), h('div', { class: 'form-actions' }, save, h('span', { class: 'hint', text: 'Perubahan akan mengeluarkan sesi lain pada akun ini.' })));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runBusy(save, async () => {
+      if (next.input.value.length < MIN_PASSWORD) throw Error('Kata sandi baru minimal ' + MIN_PASSWORD + ' karakter.');
+      if (next.input.value !== confirm.input.value) throw Error('Konfirmasi kata sandi tidak sama.');
+      await api('password_change', { current_password: current.input.value, new_password: next.input.value });
+      [current, next, confirm].forEach((w) => { w.input.value = ''; });
+      toast('Kata sandi diubah. Sesi lain telah dibatalkan.', 'success');
+    });
+  });
+  const totp = await api('totp_status');
+  const totpBody = h('div', { class: 'stack' });
+  if (totp.enabled) {
+    totpBody.append(
+      callout('success', 'shield-halved', '2FA aktif', 'Login memerlukan kode Authenticator. Recovery code tersisa: ' + totp.recovery_remaining + '.'),
+      Number(totp.recovery_remaining) <= 2 ? callout('warning', 'triangle-exclamation', 'Recovery code hampir habis', 'Nonaktifkan lalu aktifkan ulang 2FA untuk mendapatkan recovery code baru.') : null,
+      h('div', null, btn('Nonaktifkan 2FA', { icon: 'lock-open', class: 'danger-ghost', onClick: disableTotpDialog })));
+  } else {
+    totpBody.append(
+      callout('warning', 'shield', '2FA belum aktif', 'Lindungi akun dengan kode dari Google Authenticator, Microsoft Authenticator, 1Password, atau aplikasi TOTP lain.'),
+      h('div', null, btn('Aktifkan 2FA', { icon: 'qrcode', class: 'primary', onClick: setupTotpDialog })));
+  }
+  return [
+    h('div', { class: 'section-title' }, h('div', null, h('h2', { text: 'Keamanan' }), h('p', { text: 'Kata sandi dan verifikasi dua langkah.' }))),
+    card('Ganti kata sandi', null, form),
+    card('Authenticator (2FA)', 'Verifikasi dua langkah berbasis TOTP.', totpBody, totp.enabled ? badge('Aktif', 'success') : badge('Nonaktif', 'warning')),
+  ];
+}
+
+/** Menampilkan QR 2FA tanpa blob:/data: URL (CSP img-src 'self'). */
+async function renderTotpQr(target) {
+  const response = await apiBlob('totp_qr', {});
+  const blob = await response.blob();
+  if (/svg/.test(blob.type)) {
+    const doc = new DOMParser().parseFromString(await blob.text(), 'image/svg+xml');
+    const svg = doc.documentElement;
+    if (svg?.nodeName.toLowerCase() !== 'svg') throw Error('QR tidak valid.');
+    svg.querySelectorAll('script, foreignObject').forEach((n) => n.remove());
+    for (const el of [svg, ...svg.querySelectorAll('*')]) for (const attr of [...el.attributes]) if (/^on|^style$|href/i.test(attr.name)) el.removeAttribute(attr.name);
+    target.replaceChildren(document.importNode(svg, true));
+    return;
+  }
+  const bitmap = await createImageBitmap(blob);
+  const canvas = h('canvas', { width: bitmap.width, height: bitmap.height, role: 'img', 'aria-label': 'QR setup Authenticator' });
+  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  target.replaceChildren(canvas);
+}
+
+function setupTotpDialog() {
+  const pw = passwordInput();
+  const modal = openModal({
+    title: 'Aktifkan verifikasi dua langkah', icon: 'shield-halved',
+    desc: 'Langkah 1 dari 3 — konfirmasi kata sandi Anda.',
+    body: field('Kata sandi saat ini', pw),
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Lanjut', class: 'primary', icon: 'arrow-right', submit: true, onClick: async (ctx) => { await stepQr(ctx); return false; } },
+    ],
+  });
+  async function stepQr(ctx) {
+    const data = await api('totp_begin', { current_password: pw.input.value });
+    const qr = h('div', { class: 'qr-box' }, h('div', { class: 'spinner' }));
+    const code = input('text', { autocomplete: 'one-time-code', inputMode: 'numeric', class: 'code-input', placeholder: '000000', maxLength: 6 });
+    ctx.root.querySelector('.modal-head p').textContent = 'Langkah 2 dari 3 — pindai QR lalu masukkan kode 6 digit.';
+    ctx.setBody(qr,
+      h('div', { class: 'stack' }, h('span', { class: 'field-label', text: 'Tidak bisa memindai? Masukkan secret manual:' }),
+        h('div', { class: 'secret-box' }, h('span', { text: data.secret }), iconBtn('copy', 'Salin secret', () => copyText(data.secret, 'Secret disalin.'), 'sm'))),
+      field('Kode 6 digit dari aplikasi', code));
+    ctx.setActions([
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Verifikasi & aktifkan', class: 'primary', icon: 'check', submit: true, onClick: async (c) => { await stepCodes(c, code.value.trim()); return false; } },
+    ]);
+    renderTotpQr(qr).catch((error) => qr.replaceChildren(h('small', { class: 'muted', text: 'QR gagal dimuat (' + error.message + '). Gunakan secret manual.' })));
+    requestAnimationFrame(() => code.focus());
+  }
+  async function stepCodes(ctx, codeValue) {
+    const enabled = await api('totp_enable', { code: codeValue });
+    const codes = enabled.recovery_codes || [];
+    ctx.dismissible = false;
+    ctx.root.querySelector('.modal-head p').textContent = 'Langkah 3 dari 3 — simpan recovery code.';
+    ctx.setBody(callout('success', 'circle-check', '2FA aktif', 'Simpan recovery code ini sekarang. Masing-masing hanya dapat dipakai sekali dan tidak akan ditampilkan lagi.'),
+      h('div', { class: 'recovery-grid' }, codes.map((c) => h('span', { text: c }))));
+    ctx.setActions([
+      { label: 'Salin', class: 'ghost', icon: 'copy', onClick: () => { copyText(codes.join('\n'), 'Recovery code disalin.'); return false; } },
+      { label: 'Unduh .txt', class: 'ghost', icon: 'download', onClick: () => { downloadBlob(new Blob(['Recovery code Chat AI (' + state.user.email + ')\n\n' + codes.join('\n') + '\n'], { type: 'text/plain' }), 'chatai-recovery-codes.txt'); return false; } },
+      { label: 'Saya sudah menyimpannya', class: 'primary', onClick: () => { rerenderAccount('keamanan'); } },
+    ]);
+  }
+  return modal;
+}
+
+function disableTotpDialog() {
+  const pw = passwordInput();
+  const code = input('text', { autocomplete: 'one-time-code', placeholder: 'Kode 6 digit atau recovery code' });
+  openModal({
+    title: 'Nonaktifkan 2FA?', icon: 'lock-open', tone: 'danger',
+    desc: 'Akun hanya akan dilindungi kata sandi. Anda akan diminta masuk ulang.',
+    body: [field('Kata sandi saat ini', pw), field('Kode Authenticator atau recovery', code)],
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Nonaktifkan', class: 'danger', submit: true, onClick: async () => {
+        await api('totp_disable', { current_password: pw.input.value, code: code.value.trim() });
+        toast('2FA dinonaktifkan. Silakan masuk kembali.', 'success');
+        state.user = null;
+        chatUI = null;
+        adminUI = null;
+        history.replaceState(null, '', '/');
+        await start();
+      } },
+    ],
+  });
+}
+
+async function accountSessions() {
+  const [deviceData, historyData] = await Promise.all([api('session_devices'), api('login_history')]);
+  const devices = deviceData.devices || [];
+  const active = devices.filter((d) => !d.revoked_at);
+  const list = h('div', { class: 'list-rows' }, devices.map((device) => {
+    const info = parseDevice(device.device);
+    const current = Number(device.is_current) === 1;
+    return h('div', { class: 'list-row' },
+      h('div', { class: 'lr-icon' }, icon(info.icon)),
+      h('div', { class: 'lr-text' }, h('strong', { text: info.name, title: device.device }),
+        h('small', { text: (current ? 'Sesi ini · ' : '') + 'Aktif ' + relTime(device.last_seen_at) + ' · masuk ' + fmtDate(device.created_at) })),
+      device.revoked_at ? badge('Dicabut', '') : current ? badge('Saat ini', 'success') :
+        btn('Cabut', { icon: 'link-slash', class: 'sm danger-ghost', onClick: async () => {
+          await api('session_revoke', { id: Number(device.id) });
+          toast('Sesi dicabut.', 'success');
+          rerenderAccount('sesi');
+        } }));
+  }));
+  const rows = (historyData.rows || []).slice(0, 30);
+  const outcome = (o) => o === 'success' ? badge('Berhasil', 'success') : o === 'registered' ? badge('Pendaftaran', 'info') : badge('Gagal', 'danger');
+  return [
+    h('div', { class: 'section-title' }, h('div', null, h('h2', { text: 'Sesi & perangkat' }), h('p', { text: 'Cabut perangkat yang tidak Anda kenali. Sesi yang dicabut langsung kehilangan akses.' })),
+      btn('Cabut semua sesi lain', { icon: 'shield-halved', disabled: active.length <= 1, onClick: async () => {
+        if (!await confirmDialog({ title: 'Cabut semua sesi lain?', text: 'Semua perangkat selain yang sedang Anda pakai akan dikeluarkan.', confirmLabel: 'Cabut semua', danger: true })) return;
+        await api('session_revoke_all', { except_current: true });
+        toast('Semua sesi lain dicabut.', 'success');
+        rerenderAccount('sesi');
+      } })),
+    card('Perangkat aktif', active.length + ' sesi aktif', devices.length ? list : emptyState('laptop', 'Tidak ada sesi', null)),
+    card('Riwayat login', '30 aktivitas terakhir', rows.length ? table([
+      { label: 'Hasil', render: (r) => outcome(r.outcome) },
+      { label: 'Perangkat', render: (r) => h('span', { title: r.device, text: parseDevice(r.device).name }) },
+      { label: 'Waktu', render: (r) => fmtDate(r.created_at) },
+    ], rows) : emptyState('clock-rotate-left', 'Belum ada riwayat login', null)),
+  ];
+}
+
+async function accountPrivacy() {
+  const exportBtn = btn('Ekspor data saya', { icon: 'file-export', onClick: async () => {
+    const response = await fetch('?action=' + OPTIONAL_ACTIONS.accountExport, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': state.csrf }, body: '{}' });
+    if (response.status === 404) throw Error('Fitur ekspor belum tersedia di server (action "' + OPTIONAL_ACTIONS.accountExport + '").');
+    if (!response.ok) await parseApiResponse(response);
+    const blob = await response.blob();
+    const ext = /zip/.test(blob.type) ? 'zip' : 'json';
+    downloadBlob(blob, 'chatai-ekspor-' + new Date().toISOString().slice(0, 10) + '.' + ext);
+    toast('Ekspor data diunduh.', 'success');
+  } });
+  const deleteBtn = btn('Hapus akun', { icon: 'trash-can', class: 'danger', onClick: deleteAccountDialog });
+  return [
+    h('div', { class: 'section-title' }, h('div', null, h('h2', { text: 'Privasi & data' }), h('p', { text: 'Kendalikan data pribadi Anda sesuai prinsip UU PDP.' }))),
+    card('Ekspor data', 'Unduh salinan profil, percakapan, pesan, dan metadata lampiran Anda dalam format yang dapat dibaca mesin.', h('div', { class: 'stack' }, h('div', null, exportBtn))),
+    card('Retensi data', null, h('div', { class: 'stack small' },
+      h('div', { class: 'list-row' }, h('div', { class: 'lr-icon' }, icon('comments')), h('div', { class: 'lr-text' }, h('strong', { text: 'Percakapan & pesan' }), h('small', { text: 'Disimpan sampai Anda menghapusnya.' }))),
+      h('div', { class: 'list-row' }, h('div', { class: 'lr-icon' }, icon('paperclip')), h('div', { class: 'lr-text' }, h('strong', { text: 'Lampiran' }), h('small', { text: 'Disimpan privat; hanya pemilik yang dapat mengunduh.' }))),
+      h('div', { class: 'list-row' }, h('div', { class: 'lr-icon' }, icon('clock-rotate-left')), h('div', { class: 'lr-text' }, h('strong', { text: 'Log keamanan' }), h('small', { text: 'Riwayat login & sesi disimpan untuk deteksi penyalahgunaan.' }))))),
+    h('section', { class: 'card danger-zone' }, h('div', { class: 'card-head' }, h('div', null, h('h2', { text: 'Zona berbahaya' }), h('p', { text: 'Menghapus akun bersifat permanen: semua percakapan, lampiran, dan dokumen akan dihapus.' }))),
+      h('div', { class: 'card-body' }, deleteBtn)),
+  ];
+}
+
+function deleteAccountDialog() {
+  const confirmEmail = input('email', { placeholder: state.user.email, autocomplete: 'off' });
+  const pw = passwordInput();
+  openModal({
+    title: 'Hapus akun secara permanen?', icon: 'trash-can', tone: 'danger',
+    desc: 'Tindakan ini tidak dapat dibatalkan.',
+    body: [field('Ketik email Anda untuk konfirmasi', confirmEmail), field('Kata sandi saat ini', pw)],
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Hapus akun saya', class: 'danger', submit: true, onClick: async () => {
+        if (confirmEmail.value.trim().toLowerCase() !== state.user.email.toLowerCase()) throw Error('Email konfirmasi tidak cocok.');
+        await apiOptional('accountDelete', { current_password: pw.input.value });
+        toast('Akun dihapus.', 'success');
+        state.user = null;
+        history.replaceState(null, '', '/');
+        await start();
+      } },
+    ],
+  });
+}
+
+function rerenderAccount(tab) {
+  const container = document.querySelector('[data-account]');
+  if (container) renderAccountSettings(container, tab).catch(reportError);
+}
+
+/* ---------------------------------------------------------------- workspace */
+
+const FEATURE_LABELS = {
+  tokens: ['Token AI', 'coins'],
+  chat: ['Chat', 'comments'],
+  attachments: ['Lampiran', 'paperclip'],
+  attachment_bytes: ['Total ukuran lampiran', 'hard-drive'],
+  ocr: ['OCR dokumen', 'eye'],
+  generated_documents: ['Dokumen dibuat', 'file-export'],
+  members: ['Anggota workspace', 'users'],
+  conversation_share: ['Bagikan percakapan', 'share-nodes'],
+  image_generation: ['Pembuatan gambar', 'image'],
+  web_research: ['Riset web', 'magnifying-glass-chart'],
+};
+function featureText(f) {
+  const [label] = FEATURE_LABELS[f.feature_key] || [f.feature_key];
+  if (!Number(f.enabled)) return label;
+  if (f.quota_limit === null || f.quota_limit === undefined) return label + (f.feature_key === 'conversation_share' || f.feature_key === 'chat' ? '' : ' · tanpa batas');
+  const value = f.feature_key === 'attachment_bytes' ? fmtBytes(Number(f.quota_limit)) : fmtNum(f.quota_limit);
+  return label + ' · ' + value + (f.quota_period === 'month' && f.feature_key !== 'members' ? '/bulan' : '');
+}
+function planCard(plan, currentCode, footer = null) {
+  const order = ['tokens', 'chat', 'attachments', 'attachment_bytes', 'ocr', 'generated_documents', 'image_generation', 'web_research', 'members', 'conversation_share'];
+  const features = (plan.features || []).slice().sort((a, b) => order.indexOf(a.feature_key) - order.indexOf(b.feature_key));
+  const price = Number(plan.price_minor) > 0 ? fmtMoney(plan.price_minor, plan.currency) : 'Gratis';
+  return h('article', { class: 'plan' + (plan.code === currentCode ? ' is-current' : '') },
+    h('div', { class: 'plan-name' }, h('strong', { text: plan.name }), plan.code === currentCode ? badge('Paket aktif', 'accent') : Number(plan.active ?? 1) ? null : badge('Nonaktif', '')),
+    h('div', { class: 'price' }, price, plan.billing_interval === 'month' && Number(plan.price_minor) > 0 ? h('small', { text: ' /bulan' }) : null),
+    h('p', { class: 'muted small', text: plan.description || '' }),
+    features.length ? h('ul', null, features.map((f) => h('li', { class: Number(f.enabled) ? '' : 'off' }, icon(Number(f.enabled) ? 'check' : 'xmark'), h('span', { text: featureText(f) })))) : null,
+    footer);
+}
+
+/** Tombol checkout per paket (bulanan/tahunan) → halaman pembayaran gateway. */
+function checkoutButtons(plan, billing, currentCode) {
+  if (!billing?.checkout_enabled || !(Number(plan.price_minor) > 0)) return null;
+  const discount = Number(billing.yearly_discount_pct) || 0;
+  const yearly = Math.round(Number(plan.price_minor) * 12 * (100 - Math.min(50, discount)) / 100);
+  const go = async (months) => {
+    const result = await api('billing_checkout', { plan_code: plan.code, months });
+    sessionStorage.setItem('chatai-checkout', result.order_id);
+    location.href = result.redirect_url;
+  };
+  const renew = plan.code === currentCode;
+  return h('div', { class: 'plan-actions' },
+    btn((renew ? 'Perpanjang' : 'Pilih') + ' 1 bulan', { icon: 'credit-card', class: 'sm ' + (renew ? '' : 'primary'), onClick: () => go(1) }),
+    btn('12 bulan · ' + fmtMoney(yearly, plan.currency) + (discount ? ' (hemat ' + discount + '%)' : ''), { icon: 'calendar', class: 'sm ghost', onClick: () => go(12) }));
+}
+
+/** Kembali dari gateway: ?view=workspace&checkout=ORDER → cek status invoice. */
+async function checkCheckoutReturn() {
+  const url = new URL(location.href);
+  const orderId = url.searchParams.get('checkout') || url.searchParams.get('order_id');
+  if (!orderId || !/^[\w-]{6,80}$/.test(orderId)) return;
+  url.searchParams.delete('checkout');
+  ['order_id', 'status_code', 'transaction_status'].forEach((k) => url.searchParams.delete(k));
+  history.replaceState(history.state, '', url.pathname + url.search);
+  sessionStorage.removeItem('chatai-checkout');
+  try {
+    const { invoice } = await api('billing_invoice_status', { order_id: orderId });
+    if (invoice.status === 'paid') toast('Pembayaran ' + invoice.invoice_number + ' berhasil. Paket sudah aktif.', 'success', 'Terima kasih!');
+    else if (invoice.status === 'open') toast('Pembayaran ' + invoice.invoice_number + ' belum selesai. Paket aktif otomatis setelah pembayaran terkonfirmasi.', 'warning');
+    else toast('Status pembayaran ' + invoice.invoice_number + ': ' + invoice.status + '.', 'info');
+  } catch (error) { reportError(error); }
+}
+
+async function showWorkspacePage() {
+  const body = pageShell('Workspace', 'Kembali ke chat', '/');
+  body.replaceChildren(skeletonRows(6));
+  await checkCheckoutReturn();
+  const [data, wsList] = await Promise.all([api('workspace_members'), api('workspace_list')]);
+  const canManage = ['owner', 'admin'].includes(data.workspace.role);
+  let billing = null;
+  if (canManage) billing = await api('billing_workspace_status').catch(() => null);
+
+  const membersTable = table([
+    { label: 'Anggota', render: (m) => h('div', { class: 'cell-user' }, avatar(m.email, 'sm'), h('span', { class: 'truncate', text: m.email }), Number(m.id) === Number(state.user.id) ? badge('Anda', 'accent', true) : null) },
+    { label: 'Peran', render: (m) => {
+      if (!canManage || Number(m.id) === Number(state.user.id)) return badge(m.role, m.role === 'owner' ? 'accent' : '', true);
+      const sel = selectEl([['owner', 'Owner'], ['admin', 'Admin'], ['member', 'Member']], m.role, { class: 'role-select', 'aria-label': 'Peran ' + m.email });
+      sel.addEventListener('change', async () => {
+        try {
+          await api('workspace_member_update', { user_id: Number(m.id), role: sel.value });
+          toast('Peran ' + m.email + ' diubah menjadi ' + sel.value + '.', 'success');
+          m.role = sel.value;
+        } catch (error) { sel.value = m.role; reportError(error); }
+      });
+      return sel;
+    } },
+    { label: 'Bergabung', render: (m) => fmtDate(m.created_at, false) },
+    { label: '', render: (m) => canManage && Number(m.id) !== Number(state.user.id) ? iconBtn('user-minus', 'Keluarkan ' + m.email, async () => {
+      if (!await confirmDialog({ title: 'Keluarkan anggota?', text: m.email + ' akan kehilangan akses ke workspace ini.', confirmLabel: 'Keluarkan', danger: true })) return;
+      await api('workspace_member_update', { user_id: Number(m.id), remove: true });
+      toast('Anggota dikeluarkan.', 'success');
+      showWorkspacePage().catch(reportError);
+    }, 'sm') : null },
+  ], data.members || []);
+
+  const inviteEmail = input('email', { placeholder: 'rekan@perusahaan.com' });
+  const inviteRole = selectEl([['member', 'Member'], ['admin', 'Admin']], 'member');
+  const inviteBtn = btn('Buat undangan', { icon: 'user-plus', class: 'primary', type: 'submit' });
+  const inviteForm = h('form', { class: 'form-grid' }, h('div', { class: 'form-grid two' }, field('Email', inviteEmail), field('Peran', inviteRole)), h('div', null, inviteBtn));
+  inviteForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runBusy(inviteBtn, async () => {
+      const result = await api('workspace_invite_create', { email: inviteEmail.value.trim(), role: inviteRole.value, ttl_seconds: 86400 });
+      const tokenValue = result.invite?.token || '';
+      openModal({
+        title: 'Undangan dibuat', icon: 'envelope-open-text',
+        desc: 'Token satu kali, berlaku 24 jam. Kirim melalui kanal yang aman — token tidak akan ditampilkan lagi.',
+        body: h('div', { class: 'secret-box' }, h('span', { text: tokenValue }), iconBtn('copy', 'Salin token', () => copyText(tokenValue, 'Token undangan disalin.'), 'sm')),
+        actions: [{ label: 'Selesai', class: 'primary' }],
+      });
+      inviteEmail.value = '';
+    });
+  });
+
+  const acceptToken = input('text', { placeholder: 'Tempel token undangan', autocomplete: 'off' });
+  const acceptBtn = btn('Gabung', { icon: 'right-to-bracket', type: 'submit' });
+  const acceptForm = h('form', { class: 'row' }, h('div', { class: 'spacer' }, acceptToken), acceptBtn);
+  acceptForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runBusy(acceptBtn, async () => {
+      await api('workspace_invite_accept', { token: acceptToken.value.trim() });
+      toast('Berhasil bergabung ke workspace.', 'success');
+      chatUI = null;
+      showWorkspacePage().catch(reportError);
+    });
+  });
+
+  const sub = billing?.subscription;
+  body.replaceChildren(h('div', { class: 'stack lg' },
+    h('div', { class: 'section-title' },
+      h('div', null, h('h2', { text: data.workspace.name }), h('p', null, 'Peran Anda: ', badge(data.workspace.role, 'accent', true), ' · ', String((data.members || []).length), ' anggota · ', String((wsList.workspaces || []).length), ' workspace tersedia')),
+      btn('Workspace baru', { icon: 'plus', onClick: async () => {
+        const name = await promptDialog({ title: 'Workspace baru', label: 'Nama workspace', placeholder: 'mis. Tim Pemasaran', confirmLabel: 'Buat workspace' });
+        if (!name) return;
+        await api('workspace_create', { name });
+        toast('Workspace dibuat. Pilih dari menu workspace di sidebar chat.', 'success');
+        chatUI = null;
+      } })),
+    canManage && billing ? card('Paket langganan', sub ? 'Status: ' + sub.status + (sub.current_period_end ? ' · periode berakhir ' + fmtDate(sub.current_period_end, false) : '') : 'Workspace belum memiliki paket.', h('div', { class: 'stack' },
+      !billing.checkout_enabled ? callout('info', 'credit-card', 'Checkout belum aktif', 'Gateway pembayaran: ' + billing.gateway_status + '. Hubungi admin untuk perubahan paket.') : null,
+      h('div', { class: 'plan-grid' }, (billing.plans || []).map((plan) => planCard(plan, sub?.plan_code, checkoutButtons(plan, billing, sub?.plan_code)))),
+      (billing.invoices || []).length ? table([
+        { label: 'Invoice', render: (r) => h('code', { class: 'mono', text: r.invoice_number }) },
+        { label: 'Periode', render: (r) => (r.months || 1) + ' bulan' },
+        { label: 'Jumlah', num: true, render: (r) => fmtMoney(r.amount_minor, r.currency) },
+        { label: 'Status', render: (r) => badge({ paid: 'Lunas', open: 'Menunggu bayar', void: 'Batal', refunded: 'Refund' }[r.status] || r.status, { paid: 'success', open: 'info', refunded: 'warning' }[r.status] || '') },
+        { label: 'Dibuat', render: (r) => fmtDate(r.created_at, false) },
+        { label: '', render: (r) => r.status === 'open' && /^https:\/\//.test(r.checkout_url || '') ? h('a', { class: 'btn sm primary', href: r.checkout_url, rel: 'noopener' }, icon('credit-card'), h('span', { text: 'Lanjutkan bayar' })) : null },
+      ], billing.invoices) : null)) : null,
+    card('Anggota', 'Owner terakhir tidak dapat dikeluarkan.', membersTable),
+    canManage ? card('Undang anggota', 'Buat token undangan untuk rekan tim.', inviteForm) : null,
+    card('Gabung workspace lain', 'Punya token undangan? Tempel di sini.', acceptForm)));
+}
+/* ---------------------------------------------------------------- admin */
+
+let adminUI = null;
+
+const ADMIN_PAGES = [
+  { group: 'Ikhtisar' },
+  { page: 'overview', label: 'Ringkasan', icon: 'chart-pie', desc: 'Kondisi layanan, pemakaian, dan kesiapan produksi.' },
+  { group: 'Kelola' },
+  { page: 'users', label: 'Pengguna & kuota', icon: 'users', desc: 'Akses, peran, dan batas token bulanan per pengguna.' },
+  { page: 'providers', label: 'Provider', icon: 'server', desc: 'Endpoint OpenAI-compatible dan kunci API terenkripsi.' },
+  { page: 'models', label: 'Model', icon: 'microchip', desc: 'Aktifkan model katalog dan tetapkan model utama.' },
+  { page: 'skills', label: 'Skill AI', icon: 'wand-magic-sparkles', desc: 'Mode khusus: instruksi sistem, format keluaran, dan kapabilitas (gambar, riset web).' },
+  { group: 'Analitik & bisnis' },
+  { page: 'report', label: 'Laporan token', icon: 'chart-column', desc: 'Pemakaian token aktual per pengguna, provider, dan model (UTC).' },
+  { page: 'billing', label: 'Billing', icon: 'credit-card', desc: 'Paket, langganan workspace, invoice, dan event pembayaran.' },
+  { group: 'Operasi' },
+  { page: 'audit', label: 'Audit & operasi', icon: 'clipboard-list', desc: 'Health, backup & uji restore, verifikasi, metrics, migrasi, dan audit log admin.' },
+  { page: 'system', label: 'Pengaturan sistem', icon: 'sliders', desc: 'Email SMTP, pembayaran, riset web, gambar, alert, metrics, dan registrasi.' },
+  { page: 'account', label: 'Pengaturan akun', icon: 'user-gear', desc: 'Profil, keamanan, dan sesi akun admin Anda.' },
+];
+
+async function adminData(force = false) {
+  if (!state.adminData || force) state.adminData = await api('admin_list');
+  return state.adminData;
+}
+
+async function showAdmin(page) {
+  if (state.user?.role !== 'admin') return navigate('/', true);
+  if (!adminUI || !adminUI.root.isConnected) adminUI = mountAdmin();
+  await adminUI.show(page);
+}
+
+function mountAdmin() {
+  const nav = h('aside', { class: 'admin-nav', id: 'admin-nav' });
+  const crumb = h('div', { class: 'crumb' });
+  const content = h('div', { class: 'admin-content' });
+  const menuToggle = iconBtn('bars', 'Buka menu', () => setNav(true), 'menu-toggle');
+  const top = h('header', { class: 'admin-top' }, menuToggle, crumb, h('div', { class: 'spacer' }),
+    btn('Buka chat', { icon: 'comments', class: 'sm', onClick: () => navigate('/') }), themeToggleButton());
+  const backdrop = h('button', { type: 'button', class: 'backdrop', 'aria-label': 'Tutup menu', onclick: () => setNav(false) });
+  const root = h('div', { class: 'admin-layout' }, nav, backdrop, h('div', { class: 'admin-main' }, top, h('main', null, content)));
+  appRoot.replaceChildren(root);
+  function setNav(open) { root.classList.toggle('is-nav-open', open); }
+
+  let current = null;
+  function renderNav() {
+    const data = state.adminData;
+    const counts = data ? { users: data.users.length, providers: data.providers.length, models: data.models.filter((m) => Number(m.active)).length + '/' + data.models.length } : {};
+    nav.replaceChildren(
+      h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), h('div', null, 'Chat AI', h('small', { text: 'Pusat kendali admin' }))),
+      ...ADMIN_PAGES.map((item) => item.group ? h('div', { class: 'nav-group', text: item.group }) :
+        h('button', {
+          type: 'button', class: 'nav-link' + (item.page === current ? ' is-active' : ''), 'aria-current': item.page === current ? 'page' : null,
+          onclick: () => { setNav(false); navigate(adminPath(item.page)); },
+        }, icon(item.icon), item.label, counts[item.page] !== undefined ? h('span', { class: 'nav-count', text: String(counts[item.page]) }) : null)),
+      h('div', { class: 'nav-bottom' },
+        h('div', { class: 'user-chip' }, avatar(state.user.email, 'sm'), h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: 'Administrator' }))),
+        btn('Keluar', { icon: 'right-from-bracket', class: 'ghost block', onClick: logout })));
+  }
+
+  async function show(page) {
+    current = page;
+    const meta = ADMIN_PAGES.find((item) => item.page === page) || ADMIN_PAGES[1];
+    crumb.replaceChildren(h('span', { text: 'Admin' }), icon('chevron-right'), h('strong', { text: meta.label }));
+    document.title = meta.label + ' · Admin · Chat AI';
+    renderNav();
+    content.replaceChildren(h('div', { class: 'section-title' }, h('div', null, h('h2', { text: meta.label }), h('p', { text: meta.desc }))), skeletonRows(6));
+    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills };
+    try {
+      await adminData();
+      renderNav();
+      const head = h('div', { class: 'section-title' }, h('div', null, h('h2', { text: meta.label }), h('p', { text: meta.desc })));
+      const ctx = { head, reload: () => show(page), content };
+      const nodes = await renderers[page](ctx);
+      if (current !== page) return;
+      if (page === 'account') return; // dirender langsung ke content
+      content.replaceChildren(head, ...[nodes].flat().filter(Boolean));
+    } catch (error) {
+      if (current !== page) return;
+      content.replaceChildren(callout('danger', 'circle-exclamation', 'Gagal memuat halaman', error.message), h('div', null, btn('Coba lagi', { icon: 'rotate-right', onClick: () => show(page) })));
+    }
+  }
+  return { root, show };
+}
+
+/* ---------- helpers */
+function kpi(label, value, sub, iconName, tone = '') {
+  return h('article', { class: 'card kpi' },
+    h('div', { class: 'kpi-top' }, h('span', { text: label }), h('span', { class: 'kpi-icon ' + tone }, icon(iconName))),
+    h('strong', { text: value }), sub ? h('small', { text: sub }) : null);
+}
+function healthTile(name, status, sub) {
+  const s = String(status || 'unknown').toLowerCase();
+  const tone = ['ok', 'healthy', 'up', 'valid', 'applied'].includes(s) ? 'ok' : ['degraded', 'warn', 'warning', 'unknown', 'unknown_applied'].includes(s) ? 'warn' : 'bad';
+  const labels = { db: 'Database', storage: 'Penyimpanan', ocr: 'OCR', provider: 'Provider AI', mail: 'Email', queue: 'Antrian' };
+  return h('div', { class: 'health ' + tone }, h('span', { class: 'dot', 'aria-hidden': 'true' }),
+    h('div', { class: 'h-text' }, h('strong', { text: labels[name] || name }), h('small', { text: (tone === 'ok' ? 'Normal' : ({ warn: 'Perlu perhatian', warning: 'Perlu perhatian', degraded: 'Menurun', unknown: 'Belum dicek', unknown_applied: 'Tidak dikenal', error: 'Gangguan', down: 'Mati' }[s] || s)) + (sub ? ' · ' + sub : '') })));
+}
+function stackedBars(rows, labelKey) {
+  const max = Math.max(1, ...rows.map((r) => Number(r.total_tokens) || 0));
+  return h('div', { class: 'bars' }, rows.map((r) => {
+    const prompt = h('i', { class: 'prompt' });
+    const output = h('i', { class: 'output' });
+    prompt.style.width = ((Number(r.prompt_tokens) || 0) / max * 100) + '%';
+    output.style.width = ((Number(r.completion_tokens) || 0) / max * 100) + '%';
+    return h('div', { class: 'bar-row' }, h('span', { class: 'bar-label', title: r[labelKey], text: r[labelKey] }),
+      h('div', { class: 'bar-track', title: 'Prompt ' + fmtNum(r.prompt_tokens) + ' · Output ' + fmtNum(r.completion_tokens) }, prompt, output),
+      h('span', { class: 'bar-value', text: fmtCompact(r.total_tokens) }));
+  }));
+}
+function legend() {
+  return h('div', { class: 'legend' }, h('span', null, h('i'), 'Prompt'), h('span', null, h('i', { class: 'output' }), 'Output'));
+}
+function groupRows(rows, key, labelFn) {
+  const map = new Map();
+  for (const row of rows) {
+    const id = row[key];
+    if (!map.has(id)) map.set(id, { label: labelFn(row), requests: 0, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 });
+    const agg = map.get(id);
+    agg.requests += Number(row.requests) || 0;
+    agg.prompt_tokens += Number(row.prompt_tokens) || 0;
+    agg.completion_tokens += Number(row.completion_tokens) || 0;
+    agg.total_tokens += Number(row.total_tokens) || 0;
+  }
+  return [...map.values()].sort((a, b) => b.total_tokens - a.total_tokens);
+}
+const currentMonth = () => new Date().toISOString().slice(0, 7);
+
+/* ---------- overview */
+async function adminOverview() {
+  const data = state.adminData;
+  const [report, health, mail, billing, lifecycle, audit] = await Promise.allSettled([
+    api('token_report', { month: currentMonth() }), api('admin_health'), mailStatus(true), api('billing_status'), api('admin_backup_migration_status'), api('admin_audit', {}),
+  ]);
+  const val = (p) => (p.status === 'fulfilled' ? p.value : null);
+  const rows = val(report)?.rows || [];
+  const totalTokens = rows.reduce((s, r) => s + (Number(r.total_tokens) || 0), 0);
+  const totalReq = rows.reduce((s, r) => s + (Number(r.requests) || 0), 0);
+  const activeUsers = data.users.filter((u) => Number(u.active)).length;
+  const activeModels = data.models.filter((m) => Number(m.active)).length;
+  const defaultModel = data.models.find((m) => Number(m.is_default));
+  const activeProviders = data.providers.filter((p) => Number(p.active)).length;
+  const hv = val(health);
+
+  const healthBlock = hv ? h('div', { class: 'stack' },
+    h('div', { class: 'health-grid' }, Object.entries(hv.components || {}).map(([name, s]) => healthTile(name, s.status, s.checked_at ? relTime(s.checked_at) : ''))),
+    (hv.alerts || []).length ? h('div', { class: 'stack' }, hv.alerts.map((a) => callout('warning', 'bell', null, typeof a === 'string' ? a : (a.message || JSON.stringify(a))))) : null,
+    Number(hv.stale_inflight) > 0 ? callout('warning', 'lock', 'Ada ' + hv.stale_inflight + ' kunci kuota stale', 'Rekonsiliasi di halaman Audit & operasi agar pengguna tidak terblokir.') : null)
+    : callout('danger', 'heart-crack', 'Health tidak tersedia', health.reason?.message);
+
+  const byUser = groupRows(rows, 'user_id', (r) => r.email || 'User #' + r.user_id).slice(0, 6);
+  const auditRows = (val(audit)?.rows || []).slice(0, 6);
+  const usage = card('Pemakaian token bulan ini', 'Per pengguna · ' + currentMonth() + ' UTC', rows.length ? h('div', { class: 'stack' }, legend(), stackedBars(byUser, 'label')) : emptyState('chart-column', 'Belum ada pemakaian bulan ini', null),
+    btn('Laporan lengkap', { class: 'sm ghost', icon: 'arrow-right', onClick: () => navigate('/dashboard/laporan-token') }));
+  const activity = card('Aktivitas admin terbaru', 'Dari audit log immutable', auditRows.length ? h('div', { class: 'timeline' }, auditRows.map((r) =>
+    h('div', { class: 'tl-item ok' }, h('span', { class: 'tl-dot' }), h('div', { class: 'tl-text' }, h('span', null, h('strong', { text: r.action.replace(/_/g, ' ') }), ' · ', (r.target_type || '-') + (r.target_id ? ' #' + r.target_id : '')),
+      h('small', { text: 'Actor #' + (r.actor_user_id ?? '-') + ' · ' + relTime(r.created_at) }))))) : emptyState('clipboard', 'Belum ada aktivitas', null),
+    btn('Lihat audit', { class: 'sm ghost', icon: 'arrow-right', onClick: () => navigate('/dashboard/audit') }));
+
+  return [
+    h('div', { class: 'kpis' },
+      kpi('Pengguna aktif', fmtNum(activeUsers), data.users.length + ' akun terdaftar', 'users'),
+      kpi('Token bulan ini', fmtCompact(totalTokens), fmtNum(totalReq) + ' request · ' + currentMonth(), 'coins', 'blue'),
+      kpi('Model aktif', activeModels + ' / ' + data.models.length, defaultModel ? 'Utama: ' + defaultModel.name : 'Belum ada model utama', 'microchip', 'green'),
+      kpi('Provider aktif', activeProviders + ' / ' + data.providers.length, data.providers.map((p) => p.name).join(', ') || 'Belum ada provider', 'server', 'amber')),
+    !defaultModel ? callout('danger', 'triangle-exclamation', 'Model utama belum ditetapkan', 'Pengguna tidak dapat memulai percakapan sampai admin menetapkan model utama di halaman Model.') : null,
+    card('Kesehatan layanan', hv ? 'Schema v' + hv.schema_version + ' · status provider terakhir tanpa panggilan baru' : null, healthBlock),
+    h('div', { class: 'grid cols-2' }, usage, activity),
+    await metricsCard(),
+    (await serverReadiness()) || readinessBoard({ mail: val(mail), billing: val(billing), lifecycle: val(lifecycle), health: hv }),
+  ];
+}
+
+/** Papan kesiapan produksi berdasarkan audit layanan + status live. */
+function readinessBoard({ mail, billing, lifecycle, health }) {
+  const mailOk = mail?.status === 'configured';
+  const gatewayOk = billing && billing.gateway_status !== 'not-configured' && billing.checkout_enabled;
+  const backups = lifecycle?.backup?.count || 0;
+  const migBad = (lifecycle?.migration || []).filter((m) => m.state === 'checksum_mismatch' || m.check === false).length;
+  const stale = Number(health?.stale_inflight) || 0;
+  const S = (status, label, note) => ({ status, label, note });
+  const cols = [
+    ['P1 · Sebelum komersial', 'rocket', [
+      S(stale ? 'partial' : 'done', 'Rekonsiliasi lock kuota stale', stale ? stale + ' lock stale menunggu rekonsiliasi' : 'Inspect & reconcile tersedia, 0 stale'),
+      S('partial', 'Verifikasi end-to-end produksi', 'Login, chat, OCR, upload, unduh semua format, & mobile perlu diuji ulang'),
+      S(backups ? 'done' : 'todo', 'Backup & restore teruji', backups + ' backup valid · restore via CLI'),
+      S('done', 'Audit log admin', 'Immutable, dengan correlation ID'),
+      S(health?.alerts ? 'partial' : 'todo', 'Observability & alerting', 'Health & alert dasar; metrics/tracing belum'),
+      S(gatewayOk ? 'done' : 'partial', 'Billing & subscription', gatewayOk ? 'Gateway aktif' : 'Paket & entitlement ada; gateway belum dikonfigurasi'),
+      S('todo', 'Redis / shared rate limit', 'Diperlukan bila lebih dari satu server'),
+    ]],
+    ['P2 · Penguatan layanan', 'shield-halved', [
+      S(mailOk ? 'done' : 'partial', 'Verifikasi email', mailOk ? 'Email aktif' : 'Alur ada; SMTP belum dikonfigurasi'),
+      S(mailOk ? 'done' : 'partial', 'Reset kata sandi via email', mailOk ? 'Email aktif' : 'Menunggu SMTP'),
+      S('done', '2FA Authenticator', 'TOTP + recovery code'),
+      S('done', 'Manajemen sesi & perangkat', 'Cabut per sesi / semua'),
+      S('done', 'Workspace / multi-tenant', 'Role owner/admin/member, undangan'),
+      S('partial', 'Ekspor & hapus data', 'UI siap; endpoint server perlu dikonfirmasi'),
+      S(migBad ? 'partial' : 'done', 'Migration versioning', (lifecycle?.migration || []).length + ' migrasi tercatat' + (migBad ? ', ' + migBad + ' bermasalah' : '')),
+      S('todo', 'Streaming token', 'Jawaban masih dikirim utuh'),
+    ]],
+    ['P3 · Peningkatan kualitas', 'wand-magic-sparkles', [
+      S('done', 'Pencarian riwayat percakapan', 'Pencarian instan di sidebar'),
+      S('partial', 'Pin, rename, arsip percakapan', 'UI siap; kolom DB tersedia'),
+      S('partial', 'Bagikan percakapan (token aman)', 'UI siap; snapshot share di schema'),
+      S('partial', 'Preview file sebelum unduh', 'Kartu dokumen + ikon format'),
+      S('done', 'Markdown, tema gelap, drag & drop', 'UI baru'),
+      S('todo', 'PWA & notifikasi', null),
+      S('todo', 'Aplikasi mobile', 'UI sudah responsif'),
+    ]],
+  ];
+  const all = cols.flatMap((c) => c[2]);
+  const score = Math.round((all.filter((i) => i.status === 'done').length + all.filter((i) => i.status === 'partial').length * 0.5) / all.length * 100);
+  const meter = h('div', { class: 'meter lg' }, h('i'));
+  meter.firstChild.style.width = score + '%';
+  return card('Kesiapan produksi', 'Berdasarkan hasil audit layanan, diperbarui dengan status live server.',
+    h('div', { class: 'stack lg' },
+      h('div', { class: 'progress-ring' }, h('strong', { text: score + '%' }), h('div', { class: 'spacer stack' }, meter, h('div', { class: 'legend' },
+        h('span', null, icon('circle-check'), ' Tersedia'), h('span', null, icon('circle-half-stroke'), ' Sebagian'), h('span', null, icon('circle'), ' Belum')))),
+      h('div', { class: 'readiness' }, cols.map(([title, ic, items]) => h('div', { class: 'ready-col' }, h('h3', null, icon(ic), title),
+        h('ul', { class: 'ready-list' }, items.map((i) => h('li', { class: i.status }, icon(i.status === 'done' ? 'circle-check' : i.status === 'partial' ? 'circle-half-stroke' : 'circle'),
+          h('div', null, i.label, i.note ? h('small', { text: i.note }) : null)))))))));
+}
+
+/* ---------- users */
+async function adminUsers(ctx) {
+  const data = state.adminData;
+  const report = await api('token_report', { month: currentMonth() }).catch(() => ({ rows: [] }));
+  const usage = new Map();
+  for (const r of report.rows || []) usage.set(Number(r.user_id), (usage.get(Number(r.user_id)) || 0) + (Number(r.total_tokens) || 0));
+  let filter = 'all';
+  let query = '';
+  const search = input('search', { placeholder: 'Cari email…', 'aria-label': 'Cari pengguna' });
+  const seg = h('div', { class: 'seg' });
+  const holder = h('div');
+  function renderSeg() {
+    seg.replaceChildren(...[['all', 'Semua'], ['admin', 'Admin'], ['user', 'User'], ['inactive', 'Nonaktif']].map(([v, l]) =>
+      h('button', { type: 'button', class: filter === v ? 'is-active' : '', onclick: () => { filter = v; renderSeg(); render(); } }, l)));
+  }
+  function render() {
+    const list = data.users.filter((u) => (!query || u.email.toLowerCase().includes(query)) &&
+      (filter === 'all' || (filter === 'inactive' ? !Number(u.active) : u.role === filter && Number(u.active))));
+    holder.replaceChildren(list.length ? table([
+      { label: 'Pengguna', render: (u) => h('div', { class: 'cell-user' }, avatar(u.email, 'sm'), h('span', { class: 'truncate', text: u.email }), Number(u.id) === Number(state.user.id) ? badge('Anda', 'accent', true) : null) },
+      { label: 'Peran', render: (u) => u.ctlRole },
+      { label: 'Status', render: (u) => u.ctlActive },
+      { label: 'Batas token/bulan', render: (u) => u.ctlQuota },
+      { label: 'Pemakaian bulan ini', render: (u) => {
+        const used = usage.get(Number(u.id)) || 0;
+        const limit = Number(u.monthly_token_limit) || 0;
+        if (!limit) return h('span', { class: 'small', text: fmtNum(used) });
+        const pct = Math.min(100, used / limit * 100);
+        const m = h('div', { class: 'meter' + (pct >= 90 ? ' danger' : pct >= 70 ? ' warn' : '') }, h('i'));
+        m.firstChild.style.width = pct + '%';
+        return h('div', { class: 'stack' }, h('span', { class: 'small', text: fmtCompact(used) + ' / ' + fmtCompact(limit) + ' (' + pct.toFixed(1) + '%)' }), m);
+      } },
+      { label: '', render: (u) => h('div', { class: 'row' }, u.ctlSave, Number(u.id) !== Number(state.user.id) ? iconBtn('key', 'Reset kata sandi ' + u.email, () => resetPasswordDialog(u), 'sm') : null) },
+    ], list) : emptyState('user-slash', 'Tidak ada pengguna yang cocok', null));
+  }
+  for (const u of data.users) {
+    const own = Number(u.id) === Number(state.user.id);
+    const original = { role: u.role, active: Number(u.active), quota: u.monthly_token_limit ?? '' };
+    u.ctlRole = selectEl([['user', 'User'], ['admin', 'Admin']], u.role, { class: 'role-select', disabled: own, 'aria-label': 'Peran ' + u.email });
+    u.ctlActive = switchEl(Number(u.active), null, null, { disabled: own, ariaLabel: 'Akun aktif ' + u.email });
+    u.ctlQuota = input('number', { min: 0, step: 1000, inputMode: 'numeric', placeholder: 'Tak terbatas', value: u.monthly_token_limit ? String(u.monthly_token_limit) : '', class: 'quota-input', 'aria-label': 'Batas token ' + u.email });
+    u.ctlSave = btn('Simpan', { icon: 'floppy-disk', class: 'sm primary', disabled: true, onClick: async () => {
+      const role = u.ctlRole.value;
+      const active = u.ctlActive.input.checked ? 1 : 0;
+      const quotaRaw = u.ctlQuota.value.trim();
+      if (quotaRaw !== '' && (!Number.isInteger(Number(quotaRaw)) || Number(quotaRaw) < 0)) throw Error('Batas token harus bilangan bulat ≥ 0.');
+      if (!own && (role !== original.role || active !== original.active)) {
+        if (role === 'admin' && original.role !== 'admin' && !await confirmDialog({ title: 'Jadikan admin?', text: u.email + ' akan mendapat akses penuh ke dashboard admin.', confirmLabel: 'Jadikan admin' })) return;
+        await api('user_update', { id: u.id, role, active });
+        Object.assign(original, { role, active });
+        u.role = role; u.active = active;
+      }
+      if (String(quotaRaw || '') !== String(original.quota || '')) {
+        const res = await api('token_limit_set', { user_id: u.id, monthly_token_limit: quotaRaw === '' ? 0 : Number(quotaRaw) });
+        const limit = res.quota?.monthly_token_limit ?? (quotaRaw === '' ? null : Number(quotaRaw));
+        original.quota = limit || '';
+        u.monthly_token_limit = limit || null;
+      }
+      toast('Perubahan untuk ' + u.email + ' tersimpan.', 'success');
+      dirty();
+      render();
+    } });
+    const dirty = () => {
+      u.ctlSave.disabled = u.ctlRole.value === original.role && (u.ctlActive.input.checked ? 1 : 0) === original.active && String(u.ctlQuota.value.trim()) === String(original.quota || '');
+    };
+    u.ctlRole.addEventListener('change', dirty);
+    u.ctlActive.input.addEventListener('change', dirty);
+    u.ctlQuota.addEventListener('input', dirty);
+  }
+  search.addEventListener('input', debounce(() => { query = search.value.trim().toLowerCase(); render(); }, 120));
+  renderSeg();
+  render();
+  return [
+    callout('info', 'circle-info', null, 'Batas berlaku per bulan UTC. Kosong/0 berarti tak terbatas. Batas bersifat lunak — satu permintaan dapat melampaui sisa token.'),
+    h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg, h('div', { class: 'spacer' }), h('span', { class: 'muted small', text: data.users.length + ' akun' })), holder),
+  ];
+}
+
+function resetPasswordDialog(account) {
+  const pw = passwordInput({ autocomplete: 'new-password', placeholder: 'Minimal ' + MIN_PASSWORD + ' karakter' });
+  openModal({
+    title: 'Reset kata sandi', icon: 'key',
+    desc: 'Atur kata sandi baru untuk ' + account.email + '. Semua sesi pengguna tersebut akan dibatalkan.',
+    body: [field('Kata sandi baru', pw), pwMeter(pw.input)],
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Reset kata sandi', class: 'primary', submit: true, onClick: async () => {
+        if (pw.input.value.length < MIN_PASSWORD) throw Error('Kata sandi minimal ' + MIN_PASSWORD + ' karakter.');
+        await api('admin_password_reset', { id: account.id, new_password: pw.input.value });
+        toast('Kata sandi ' + account.email + ' direset.', 'success');
+      } },
+    ],
+  });
+}
+
+/* ---------- report */
+async function adminReport() {
+  const data = state.adminData;
+  const month = input('month', { value: currentMonth() });
+  const userF = selectEl([['', 'Semua pengguna'], ...data.users.map((u) => [u.id, u.email])], '');
+  const provF = selectEl([['', 'Semua provider'], ...data.providers.map((p) => [p.id, p.name])], '');
+  const modelF = selectEl([['', 'Semua model'], ...data.models.map((m) => [m.id, m.name])], '');
+  const submit = btn('Tampilkan', { icon: 'filter', class: 'primary', type: 'submit' });
+  const form = h('form', { class: 'grid cols-4' }, field('Bulan (UTC)', month), field('Pengguna', userF), field('Provider', provF), field('Model', modelF), h('div', { class: 'form-actions' }, submit));
+  const output = h('div', { class: 'stack lg' });
+  let lastResult = null;
+  const exportBtn = btn('Ekspor CSV', { icon: 'file-csv', disabled: true, onClick: () => {
+    const header = ['Pengguna', 'Provider', 'Model', 'Request', 'Tersedia', 'Tidak tersedia', 'Pending', 'Prompt', 'Output', 'Total'];
+    const esc = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const lines = [header.map(esc).join(',')].concat(lastResult.rows.map((r) => [r.email, r.provider_name, r.upstream, r.requests, r.available_requests, r.unavailable_requests, r.pending_requests, r.prompt_tokens, r.completion_tokens, r.total_tokens].map(esc).join(',')));
+    downloadBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }), 'laporan-token-' + lastResult.month + '.csv');
+  } });
+  async function load() {
+    const filters = { month: month.value };
+    if (userF.value) filters.user_id = Number(userF.value);
+    if (provF.value) filters.provider_id = Number(provF.value);
+    if (modelF.value) filters.model_id = Number(modelF.value);
+    output.replaceChildren(skeletonRows(4));
+    const result = await api('token_report', filters);
+    lastResult = result;
+    exportBtn.disabled = !result.rows.length;
+    const rows = result.rows || [];
+    const sum = (k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+    const unavailable = sum('unavailable_requests');
+    if (!rows.length) { output.replaceChildren(emptyState('chart-column', 'Belum ada pemakaian untuk filter ini', result.month + ' · ' + result.timezone)); return; }
+    output.replaceChildren(
+      h('div', { class: 'kpis' },
+        kpi('Request', fmtNum(sum('requests')), sum('pending_requests') + ' pending · ' + unavailable + ' tanpa usage', 'arrow-right-arrow-left'),
+        kpi('Token prompt', fmtCompact(sum('prompt_tokens')), fmtNum(sum('prompt_tokens')), 'arrow-up-from-bracket', 'blue'),
+        kpi('Token output', fmtCompact(sum('completion_tokens')), fmtNum(sum('completion_tokens')), 'arrow-down', 'green'),
+        kpi('Total token', fmtCompact(sum('total_tokens')), result.month + ' · ' + result.timezone, 'coins', 'amber')),
+      unavailable ? callout('warning', 'triangle-exclamation', null, unavailable + ' request tidak memiliki data usage dari provider. "Tidak tersedia" bukan berarti nol.') : null,
+      h('div', { class: 'grid cols-2' },
+        card('Per model', null, h('div', { class: 'stack' }, legend(), stackedBars(groupRows(rows, 'model_id', (r) => r.upstream || 'Model #' + r.model_id).slice(0, 8), 'label'))),
+        card('Per pengguna', null, h('div', { class: 'stack' }, legend(), stackedBars(groupRows(rows, 'user_id', (r) => r.email || 'User #' + r.user_id).slice(0, 8), 'label')))),
+      card('Rincian', result.note || null, table([
+        { label: 'Pengguna', render: (r) => r.email || 'User #' + r.user_id },
+        { label: 'Provider', render: (r) => r.provider_name || 'Provider #' + r.provider_id },
+        { label: 'Model', render: (r) => h('code', { class: 'mono', text: r.upstream || 'Model #' + r.model_id }) },
+        { label: 'Request', num: true, render: (r) => fmtNum(r.requests) },
+        { label: 'Tanpa usage', num: true, render: (r) => fmtNum(r.unavailable_requests) },
+        { label: 'Prompt', num: true, render: (r) => fmtNum(r.prompt_tokens) },
+        { label: 'Output', num: true, render: (r) => fmtNum(r.completion_tokens) },
+        { label: 'Total', num: true, render: (r) => h('strong', { text: fmtNum(r.total_tokens) }) },
+      ], rows, { footer: ['Total', '', '', fmtNum(sum('requests')), fmtNum(unavailable), fmtNum(sum('prompt_tokens')), fmtNum(sum('completion_tokens')), fmtNum(sum('total_tokens'))] }), exportBtn));
+  }
+  form.addEventListener('submit', (event) => { event.preventDefault(); runBusy(submit, load); });
+  load().catch((error) => output.replaceChildren(callout('danger', 'circle-exclamation', 'Laporan belum tersedia', error.message)));
+  return [h('section', { class: 'card card-pad' }, form), output];
+}
+
+/* ---------- providers */
+async function adminProviders(ctx) {
+  const data = state.adminData;
+  const list = data.providers.length ? h('div', { class: 'grid cols-2' }, data.providers.map((p) => {
+    const models = data.models.filter((m) => Number(m.provider_id) === Number(p.id));
+    const lastSync = models.map((m) => m.synced_at).filter(Boolean).sort().pop();
+    return h('article', { class: 'card provider-card' },
+      h('div', { class: 'pc-head' }, h('div', { class: 'pc-icon' }, icon('server')),
+        h('div', { class: 'spacer', }, h('strong', { text: p.name }), h('div', { class: 'mono muted truncate', text: p.url })),
+        Number(p.active) ? badge('Aktif', 'success') : badge('Nonaktif', '')),
+      h('div', { class: 'pc-stats' },
+        h('div', null, h('strong', { text: String(models.length) }), 'model'),
+        h('div', null, h('strong', { text: String(models.filter((m) => Number(m.active)).length) }), 'aktif'),
+        h('div', null, h('strong', { text: lastSync ? relTime(lastSync) : '—' }), 'sinkron terakhir')),
+      h('div', { class: 'form-actions' },
+        btn('Edit', { icon: 'pen', class: 'sm', onClick: () => providerDialog(p, ctx) }),
+        btn('Sinkronkan model', { icon: 'arrows-rotate', class: 'sm', onClick: async () => {
+          const result = await api('provider_sync', { provider_id: p.id });
+          toast(result.synced + ' model disinkronkan dari ' + p.name + '.', 'success');
+          await adminData(true);
+          ctx.reload();
+        } })));
+  })) : emptyState('server', 'Belum ada provider', 'Tambahkan endpoint OpenAI-compatible untuk mulai.');
+  ctx.head.append(btn('Tambah provider', { icon: 'plus', class: 'primary', onClick: () => providerDialog(null, ctx) }));
+  return [callout('info', 'lock', null, 'Kunci API dienkripsi di server dan tidak pernah dikirim kembali ke browser. URL harus HTTPS dan dilindungi SSRF protection.'), list];
+}
+
+function providerDialog(item, ctx) {
+  const name = input('text', { value: item?.name || '', placeholder: 'mis. OpenAI, OpenRouter' });
+  const url = input('url', { value: item?.url || '', placeholder: 'https://api.contoh.com/v1' });
+  const key = passwordInput({ autocomplete: 'off', placeholder: item ? 'Kosongkan untuk mempertahankan kunci lama' : 'sk-…' });
+  const active = switchEl(item ? Number(item.active) : 1, null, 'Provider aktif');
+  openModal({
+    title: item ? 'Edit ' + item.name : 'Tambah provider', icon: 'server',
+    desc: 'Menyimpan akan otomatis menyinkronkan katalog model dari endpoint /models.',
+    body: [field('Nama', name), field('URL dasar (HTTPS)', url, 'Endpoint OpenAI-compatible, biasanya diakhiri /v1.'), field('Kunci API', key), active],
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: item ? 'Simpan & sinkronkan' : 'Tambah & sinkronkan', class: 'primary', icon: 'floppy-disk', submit: true, onClick: async () => {
+        if (!name.value.trim() || !/^https:\/\//i.test(url.value.trim())) throw Error('Nama wajib diisi dan URL harus diawali https://');
+        const result = await api('provider_save', { id: item?.id || 0, name: name.value.trim(), url: url.value.trim(), key: key.input.value, active: active.input.checked ? 1 : 0 });
+        if (result.warning) toast(result.warning, 'warning'); else toast((result.synced ?? 0) + ' model disinkronkan.', 'success');
+        await adminData(true);
+        ctx.reload();
+      } },
+    ],
+  });
+}
+
+/* ---------- models */
+async function adminModels(ctx) {
+  const data = state.adminData;
+  let filter = 'all';
+  let query = '';
+  const search = input('search', { placeholder: 'Cari model…', 'aria-label': 'Cari model' });
+  const seg = h('div', { class: 'seg' });
+  const holder = h('div', { class: 'stack' });
+  const def = data.models.find((m) => Number(m.is_default));
+  function renderSeg() {
+    const counts = { all: data.models.length, active: data.models.filter((m) => Number(m.active)).length };
+    counts.inactive = counts.all - counts.active;
+    seg.replaceChildren(...[['all', 'Semua'], ['active', 'Aktif'], ['inactive', 'Nonaktif']].map(([v, l]) =>
+      h('button', { type: 'button', class: filter === v ? 'is-active' : '', onclick: () => { filter = v; renderSeg(); render(); } }, l + ' (' + counts[v] + ')')));
+  }
+  function render() {
+    const models = data.models.filter((m) => (!query || (m.name + ' ' + m.upstream).toLowerCase().includes(query)) &&
+      (filter === 'all' || (filter === 'active' ? Number(m.active) : !Number(m.active))))
+      .sort((a, b) => Number(b.is_default) - Number(a.is_default) || Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+    if (!models.length) { holder.replaceChildren(emptyState('microchip', data.models.length ? 'Tidak ada model yang cocok' : 'Belum ada model', data.models.length ? null : 'Sinkronkan provider untuk mengambil katalog.')); return; }
+    const groups = new Map();
+    for (const m of models) { if (!groups.has(m.provider_id)) groups.set(m.provider_id, []); groups.get(m.provider_id).push(m); }
+    holder.replaceChildren(...[...groups].map(([pid, items]) => {
+      const provider = data.providers.find((p) => Number(p.id) === Number(pid));
+      const providerActive = Number(provider?.active ?? items[0].provider_active);
+      return h('section', { class: 'model-group' },
+        h('div', { class: 'model-group-head' }, icon('server'), h('h3', { text: provider?.name || items[0].provider_name }), providerActive ? badge('Provider aktif', 'success') : badge('Provider nonaktif', 'danger'), h('div', { class: 'spacer' }), h('span', { class: 'muted small', text: items.length + ' model' })),
+        items.map((m) => {
+          const isDefault = Number(m.is_default) === 1;
+          const star = iconBtn('star', isDefault ? 'Model utama' : 'Jadikan model utama', async () => {
+            await api('model_default', { id: m.id });
+            data.models.forEach((x) => { x.is_default = Number(x.id) === Number(m.id) ? 1 : 0; });
+            toast(m.name + ' kini menjadi model utama.', 'success');
+            ctx.reload();
+          }, 'star-btn' + (isDefault ? ' is-on' : ''));
+          star.disabled = isDefault || !Number(m.active) || !providerActive;
+          const toggle = switchEl(Number(m.active), async (checked) => {
+            if (!checked && isDefault) throw Error('Model utama tidak dapat dinonaktifkan. Tetapkan model utama lain terlebih dahulu.');
+            await api('model_active', { id: m.id, active: checked ? 1 : 0 });
+            m.active = checked ? 1 : 0;
+            toast(m.name + (checked ? ' diaktifkan.' : ' dinonaktifkan.'), 'success');
+            renderSeg();
+            render();
+          }, null, { ariaLabel: 'Aktifkan ' + m.name, disabled: isDefault });
+          return h('div', { class: 'model-row' + (isDefault ? ' is-default' : '') },
+            h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null),
+              h('code', { text: m.upstream + (m.synced_at ? ' · sinkron ' + relTime(m.synced_at) : '') })),
+            Number(m.active) ? badge('Aktif', 'success') : badge('Nonaktif', ''),
+            h('div', { class: 'row' }, star, toggle));
+        }));
+    }));
+  }
+  search.addEventListener('input', debounce(() => { query = search.value.trim().toLowerCase(); render(); }, 120));
+  renderSeg();
+  render();
+  return [
+    def ? callout('success', 'star', 'Model utama: ' + def.name, 'Dipakai untuk semua percakapan baru. Pengguna tidak dapat memilih atau mengganti model.')
+      : callout('danger', 'triangle-exclamation', 'Belum ada model utama', 'Aktifkan satu model lalu klik ikon bintang untuk menjadikannya model utama.'),
+    h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg), holder),
+  ];
+}
+
+/* ---------- billing */
+async function adminBilling() {
+  const status = await api('billing_status');
+  const plans = status.plans || [];
+  const subTone = (s) => ({ active: 'success', trialing: 'info', past_due: 'warning', grace: 'warning', canceled: 'danger', expired: 'danger' }[s] || '');
+  const invTone = (s) => ({ paid: 'success', open: 'info', draft: '', void: '', uncollectible: 'danger', refunded: 'warning' }[s] || '');
+  return [
+    status.checkout_enabled && status.payment_processing
+      ? callout('success', 'circle-check', 'Pembayaran aktif', 'Gateway: ' + status.gateway_status)
+      : callout('warning', 'credit-card', 'Checkout & pembayaran belum aktif', 'Gateway: ' + status.gateway_status + '. Paket, entitlement, dan lifecycle langganan sudah berjalan; data invoice & event bersifat read-only.'),
+    card('Paket', 'Entitlement diterapkan per workspace. Harga per bulan; tahunan memakai diskon di Pengaturan sistem.', h('div', { class: 'plan-grid' }, plans.map((p) => planCard(p, null,
+      h('div', { class: 'plan-actions' }, btn('Ubah paket', { icon: 'pen', class: 'sm ghost', onClick: () => planDialog(p) })))))),
+    card('Tetapkan paket workspace', 'Perubahan manual (mis. pembayaran offline, trial, kompensasi). Tercatat di audit log.', assignPlanForm(status)),
+    card('Langganan workspace', null, (status.subscriptions || []).length ? table([
+      { label: 'Workspace', key: 'workspace' },
+      { label: 'Paket', render: (r) => badge(r.plan, 'accent', true) },
+      { label: 'Status', render: (r) => badge(r.status, subTone(r.status)) },
+      { label: 'Mulai', render: (r) => fmtDate(r.starts_at) },
+      { label: 'Periode berakhir', render: (r) => r.current_period_end ? fmtDate(r.current_period_end) : 'Berkelanjutan' },
+      { label: 'Trial / grace', render: (r) => r.trial_ends_at ? 'Trial s/d ' + fmtDate(r.trial_ends_at, false) : r.grace_ends_at ? 'Grace s/d ' + fmtDate(r.grace_ends_at, false) : '—' },
+    ], status.subscriptions) : emptyState('file-contract', 'Belum ada langganan', null)),
+    h('div', { class: 'grid cols-2' },
+      card('Invoice', null, (status.invoices || []).length ? table([
+        { label: 'Nomor', render: (r) => h('code', { class: 'mono', text: r.invoice_number }) },
+        { label: 'Jumlah', num: true, render: (r) => fmtMoney(r.amount_minor, r.currency) },
+        { label: 'Status', render: (r) => badge(r.status, invTone(r.status)) },
+        { label: 'Jatuh tempo', render: (r) => fmtDate(r.due_at, false) },
+      ], status.invoices) : emptyState('file-invoice', 'Belum ada invoice', null)),
+      card('Event pembayaran (webhook)', null, (status.events || []).length ? table([
+        { label: 'Provider', key: 'provider' },
+        { label: 'Event', render: (r) => h('code', { class: 'mono', text: r.event_type }) },
+        { label: 'Status', render: (r) => badge(r.status, r.status === 'processed' ? 'success' : r.status === 'failed' ? 'danger' : '') },
+        { label: 'Diterima', render: (r) => relTime(r.received_at) },
+      ], status.events) : emptyState('bolt', 'Belum ada event', 'Event muncul setelah webhook gateway dikonfigurasi.'))),
+  ];
+}
+
+function planDialog(plan) {
+  const name = input('text', { value: plan.name, maxLength: 80 });
+  const price = input('number', { value: Number(plan.price_minor) || 0, min: 0, step: 1000 });
+  const desc = input('text', { value: plan.description || '', maxLength: 255 });
+  const active = switchEl(Number(plan.active ?? 1), null, 'Paket aktif (tampil untuk dibeli)');
+  const rows = (plan.features || []).map((f) => {
+    const enabled = switchEl(Number(f.enabled), null, null, { ariaLabel: 'Aktifkan ' + f.feature_key });
+    const limit = input('number', { value: f.quota_limit ?? '', min: 0, placeholder: 'tanpa batas' });
+    return { f, enabled, limit };
+  });
+  openModal({
+    title: 'Ubah paket · ' + plan.name, icon: 'credit-card', wide: true,
+    body: h('div', { class: 'stack' },
+      h('div', { class: 'settings-grid' }, field('Nama', name), field('Harga per bulan (Rp)', price, '0 = gratis'), (() => { const x = field('Deskripsi', desc); x.classList.add('span-2'); return x; })()),
+      active,
+      table([
+        { label: 'Fitur', render: (r) => (FEATURE_LABELS[r.f.feature_key] || [r.f.feature_key])[0] },
+        { label: 'Aktif', render: (r) => r.enabled },
+        { label: 'Kuota', render: (r) => r.limit },
+        { label: 'Periode', render: (r) => r.f.quota_period === 'month' ? 'per bulan' : r.f.quota_period || '—' },
+      ], rows)),
+    actions: [{ label: 'Batal' }, { label: 'Simpan', icon: 'floppy-disk', class: 'primary', submit: true, onClick: async () => {
+      await api('admin_plan_save', {
+        code: plan.code, name: name.value.trim(), description: desc.value.trim(), price_minor: Number(price.value) || 0, active: active.input.checked,
+        features: rows.map((r) => ({ feature_key: r.f.feature_key, enabled: r.enabled.input.checked, quota_limit: r.limit.value === '' ? null : Number(r.limit.value), quota_period: r.f.quota_period })),
+      });
+      toast('Paket disimpan.', 'success');
+      adminUI?.show('billing');
+    } }],
+  });
+}
+
+function assignPlanForm(status) {
+  const ws = selectEl((status.workspaces || []).map((w) => [w.uuid, w.name]), '');
+  const plan = selectEl((status.plans || []).map((p) => [p.code, p.name + (Number(p.active) ? '' : ' (nonaktif)')]), 'pro');
+  const months = selectEl([[1, '1 bulan'], [3, '3 bulan'], [6, '6 bulan'], [12, '12 bulan'], [0, 'Tanpa batas waktu']], 1);
+  const st = selectEl([['active', 'Aktif'], ['trialing', 'Trial'], ['canceled', 'Dibatalkan']], 'active');
+  const submit = btn('Tetapkan', { icon: 'check', class: 'primary', type: 'submit' });
+  const form = h('form', { class: 'grid cols-3' }, field('Workspace', ws), field('Paket', plan), field('Durasi', months), field('Status', st), h('div', { class: 'form-actions' }, submit));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runBusy(submit, async () => {
+      if (!ws.value) throw Error('Pilih workspace.');
+      await api('admin_subscription_set', { workspace_uuid: ws.value, plan_code: plan.value, months: Number(months.value), status: st.value });
+      toast('Paket workspace diperbarui.', 'success');
+      adminUI?.show('billing');
+    });
+  });
+  return form;
+}
+
+/* ---------- audit & operations */
+async function adminAudit(ctx) {
+  const [health, lifecycle] = await Promise.all([api('admin_health'), api('admin_backup_migration_status')]);
+  const inflightOut = h('div');
+  const migState = (m) => m.state === 'applied' ? badge('Diterapkan', 'success') : m.state === 'checksum_mismatch' ? badge('Checksum beda', 'danger') : m.state === 'unknown_applied' ? badge('Legacy', 'warning') : badge(m.state, '');
+  const ops = [
+    card('Kesehatan komponen', 'Schema v' + health.schema_version, h('div', { class: 'stack' },
+      h('div', { class: 'health-grid' }, Object.entries(health.components || {}).map(([n, s]) => healthTile(n, s.status, s.checked_at ? relTime(s.checked_at) : ''))),
+      (health.alerts || []).map((a) => callout('warning', 'bell', null, typeof a === 'string' ? a : (a.message || JSON.stringify(a)))))),
+    card('Kunci kuota token (inflight)', 'Reservasi token yang tertahan dapat memblokir pengguna. Rekonsiliasi melepas kunci yang melewati batas waktu.', h('div', { class: 'stack' },
+      Number(health.stale_inflight) ? callout('warning', 'lock', health.stale_inflight + ' kunci stale terdeteksi', null) : callout('success', 'lock-open', 'Tidak ada kunci stale', null),
+      h('div', { class: 'form-actions' },
+        btn('Periksa', { icon: 'magnifying-glass', onClick: async () => {
+          const result = await api('admin_token_inflight', { mode: 'inspect' });
+          inflightOut.replaceChildren(result.rows?.length ? table(Object.keys(result.rows[0]).map((k) => ({ label: k, key: k })), result.rows) : h('p', { class: 'muted small', text: 'Tidak ada kunci stale.' }));
+        } }),
+        btn('Rekonsiliasi', { icon: 'wrench', class: 'primary', onClick: async () => {
+          if (!await confirmDialog({ title: 'Rekonsiliasi kunci stale?', text: 'Kunci reservasi yang kedaluwarsa akan dilepas dan pemakaian dicatat ulang.', confirmLabel: 'Rekonsiliasi' })) return;
+          const result = await api('admin_token_inflight', { mode: 'reconcile' });
+          toast((result.reconciled ?? 0) + ' kunci direkonsiliasi.', 'success');
+          ctx.reload();
+        } })),
+      inflightOut)),
+  ];
+  const backups = lifecycle.backup || { recent: [], count: 0 };
+  const lifecycleBlock = h('div', { class: 'grid cols-2' },
+    card('Backup', backups.count + ' backup valid · retensi ' + backups.retention + ' · restore: ' + (lifecycle.restore_mode === 'cli_only' ? 'CLI saja' : lifecycle.restore_mode) + (lifecycle.maintenance ? ' · MAINTENANCE AKTIF' : ''),
+      backups.recent.length ? table([
+        { label: 'Waktu', render: (b) => h('span', { title: b.id, text: fmtDate(b.created_at) }) },
+        { label: 'Ukuran', num: true, render: (b) => fmtBytes(Number(b.size)) },
+        { label: 'Schema', render: (b) => h('code', { class: 'mono', text: String(b.schema_version) }) },
+        { label: 'Status', render: (b) => badge(b.status === 'valid' ? 'Valid' : b.status, b.status === 'valid' ? 'success' : 'danger') },
+      ], backups.recent) : emptyState('database', 'Belum ada backup', null)),
+    card('Riwayat operasi', null, (lifecycle.events || []).length ? h('div', { class: 'timeline' }, lifecycle.events.slice(0, 8).map((e) =>
+      h('div', { class: 'tl-item ' + (e.status === 'succeeded' ? 'ok' : e.status === 'failed' ? 'bad' : '') }, h('span', { class: 'tl-dot' }),
+        h('div', { class: 'tl-text' }, h('span', null, h('strong', { text: e.operation }), ' · ' + e.status), h('small', { text: fmtDate(e.created_at) + (e.backup_id ? ' · ' + e.backup_id : '') }))))) : emptyState('clock', 'Belum ada operasi', null)));
+  const migrations = card('Migrasi schema', (lifecycle.migration || []).length + ' versi tercatat', table([
+    { label: 'Versi', render: (m) => h('code', { class: 'mono', text: String(m.version) }) },
+    { label: 'Nama', key: 'name' },
+    { label: 'Status', render: migState },
+    { label: 'Checksum', render: (m) => m.check === true ? badge('Cocok', 'success', true) : m.check === false ? badge('Tidak cocok', 'danger', true) : h('span', { class: 'muted', text: '—' }) },
+    { label: 'Diterapkan', render: (m) => fmtDate(m.applied_at) },
+  ], (lifecycle.migration || []).slice().reverse()));
+
+  /* audit log */
+  const action = input('text', { placeholder: 'mis. provider_save' });
+  const actor = input('number', { min: 1, placeholder: 'ID' });
+  const target = input('text', { placeholder: 'user, provider, model…' });
+  const from = input('date');
+  const to = input('date');
+  const submit = btn('Filter', { icon: 'filter', class: 'primary', type: 'submit' });
+  const form = h('form', { class: 'grid cols-3' }, field('Aksi', action), field('Actor ID', actor), field('Tipe target', target), field('Dari', from), field('Sampai', to), h('div', { class: 'form-actions' }, submit,
+    btn('Reset', { class: 'ghost', onClick: () => { [action, actor, target, from, to].forEach((i) => { i.value = ''; }); return loadAudit(); } })));
+  const auditOut = h('div');
+  async function loadAudit() {
+    const filters = {};
+    if (action.value) filters.action = action.value.trim();
+    if (actor.value) filters.actor_user_id = Number(actor.value);
+    if (target.value) filters.target_type = target.value.trim();
+    if (from.value) filters.from = from.value;
+    if (to.value) filters.to = to.value;
+    auditOut.replaceChildren(skeletonRows(3));
+    const result = await api('admin_audit', filters);
+    const users = new Map((state.adminData?.users || []).map((u) => [Number(u.id), u.email]));
+    auditOut.replaceChildren(result.rows?.length ? table([
+      { label: 'Waktu', render: (r) => h('span', { title: r.created_at + ' UTC', text: fmtDate(r.created_at) }) },
+      { label: 'Actor', render: (r) => r.actor_user_id ? (users.get(Number(r.actor_user_id)) || '#' + r.actor_user_id) : 'Sistem' },
+      { label: 'Aksi', render: (r) => badge(r.action, 'accent', true) },
+      { label: 'Target', render: (r) => (r.target_type || '-') + (r.target_id ? ' #' + r.target_id : '') },
+      { label: 'Detail', render: (r) => {
+        let pretty = r.details_json;
+        try { const parsed = JSON.parse(r.details_json); if (Array.isArray(parsed) && !parsed.length) return '—'; pretty = JSON.stringify(parsed, null, 2); } catch { /* biarkan */ }
+        return h('details', null, h('summary', { text: 'Lihat' }), h('pre', { text: pretty }));
+      } },
+      { label: 'Correlation ID', render: (r) => h('button', { type: 'button', class: 'link-btn mono', title: 'Salin', text: String(r.correlation_id || '').slice(0, 10) + '…', onclick: () => copyText(r.correlation_id, 'Correlation ID disalin.') }) },
+    ], result.rows) : emptyState('clipboard-list', 'Audit tidak ditemukan', 'Ubah filter pencarian.'));
+  }
+  form.addEventListener('submit', (event) => { event.preventDefault(); runBusy(submit, loadAudit); });
+  loadAudit().catch((error) => auditOut.replaceChildren(callout('danger', 'circle-exclamation', null, error.message)));
+  return [
+    h('div', { class: 'grid cols-2' }, ...ops),
+    opsPanel(ctx),
+    lifecycleBlock,
+    migrations,
+    card('Audit log admin', 'Immutable — setiap perubahan oleh admin tercatat dengan correlation ID.', h('div', { class: 'stack' }, form, auditOut)),
+  ];
+}
+
+/* ---------- account (admin) */
+async function adminAccount(ctx) {
+  ctx.content.replaceChildren(ctx.head);
+  const holder = h('div');
+  ctx.content.append(holder);
+  await renderAccountSettings(holder);
+  return [];
+}
+/* ---------------------------------------------------------------- streaming, pratinjau file, PWA & notifikasi */
+
+/**
+ * Kirim chat via SSE (action chat_stream). onEvent(type, data) dipanggil untuk meta/delta/status/sources.
+ * Mengembalikan hasil akhir (event "done"). Error validasi sebelum stream → JSON biasa (dilempar seperti api()).
+ * Bila stream terputus sebelum "done", error.streamBroken = true (jawaban mungkin sudah tersimpan).
+ */
+async function chatStream(payload, onEvent, signal) {
+  const response = await fetch('?action=chat_stream', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': state.csrf, Accept: 'text/event-stream' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  const type = response.headers.get('Content-Type') || '';
+  if (!response.ok || !type.includes('text/event-stream') || !response.body) {
+    const result = await parseApiResponse(response);
+    if (result && typeof result.csrf === 'string' && result.csrf) state.csrf = result.csrf;
+    // Server lama tanpa SSE → anggap sebagai hasil chat biasa.
+    if (result && typeof result.answer === 'string') return result;
+    throw Error('Respons streaming tidak valid.');
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let done = null;
+  const handle = (block) => {
+    let event = 'message';
+    const data = [];
+    for (const line of block.split('\n')) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+    }
+    if (!data.length) return;
+    let parsed;
+    try { parsed = JSON.parse(data.join('\n')); } catch { return; }
+    if (event === 'done') done = parsed;
+    else if (event === 'error') {
+      const error = Error(parsed.error || 'Terjadi kesalahan.');
+      error.status = parsed.status || 500;
+      error.data = parsed;
+      throw error;
+    } else onEvent(event, parsed);
+  };
+  for (;;) {
+    const { value, done: finished } = await reader.read();
+    if (finished) break;
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+    let index;
+    while ((index = buffer.indexOf('\n\n')) >= 0) {
+      const block = buffer.slice(0, index);
+      buffer = buffer.slice(index + 2);
+      handle(block);
+    }
+  }
+  if (buffer.trim()) handle(buffer);
+  if (!done) {
+    const error = Error('Koneksi streaming terputus sebelum jawaban selesai.');
+    error.streamBroken = true;
+    throw error;
+  }
+  return done;
+}
+
+/* ---------- dokumen & gambar hasil AI */
+
+const DOC_EXT_RE = /^[\w-]+\.(txt|docx|xlsx|pptx|pdf|html|png|jpg|webp)$/;
+
+async function documentBlob(messageId) {
+  const response = await apiBlob('document_download', { message_id: messageId });
+  return response.blob();
+}
+
+/** Gambar hasil skill Gambar, dimuat sebagai blob (img-src mengizinkan blob:). */
+function generatedImage(documentFile, onOpen) {
+  const frame = h('button', { type: 'button', class: 'gen-image is-loading', 'aria-label': 'Perbesar gambar' }, h('span', { class: 'spinner' }));
+  documentBlob(documentFile.message_id).then((blob) => {
+    const url = URL.createObjectURL(blob);
+    const img = h('img', { alt: 'Gambar hasil AI', loading: 'lazy' });
+    img.src = url;
+    frame.replaceChildren(img);
+    frame.classList.remove('is-loading');
+    frame.addEventListener('click', () => onOpen(blob));
+  }).catch(() => {
+    frame.classList.remove('is-loading');
+    frame.replaceChildren(icon('image'), h('small', { text: 'Gambar tidak dapat dimuat.' }));
+  });
+  return frame;
+}
+
+/** Ambil isi blok kode pertama berbahasa tertentu dari Markdown. */
+function codeFenceContent(markdown, lang) {
+  const match = String(markdown || '').match(new RegExp('```' + lang + '[^\\n]*\\n([\\s\\S]*?)```', 'i'));
+  return match ? match[1] : '';
+}
+
+/** Pecah jawaban Markdown menjadi slide (## Judul) untuk pratinjau PPTX. */
+function slidesFromMarkdown(markdown) {
+  const lines = String(markdown || '').split('\n');
+  const slides = [];
+  let current = null;
+  let deckTitle = '';
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    if (/^#\s+/.test(line) && !deckTitle) { deckTitle = line.replace(/^#\s+/, ''); continue; }
+    if (/^##\s+/.test(line)) { current = { title: line.replace(/^##\s+/, ''), body: [] }; slides.push(current); continue; }
+    if (/^>\s*Catatan:/i.test(line)) continue;
+    if (current) current.body.push(line);
+  }
+  if (deckTitle) slides.unshift({ title: deckTitle, body: [], cover: true });
+  return slides;
+}
+
+function previewSlides(markdown) {
+  const slides = slidesFromMarkdown(markdown);
+  if (!slides.length) return h('div', { class: 'preview-md' }, renderMarkdown(markdown));
+  return h('div', { class: 'slide-grid' }, slides.map((slide, index) => h('article', { class: 'slide' + (slide.cover ? ' cover' : '') },
+    h('span', { class: 'slide-no', text: String(index + 1) }),
+    h('h3', { text: slide.title }),
+    slide.body.join('\n').trim() ? h('div', { class: 'slide-body' }, renderMarkdown(slide.body.join('\n'))) : null)));
+}
+
+/**
+ * Modal pratinjau dokumen. source: { message_id, name, kind, markdown? }.
+ * PDF/gambar/TXT dari blob, HTML lewat /preview/doc/{id} (iframe ter-sandbox, CSP sendiri),
+ * DOCX/XLSX/PPTX dirender dari Markdown jawaban (format aslinya tetap bisa diunduh).
+ */
+function openPreview(source, preloaded) {
+  const name = DOC_EXT_RE.test(source.name || '') ? source.name : 'dokumen.txt';
+  const ext = name.split('.').pop().toLowerCase();
+  const body = h('div', { class: 'preview-body is-' + ext }, h('div', { class: 'preview-loading' }, h('span', { class: 'spinner' }), h('span', { text: 'Memuat pratinjau…' })));
+  const urls = [];
+  const modal = openModal({
+    title: name, desc: docMeta(name).label, icon: docMeta(name).icon, wide: true, body,
+    actions: [
+      { label: 'Tutup' },
+      { label: 'Unduh', icon: 'download', class: 'primary', onClick: async () => { downloadBlob(preloaded || await documentBlob(source.message_id), name); return false; } },
+    ],
+    onClose: () => urls.forEach((url) => URL.revokeObjectURL(url)),
+  });
+  modal.root.classList.add('preview-modal');
+  (async () => {
+    if (ext === 'html') {
+      const frame = h('iframe', { class: 'preview-frame', title: 'Pratinjau ' + name, sandbox: 'allow-scripts allow-popups allow-forms allow-modals', referrerpolicy: 'no-referrer' });
+      frame.src = '/preview/doc/' + encodeURIComponent(source.message_id);
+      const toolbar = h('div', { class: 'preview-toolbar' },
+        h('div', { class: 'seg', role: 'group', 'aria-label': 'Lebar pratinjau' }, [['Desktop', 'desktop', ''], ['Tablet', 'tablet-screen-button', 'tablet'], ['Ponsel', 'mobile-screen', 'mobile']].map(([label, ic, cls]) => {
+          const b = btn(label, { icon: ic, class: 'sm ghost', onClick: () => { frame.className = 'preview-frame ' + cls; } });
+          return b;
+        })),
+        source.markdown ? btn('Salin kode', { icon: 'copy', class: 'sm', onClick: () => copyText(codeFenceContent(source.markdown, 'html') || source.markdown, 'Kode HTML disalin.') }) : null);
+      body.replaceChildren(toolbar, h('div', { class: 'preview-stage' }, frame));
+      return;
+    }
+    if (['docx', 'xlsx', 'pptx'].includes(ext)) {
+      if (!source.markdown) { body.replaceChildren(emptyState(docMeta(name).icon, 'Pratinjau tidak tersedia', 'Unduh file untuk membukanya di aplikasi Office.')); return; }
+      body.replaceChildren(
+        callout('info', 'circle-info', 'Pratinjau isi', 'Tampilan disederhanakan dari isi jawaban. Unduh untuk melihat format ' + ext.toUpperCase() + ' aslinya.'),
+        ext === 'pptx' ? previewSlides(source.markdown) : h('div', { class: 'preview-md msg-content' }, renderMarkdown(source.markdown)));
+      return;
+    }
+    const blob = preloaded || await documentBlob(source.message_id);
+    if (ext === 'txt') {
+      body.replaceChildren(h('pre', { class: 'preview-text', text: await blob.text() }));
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    urls.push(url);
+    if (ext === 'pdf') {
+      const frame = h('iframe', { class: 'preview-frame', title: 'Pratinjau ' + name });
+      frame.src = url;
+      body.replaceChildren(h('div', { class: 'preview-stage' }, frame));
+    } else {
+      const img = h('img', { class: 'preview-image', alt: name });
+      img.src = url;
+      body.replaceChildren(img);
+    }
+  })().catch((error) => body.replaceChildren(callout('danger', 'circle-exclamation', 'Gagal memuat pratinjau', error.message)));
+  return modal;
+}
+
+/** Pratinjau lampiran lokal (sebelum dikirim) — hanya gambar & PDF. */
+function previewLocalFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  const url = URL.createObjectURL(file);
+  let node;
+  if (ext === 'pdf') { node = h('iframe', { class: 'preview-frame', title: file.name }); node.src = url; node = h('div', { class: 'preview-stage' }, node); }
+  else { node = h('img', { class: 'preview-image', alt: file.name }); node.src = url; }
+  const modal = openModal({ title: file.name, desc: fmtBytes(file.size), icon: ext === 'pdf' ? 'file-pdf' : 'image', wide: true, body: h('div', { class: 'preview-body' }, node), actions: [{ label: 'Tutup' }], onClose: () => URL.revokeObjectURL(url) });
+  modal.root.classList.add('preview-modal');
+}
+
+/** Daftar sumber riset web. */
+function sourcesList(sources) {
+  if (!Array.isArray(sources) || !sources.length) return null;
+  const safe = sources.filter((s) => /^https?:\/\//i.test(String(s.url || '')));
+  if (!safe.length) return null;
+  return h('details', { class: 'sources', open: true },
+    h('summary', null, icon('globe'), h('span', { text: safe.length + ' sumber web' })),
+    h('ol', null, safe.map((s) => {
+      let host = '';
+      try { host = new URL(s.url).hostname.replace(/^www\./, ''); } catch { host = ''; }
+      return h('li', null, h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer nofollow' }, h('strong', { text: String(s.title || s.url) }), h('small', { text: host })));
+    })));
+}
+
+/* ---------- PWA & notifikasi */
+
+const NOTIFY_KEY = 'chatai-notify';
+function notificationsSupported() { return 'Notification' in window; }
+function notificationsEnabled() {
+  return notificationsSupported() && Notification.permission === 'granted' && localStorage.getItem(NOTIFY_KEY) === '1';
+}
+async function setNotifications(on) {
+  if (!notificationsSupported()) throw Error('Browser ini tidak mendukung notifikasi.');
+  if (on) {
+    const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (permission !== 'granted') { localStorage.removeItem(NOTIFY_KEY); throw Error('Izin notifikasi ditolak di browser. Ubah izin situs untuk mengaktifkannya.'); }
+    localStorage.setItem(NOTIFY_KEY, '1');
+  } else localStorage.removeItem(NOTIFY_KEY);
+}
+/** Tampilkan notifikasi bila tab sedang tidak terlihat. */
+async function notifyAnswer(title, text, url) {
+  if (!notificationsEnabled() || document.visibilityState === 'visible') return;
+  const options = { body: Array.from(String(text || '')).slice(0, 140).join(''), icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: 'chatai-answer', data: { url } };
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (registration) return registration.showNotification(title, options);
+    const notification = new Notification(title, options);
+    notification.onclick = () => { window.focus(); notification.close(); };
+  } catch { /* abaikan */ }
+}
+
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); installPrompt = event; });
+window.addEventListener('appinstalled', () => { installPrompt = null; toast('Aplikasi terpasang.', 'success'); });
+function canInstallApp() { return Boolean(installPrompt); }
+async function installApp() {
+  if (!installPrompt) throw Error('Gunakan menu browser: "Tambahkan ke layar utama" / "Pasang aplikasi".');
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => null);
+  installPrompt = null;
+}
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+/* ---------------------------------------------------------------- admin: pengaturan sistem, skill, operasi produksi */
+
+/** Hasil verifikasi/self-test sebagai daftar cek. */
+function checkList(checks) {
+  const tone = (st) => (st === 'pass' || st === 'ok' ? 'ok' : st === 'warn' ? 'warn' : st === 'skip' ? 'skip' : 'fail');
+  const ic = { ok: 'circle-check', warn: 'triangle-exclamation', skip: 'circle-minus', fail: 'circle-xmark' };
+  return h('div', { class: 'check-list' }, (checks || []).map((c) => h('div', { class: 'check-row ' + tone(c.status) },
+    icon(ic[tone(c.status)]),
+    h('div', null, h('strong', { text: c.label }), h('small', { text: (c.note || '') + (c.ms ? ' · ' + c.ms + ' ms' : '') })))));
+}
+
+/* ---------- pengaturan sistem */
+async function adminSystem(ctx) {
+  const data = await api('admin_settings');
+  const byKey = new Map(data.settings.map((s) => [s.key, s]));
+  const controls = new Map();
+  const clears = new Set();
+
+  function control(key, opts = {}) {
+    const s = byKey.get(key);
+    if (!s) return null;
+    let node;
+    let get;
+    if (s.type === 'bool') {
+      node = switchEl(Boolean(s.value), null, s.label);
+      get = () => node.input.checked;
+    } else if (s.type === 'select') {
+      const labels = opts.labels || {};
+      node = selectEl((s.options || []).map((o) => [o, labels[o] || o || '(tanpa)']), s.value);
+      get = () => node.value;
+    } else if (s.type === 'secret') {
+      const inp = passwordInput({ autocomplete: 'new-password', placeholder: s.has_value ? '•••••••• (tersimpan — kosongkan bila tidak diubah)' : 'Belum diisi' });
+      const clear = s.has_value ? btn('Hapus', { class: 'sm ghost', icon: 'trash', onClick: () => { clears.add(key); clear.disabled = true; inp.input.placeholder = 'Akan dihapus saat disimpan'; } }) : null;
+      node = h('div', { class: 'copy-field' }, inp, clear);
+      get = () => inp.input.value;
+    } else {
+      node = input(s.type === 'int' ? 'number' : (/email/.test(key) ? 'email' : 'text'), { value: s.value ?? '', placeholder: opts.placeholder || '' });
+      get = () => (s.type === 'int' ? Number(node.value || 0) : node.value.trim());
+    }
+    controls.set(key, { get, initial: s.type === 'secret' ? '' : s.value, type: s.type });
+    if (s.type === 'bool') return h('div', { class: 'field' + (opts.span ? ' span-2' : '') }, node, opts.hint ? h('small', { text: opts.hint }) : null);
+    const wrapped = field(s.label, node, opts.hint);
+    if (opts.span) wrapped.classList.add('span-2');
+    return wrapped;
+  }
+
+  function section(title, desc, keys, extra) {
+    const save = btn('Simpan', { icon: 'floppy-disk', class: 'primary', onClick: () => saveKeys(keys.map((k) => (Array.isArray(k) ? k[0] : k))) });
+    return card(title, desc, h('div', { class: 'stack' },
+      h('div', { class: 'settings-grid' }, keys.map((k) => (Array.isArray(k) ? control(k[0], k[1]) : control(k)))),
+      extra || null,
+      h('div', { class: 'form-actions' }, save, ...(extra?.actions || []))));
+  }
+
+  async function saveKeys(keys) {
+    const values = {};
+    const clear = [];
+    for (const key of keys) {
+      const c = controls.get(key);
+      if (!c) continue;
+      const value = c.get();
+      if (c.type === 'secret') { if (value) values[key] = value; if (clears.has(key)) clear.push(key); continue; }
+      if (String(value) !== String(c.initial ?? '')) values[key] = value;
+    }
+    if (!Object.keys(values).length && !clear.length) { toast('Tidak ada perubahan.', 'info'); return; }
+    await api('admin_settings_save', { values, clear });
+    toast('Pengaturan disimpan.', 'success');
+    state.mail = null;
+    ctx.reload();
+  }
+
+  const mail = data.mail || {};
+  const testTo = input('email', { placeholder: state.user.email });
+  const testMail = btn('Kirim email uji', { icon: 'paper-plane', onClick: async () => {
+    const result = await api('admin_test_email', { to: testTo.value.trim() });
+    toast(result.message, 'success');
+  } });
+  const mailExtra = h('div', { class: 'stack' },
+    mail.status === 'configured' ? callout('success', 'circle-check', 'SMTP aktif', 'Sumber konfigurasi: ' + (mail.source === 'settings' ? 'pengaturan ini' : '.env')) : callout('warning', 'envelope', 'SMTP belum dikonfigurasi', 'Verifikasi email, reset kata sandi, undangan, dan alert email belum terkirim.'),
+    h('div', { class: 'copy-field' }, testTo, testMail));
+
+  const notifyUrl = data.notify_url_midtrans;
+  const midtransExtra = h('div', { class: 'stack' },
+    callout('info', 'circle-info', 'URL notifikasi Midtrans', 'Isi di Dashboard Midtrans → Settings → Configuration → Payment Notification URL.'),
+    h('div', { class: 'copy-field' }, h('code', { text: notifyUrl }), btn('Salin', { icon: 'copy', class: 'sm', onClick: () => copyText(notifyUrl, 'URL disalin.') })));
+
+  const alertBtn = btn('Kirim alert uji', { icon: 'bell', onClick: async () => {
+    const result = await api('admin_alert_test');
+    toast(result.sent ? 'Alert terkirim via ' + result.channels.join(', ') + '.' : 'Alert tidak terkirim: ' + result.reason, result.sent ? 'success' : 'warning');
+  } });
+  const alertExtra = h('div', { class: 'stack' }, callout('info', 'bell', 'Alert otomatis', 'Cron "php spark chatai:alert" tiap 5 menit mengirim alert saat health menurun, error rate ≥ 5%, provider gagal, atau uji restore > 35 hari.'));
+  alertExtra.actions = [alertBtn];
+
+  const metricsExtra = h('div', { class: 'stack' }, callout('info', 'chart-line', 'Endpoint Prometheus', 'GET ' + location.origin + '/metrics dengan header "Authorization: Bearer <token>". Kosong = endpoint nonaktif (404).'));
+
+  return [
+    section('Umum', 'Registrasi dan kontak publik.', [['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
+    section('Email (SMTP)', 'Menimpa konfigurasi .env bila diisi. Password disimpan terenkripsi.', ['mail.host', 'mail.port', ['mail.crypto', { labels: { tls: 'STARTTLS (587)', ssl: 'SSL/TLS (465)', '': 'Tanpa enkripsi' } }], 'mail.user', 'mail.pass', 'mail.from_email', 'mail.from_name'], mailExtra),
+    section('Pembayaran', 'Checkout otomatis via Midtrans Snap. Paket aktif otomatis setelah notifikasi pembayaran terverifikasi.', [['billing.gateway', { labels: { none: 'Nonaktif', midtrans: 'Midtrans' } }], 'billing.midtrans_production', 'billing.midtrans_server_key', 'billing.midtrans_client_key', 'billing.yearly_discount_pct'], midtransExtra),
+    h('div', { class: 'grid cols-2' },
+      section('Riset web', 'Dipakai skill Riset untuk sumber terkini.', [['research.provider', { labels: { none: 'Nonaktif', searxng: 'SearXNG (self-host)', tavily: 'Tavily', brave: 'Brave Search' } }], ['research.url', { span: true, placeholder: 'https://search.contoh.id' }], 'research.key', 'research.max_results']),
+      section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size'])),
+    h('div', { class: 'grid cols-2' },
+      section('Alert', 'Notifikasi operasional ke tim.', [['alerts.webhook_url', { span: true }], ['alerts.email', { span: true }]], alertExtra),
+      section('Metrics', 'Observability untuk Prometheus/Grafana.', [['metrics.token', { span: true }]], metricsExtra)),
+  ];
+}
+
+/* ---------- skill AI */
+async function adminSkills(ctx) {
+  const data = await api('admin_skill_list');
+  const capLabel = { chat: 'Chat', image: 'Gambar', research: 'Riset web' };
+  const warnings = [];
+  if (!data.research_live) warnings.push(callout('warning', 'magnifying-glass-chart', 'Riset web belum aktif', 'Atur mesin pencari di Pengaturan sistem agar skill Riset memakai sumber terkini.'));
+  if (!data.image_model) warnings.push(callout('warning', 'image', 'Model gambar belum diatur', 'Skill Gambar membutuhkan "Model gambar" di Pengaturan sistem.'));
+  const addBtn = btn('Skill baru', { icon: 'plus', class: 'primary sm', onClick: () => skillDialog(null, data, ctx) });
+  return [
+    ...warnings,
+    card('Daftar skill', 'Skill aktif tampil di pemilih skill pada kolom pesan dan di landing page.', table([
+      { label: 'Skill', render: (s) => h('div', { class: 'row' }, icon(s.icon || 'wand-magic-sparkles'), h('div', { class: 'stack xs' }, h('strong', { text: s.name }), h('small', { class: 'muted', text: s.code }))) },
+      { label: 'Kapabilitas', render: (s) => badge(capLabel[s.capability] || s.capability, s.capability === 'chat' ? '' : 'accent', true) },
+      { label: 'Format default', render: (s) => s.default_format ? h('code', { class: 'mono', text: s.default_format.toUpperCase() }) : '—' },
+      { label: 'Fitur paket', render: (s) => s.plan_feature ? h('code', { class: 'mono', text: s.plan_feature }) : '—' },
+      { label: 'Dipakai bulan ini', num: true, render: (s) => fmtNum(s.used_month) },
+      { label: 'Aktif', render: (s) => switchEl(Number(s.active), async (on) => {
+        await api('admin_skill_save', { id: s.id, name: s.name, icon: s.icon, description: s.description, system_prompt: s.system_prompt, placeholder: s.placeholder || '', default_format: s.default_format || '', active: on });
+        toast('Skill ' + s.name + (on ? ' diaktifkan.' : ' dinonaktifkan.'), 'success');
+      }, null, { ariaLabel: 'Aktifkan ' + s.name }) },
+      { label: '', render: (s) => btn('Ubah', { icon: 'pen', class: 'sm ghost', onClick: () => skillDialog(s, data, ctx) }) },
+    ], data.skills), addBtn),
+  ];
+}
+
+function skillDialog(skill, data, ctx) {
+  const name = input('text', { value: skill?.name || '', maxLength: 80, required: true });
+  const code = input('text', { value: skill?.code || '', maxLength: 40, placeholder: 'mis. legal-draft', disabled: Boolean(skill) });
+  const iconInput = input('text', { value: skill?.icon || 'wand-magic-sparkles', maxLength: 40 });
+  const desc = input('text', { value: skill?.description || '', maxLength: 255 });
+  const placeholder = input('text', { value: skill?.placeholder || '', maxLength: 160 });
+  const allowed = skill ? String(skill.allowed_formats || '').split(',').filter(Boolean) : data.formats;
+  const fmt = selectEl([['', 'Tanpa (chat)'], ...data.formats.filter((f) => !skill || !allowed.length || allowed.includes(f)).map((f) => [f, f.toUpperCase()])], skill?.default_format || '');
+  const prompt = h('textarea', { class: 'code-input', rows: 10, maxLength: 8000, required: true });
+  prompt.value = skill?.system_prompt || '';
+  const active = switchEl(skill ? Number(skill.active) : true, null, 'Aktif');
+  const isDefault = skill && ['ui-frontend', 'ppt', 'office', 'research', 'image', 'backend', 'file'].includes(skill.code);
+  openModal({
+    title: skill ? 'Ubah skill · ' + skill.name : 'Skill baru', icon: 'wand-magic-sparkles', wide: true,
+    body: h('div', { class: 'stack' },
+      h('div', { class: 'settings-grid' }, field('Nama', name), field('Kode', code, skill ? 'Kode tidak dapat diubah.' : 'Huruf kecil, angka, tanda minus.'),
+        field('Ikon (Font Awesome solid)', iconInput, 'mis. palette, server, file-word'), field('Format default', fmt),
+        (() => { const f = field('Deskripsi', desc); f.classList.add('span-2'); return f; })(),
+        (() => { const f = field('Placeholder kolom pesan', placeholder); f.classList.add('span-2'); return f; })()),
+      field(skill?.capability === 'image' ? 'Gaya tambahan untuk prompt gambar' : 'Instruksi sistem', prompt, 'Ditambahkan ke instruksi sistem setiap percakapan dengan skill ini.'),
+      active),
+    actions: [
+      isDefault ? { label: 'Kembalikan bawaan', icon: 'rotate-left', class: 'ghost', onClick: async () => {
+        if (!await confirmDialog({ title: 'Kembalikan ke bawaan?', text: 'Nama, deskripsi, instruksi, dan format skill dikembalikan ke nilai awal.', confirmLabel: 'Kembalikan' })) return false;
+        await api('admin_skill_save', { id: skill.id, reset: true });
+        toast('Skill dikembalikan ke bawaan.', 'success');
+        ctx.reload();
+      } } : null,
+      { label: 'Batal' },
+      { label: 'Simpan', icon: 'floppy-disk', class: 'primary', submit: true, onClick: async () => {
+        await api('admin_skill_save', { id: skill?.id || 0, code: code.value.trim(), name: name.value.trim(), icon: iconInput.value.trim(), description: desc.value.trim(),
+          placeholder: placeholder.value.trim(), default_format: fmt.value, system_prompt: prompt.value.trim(), active: active.input.checked });
+        toast('Skill disimpan.', 'success');
+        ctx.reload();
+      } },
+    ].filter(Boolean),
+  });
+}
+
+/* ---------- operasi produksi (dipakai di halaman Audit & operasi) */
+function opsPanel(ctx) {
+  const out = h('div', { class: 'stack' });
+  const withProvider = switchEl(false, null, 'Sertakan panggilan provider AI (memakai token)');
+  const actions = h('div', { class: 'form-actions' },
+    btn('Buat backup', { icon: 'database', onClick: async () => {
+      const result = await api('admin_backup_create');
+      toast('Backup ' + result.backup.id + ' dibuat (' + fmtBytes(Number(result.backup.size)) + ', ' + result.backup.engine + ').', 'success');
+      ctx.reload();
+    } }),
+    btn('Uji restore', { icon: 'rotate', onClick: async () => {
+      const result = await api('admin_restore_test');
+      out.replaceChildren(callout(result.ok ? 'success' : 'danger', result.ok ? 'circle-check' : 'circle-xmark', 'Uji restore ' + (result.ok ? 'berhasil' : 'gagal') + ' · ' + result.backup_id,
+        (result.mode === 'import' ? 'Diimpor ke database uji "' + (result.database || '') + '"' : 'Verifikasi struktur (atur chatai.restoreTestDatabase untuk impor penuh)') + (result.note ? ' · ' + result.note : '')));
+      if (result.ok) toast('Uji restore berhasil.', 'success');
+    } }),
+    btn('Jalankan verifikasi', { icon: 'list-check', class: 'primary', onClick: async () => {
+      out.replaceChildren(skeletonRows(4));
+      const result = await api('admin_verify', { provider: withProvider.input.checked });
+      out.replaceChildren(
+        callout(result.ok ? (result.warnings ? 'warning' : 'success') : 'danger', result.ok ? 'list-check' : 'circle-xmark',
+          result.ok ? 'Verifikasi lulus' + (result.warnings ? ' dengan ' + result.warnings + ' peringatan' : '') : result.failed + ' pemeriksaan gagal', 'Dijalankan ' + fmtDate(result.ran_at)),
+        checkList(result.checks));
+    } }));
+  return card('Verifikasi & pemulihan', 'Self-test end-to-end (DB, storage, OCR, PDF, keamanan lampiran, semua format dokumen, migrasi, cron, backup, email, PWA, HTTPS, SSRF) serta backup & uji restore.',
+    h('div', { class: 'stack' }, withProvider, actions, out));
+}
+
+function sparkline(series, key) {
+  const values = (series || []).map((p) => Number(p[key]) || 0);
+  const max = Math.max(1, ...values);
+  return h('div', { class: 'spark' }, values.map((v) => { const bar = h('i'); bar.style.height = Math.max(4, v / max * 100) + '%'; bar.title = fmtNum(v); return bar; }));
+}
+
+async function metricsCard() {
+  const m = await api('admin_metrics', { minutes: 60 }).catch(() => null);
+  if (!m) return null;
+  return card('Metrics 60 menit', 'Request API, error, latensi, dan panggilan provider.', h('div', { class: 'stack' },
+    h('div', { class: 'kpis' },
+      kpi('Request', fmtNum(m.requests), m.errors_4xx + ' error 4xx', 'arrow-right-arrow-left'),
+      kpi('Error rate 5xx', m.error_rate + '%', m.errors_5xx + ' error', 'triangle-exclamation', m.error_rate >= 5 ? 'amber' : 'green'),
+      kpi('Latensi rata-rata', fmtNum(m.avg_ms) + ' ms', 'maks ' + fmtNum(m.max_ms) + ' ms · ' + m.slow + ' lambat', 'gauge', 'blue'),
+      kpi('Provider AI', fmtNum(m.provider.calls) + ' panggilan', m.provider.errors + ' gagal · ' + fmtNum(m.provider.avg_ms) + ' ms', 'server', m.provider.errors ? 'amber' : '')),
+    (m.series || []).length ? sparkline(m.series, 'n') : null,
+    (m.top || []).length ? table([
+      { label: 'Aksi', render: (r) => h('code', { class: 'mono', text: r.action }) },
+      { label: 'Request', num: true, render: (r) => fmtNum(r.requests ?? r.n) },
+      { label: 'Rata-rata', num: true, render: (r) => fmtNum(r.avg_ms) + ' ms' },
+      { label: 'Error', num: true, render: (r) => fmtNum(r.errors ?? 0) },
+    ], m.top.slice(0, 8)) : null));
+}
+
+/** Papan kesiapan dari server (admin_readiness); null bila endpoint tidak ada. */
+async function serverReadiness() {
+  const r = await api('admin_readiness').catch(() => null);
+  if (!r || !Array.isArray(r.columns)) return null;
+  const meter = h('div', { class: 'meter lg' }, h('i'));
+  meter.firstChild.style.width = r.score + '%';
+  return card('Kesiapan produksi', 'Dihitung langsung dari kondisi server · ' + fmtDate(r.computed_at),
+    h('div', { class: 'stack lg' },
+      h('div', { class: 'progress-ring' }, h('strong', { text: r.score + '%' }), h('div', { class: 'spacer stack' }, meter, h('div', { class: 'legend' },
+        h('span', null, icon('circle-check'), ' Tersedia'), h('span', null, icon('circle-half-stroke'), ' Sebagian'), h('span', null, icon('circle'), ' Belum')))),
+      h('div', { class: 'readiness' }, r.columns.map((col) => h('div', { class: 'ready-col' }, h('h3', null, icon(col.icon || 'list'), col.title),
+        h('ul', { class: 'ready-list' }, col.items.map((i) => {
+          const li = h('li', { class: i.status + (i.route ? ' readiness-item is-link' : '') }, icon(i.status === 'done' ? 'circle-check' : i.status === 'partial' ? 'circle-half-stroke' : 'circle'),
+            h('div', null, i.label, i.note ? h('small', { text: i.note }) : null));
+          if (i.route) { li.tabIndex = 0; li.setAttribute('role', 'link'); li.addEventListener('click', () => navigate(i.route)); li.addEventListener('keydown', (e) => { if (e.key === 'Enter') navigate(i.route); }); }
+          return li;
+        })))))));
+}
+/* ---------------------------------------------------------------- boot & router */
+
+function bootScreen() {
+  appRoot.replaceChildren(h('div', { class: 'boot' }, h('div', { class: 'boot-inner' }, h('div', { class: 'spinner' }), h('span', { text: 'Memuat Chat AI…' }))));
+}
+
+function fatalScreen(error, retry) {
+  appRoot.replaceChildren(h('div', { class: 'fatal' }, h('div', { class: 'card card-pad stack' },
+    emptyState('plug-circle-exclamation', 'Gagal memuat', error.message),
+    h('div', null, btn('Coba lagi', { icon: 'rotate-right', class: 'primary', onClick: retry })))));
+}
+
+async function renderRoute() {
+  closeMenu();
+  const adminPage = adminPageFromUrl();
+  const path = normalizedPath();
+  if (!state.user) return showAuth(path === '/daftar' ? 'register' : 'login');
+  if (path === '/masuk' || path === '/daftar') history.replaceState(null, '', '/');
+  if (adminPage) {
+    if (state.user.role !== 'admin') return navigate('/', true);
+    chatUI = null;
+    return showAdmin(adminPage);
+  }
+  adminUI = null;
+  const view = viewFromUrl();
+  if (view === 'akun') { chatUI = null; return showAccountPage(); }
+  if (view === 'workspace') { chatUI = null; return showWorkspacePage(); }
+  return showChat();
+}
+
+async function start() {
+  bootScreen();
+  const session = await api('session');
+  state.csrf = session.csrf;
+  state.user = session.user;
+  state.app = session.app || null;
+  const hash = new URL(location.href).hash;
+  const verify = hash.match(/^#verify=([a-f0-9]{64})$/);
+  const reset = hash.match(/^#reset=([a-f0-9]{64})$/);
+  if (!state.user && verify) return showEmailToken('verify', verify[1]);
+  if (!state.user && reset) return showEmailToken('reset', reset[1]);
+  await renderRoute();
+}
+
+window.addEventListener('popstate', () => {
+  if (!state.user) { if (['/masuk', '/daftar'].includes(normalizedPath())) showAuth(normalizedPath() === '/daftar' ? 'register' : 'login'); return; }
+  renderRoute().catch((error) => fatalScreen(error, () => navigate('/', true)));
+});
+
+// Sesi kedaluwarsa (401) dari aksi mana pun → kembali ke halaman masuk.
+window.addEventListener('unhandledrejection', (event) => {
+  if (event.reason?.status === 401) { state.user = null; showAuth('login'); toast('Sesi berakhir. Silakan masuk kembali.', 'warning'); }
+});
+
+// Pintasan: Ctrl/Cmd+K → fokus pencarian percakapan, Ctrl/Cmd+Shift+O → percakapan baru
+document.addEventListener('keydown', (event) => {
+  const mod = event.ctrlKey || event.metaKey;
+  if (mod && event.key.toLowerCase() === 'k') {
+    const search = document.querySelector('.sidebar-search input');
+    if (search) { event.preventDefault(); search.focus(); }
+  }
+  if (mod && event.shiftKey && event.key.toLowerCase() === 'o' && document.querySelector('.chat-layout')) {
+    event.preventDefault();
+    document.querySelector('.new-chat')?.click();
+  }
+});
+
+start().catch((error) => fatalScreen(error, start));
+})();

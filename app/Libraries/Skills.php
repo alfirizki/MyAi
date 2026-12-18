@@ -1,0 +1,82 @@
+<?php
+
+namespace App\Libraries;
+
+/**
+ * Skills AI: mode khusus yang menambah instruksi sistem, format keluaran default, dan kapabilitas
+ * (chat biasa, pembuatan gambar, atau riset web). Dapat diubah admin di /dashboard/skill.
+ */
+final class Skills
+{
+    public const DEFAULTS = [
+        ['ui-frontend', 'UI Frontend', 'palette', 'Desain & kode antarmuka: halaman, komponen, landing page, siap pratinjau.', 'chat', null, 'html,txt', null,
+            'Contoh: buat landing page produk kopi dengan hero, fitur, harga, FAQ',
+            "Anda adalah frontend engineer & UI designer senior.\n- Hasilkan UI yang modern, rapi, responsif (mobile-first) dan aksesibel (WCAG AA: kontras, label, fokus, aria).\n- Gunakan HTML semantik, CSS dengan variabel (warna, spasi, radius, tipografi), layout Flexbox/Grid, dan dukung mode gelap via prefers-color-scheme.\n- Untuk halaman/komponen utuh, berikan SATU file HTML mandiri dalam blok ```html (style inline di <style>, JavaScript vanilla seperlunya, tanpa CDN kecuali diminta) agar bisa langsung dipratinjau.\n- Untuk React/Vue/Tailwind bila diminta: kode lengkap per file dengan path.\n- Setelah kode, jelaskan singkat keputusan desain dan cara kustomisasi."],
+        ['ppt', 'Presentasi', 'person-chalkboard', 'Susun deck PPTX yang terstruktur: alur cerita, poin ringkas, tabel, catatan pembicara.', 'chat', 'pptx', 'pptx,pdf', null,
+            'Contoh: presentasi 8 slide strategi pemasaran Q1 untuk direksi',
+            "Anda adalah konsultan presentasi.\n- Bangun alur: pembuka/masalah → insight/data → solusi → rencana/rekomendasi → penutup.\n- Satu gagasan per slide, 3–5 poin, maksimal 12 kata per poin; gunakan tabel Markdown untuk angka.\n- Format wajib: \"# Judul deck\", baris subjudul singkat, lalu setiap slide \"## Judul slide\"; catatan pembicara \"> Catatan: ...\"; akhiri \"## Terima kasih\".\n- Sesuaikan jumlah slide dengan permintaan (default 8–10)."],
+        ['office', 'Office (Word & Excel)', 'file-word', 'Surat, laporan, proposal, SOP, notulen (DOCX/PDF) dan tabel data (XLSX).', 'chat', 'docx', 'docx,xlsx,pdf,txt', null,
+            'Contoh: surat penawaran kerja sama resmi untuk PT Maju Jaya',
+            "Anda adalah penulis dokumen bisnis profesional.\n- Ikuti kaidah bahasa Indonesia baku dan format resmi (surat dinas: kop, nomor, lampiran, perihal, salam, isi, penutup, tanda tangan; laporan: ringkasan eksekutif, latar belakang, analisis, rekomendasi).\n- Gunakan judul berjenjang, daftar, dan tabel Markdown untuk data.\n- Untuk spreadsheet (XLSX): keluarkan tabel Markdown bersih per sheet dengan judul \"## Nama sheet\", header jelas, angka tanpa pemisah ribuan, sertakan baris total yang sudah dihitung.\n- Isi placeholder yang belum diketahui dengan [kurung siku]."],
+        ['research', 'Riset', 'magnifying-glass-chart', 'Riset dengan sumber web terkini dan sitasi [n]; laporan bisa diekspor DOCX/PDF.', 'research', null, 'docx,pdf,txt', 'web_research',
+            'Contoh: tren pasar kendaraan listrik di Indonesia 2026',
+            "Anda adalah analis riset.\n- Bila tersedia hasil pencarian web, dasarkan fakta pada sumber tersebut dan beri sitasi [n] sesuai nomor sumber; jangan mengarang sumber atau URL.\n- Bedakan fakta, estimasi, dan opini; sebutkan ketidakpastian dan tanggal data.\n- Struktur: Ringkasan, Temuan utama, Analisis, Rekomendasi/Implikasi, Sumber (daftar [n] Judul — URL).\n- Bila pencarian web tidak tersedia, katakan bahwa jawaban berdasarkan pengetahuan umum model tanpa verifikasi terkini."],
+        ['image', 'Gambar', 'image', 'Buat gambar dari deskripsi teks (ilustrasi, foto produk, poster, ikon).', 'image', null, '', 'image_generation',
+            'Deskripsikan gambar: subjek, gaya, warna, komposisi…',
+            "Kualitas tinggi, komposisi seimbang, pencahayaan baik, detail tajam. Hindari teks yang terdistorsi."],
+        ['backend', 'Backend', 'server', 'API, database, arsitektur, debugging: PHP/CodeIgniter/Laravel, Node, Python, Go, SQL.', 'chat', null, 'txt,docx', null,
+            'Contoh: endpoint REST CodeIgniter 4 untuk CRUD produk dengan validasi',
+            "Anda adalah backend engineer senior.\n- Berikan kode lengkap dan bisa dijalankan, dipisah per file dengan path, termasuk migrasi/skema SQL dan contoh pengujian.\n- Aman secara default (OWASP): query berparameter, validasi input, otorisasi per resource, CSRF, hashing password, rahasia via environment, rate limit.\n- Perhatikan performa (indeks, N+1, paginasi, cache) dan desain API (status HTTP, format error konsisten, versi).\n- Sertakan langkah menjalankan dan risiko/catatan produksi. Saat debugging, jelaskan akar masalah sebelum perbaikan."],
+        ['file', 'Analisis File', 'folder-open', 'Ringkas, ekstrak data, bandingkan, dan konversi isi PDF/Office/gambar yang dilampirkan.', 'chat', null, 'xlsx,docx,pdf,txt', null,
+            'Lampirkan file lalu minta: ringkas, ekstrak tabel, bandingkan, konversi…',
+            "Anda adalah analis dokumen.\n- Gunakan isi lampiran sebagai sumber utama; sebutkan nama file (dan halaman/bagian bila terlihat) saat mengutip.\n- Untuk ekstraksi data, susun tabel Markdown yang rapi; untuk perbandingan, buat tabel perbedaan.\n- Tandai bagian yang tidak terbaca (mis. hasil OCR buruk) dan jangan menebak angka.\n- Bila diminta konversi, keluarkan konten sesuai format tujuan."],
+    ];
+
+    /** Fitur paket untuk skill berkuota: [free, pro, business]. */
+    public const PLAN_FEATURES = ['image_generation' => [5, 100, null], 'web_research' => [20, 300, null]];
+
+    public static function ensureDefaults(): void
+    {
+        $db = db_connect();
+        foreach (self::DEFAULTS as $i => [$code, $name, $icon, $desc, $cap, $fmt, $allowed, $feature, $placeholder, $prompt]) {
+            if (! $db->table('skills')->where('code', $code)->countAllResults()) {
+                $db->table('skills')->insert(['code' => $code, 'name' => $name, 'icon' => $icon, 'description' => $desc, 'system_prompt' => $prompt, 'capability' => $cap,
+                    'default_format' => $fmt, 'allowed_formats' => $allowed, 'plan_feature' => $feature, 'placeholder' => $placeholder, 'active' => 1, 'sort_order' => $i + 1, 'updated_at' => Util::now()]);
+            }
+        }
+        $plans = array_column($db->table('plans')->select('id, code')->get()->getResultArray(), 'id', 'code');
+        foreach (self::PLAN_FEATURES as $key => $limits) {
+            foreach (['free' => 0, 'pro' => 1, 'business' => 2] as $code => $idx) {
+                if (isset($plans[$code]) && ! $db->table('plan_features')->where(['plan_id' => $plans[$code], 'feature_key' => $key])->countAllResults()) {
+                    $db->table('plan_features')->insert(['plan_id' => $plans[$code], 'feature_key' => $key, 'enabled' => 1, 'quota_limit' => $limits[$idx], 'quota_period' => 'month']);
+                }
+            }
+        }
+    }
+
+    public static function find(string $code, bool $activeOnly = true): ?array
+    {
+        $b = db_connect()->table('skills')->where('code', $code);
+        if ($activeOnly) {
+            $b->where('active', 1);
+        }
+
+        return $b->get()->getRowArray() ?: null;
+    }
+
+    /** Pemakaian skill berkuota bulan ini di workspace. */
+    public static function usedThisMonth(int $workspaceId, string $skillCode): int
+    {
+        [, $start, $end] = Util::monthRange();
+
+        return db_connect()->table('messages m')->join('conversations c', 'c.id = m.conversation_id')
+            ->where(['c.workspace_id' => $workspaceId, 'm.skill_code' => $skillCode, 'm.role' => 'assistant'])
+            ->where('m.created_at >=', $start)->where('m.created_at <', $end)->countAllResults();
+    }
+
+    public static function publicView(array $s): array
+    {
+        return ['code' => $s['code'], 'name' => $s['name'], 'icon' => $s['icon'], 'description' => $s['description'], 'capability' => $s['capability'],
+            'default_format' => $s['default_format'], 'allowed_formats' => array_values(array_filter(explode(',', (string) $s['allowed_formats']))), 'placeholder' => $s['placeholder']];
+    }
+}

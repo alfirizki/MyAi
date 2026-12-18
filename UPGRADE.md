@@ -1,0 +1,89 @@
+# Upgrade dari versi sebelumnya
+
+Panduan ini untuk instalasi yang sudah berjalan (mis. `myai.appsonline.my.id`). Data lama tetap aman: semua perubahan database bersifat **tambahan** (tabel dan kolom baru).
+
+## 1. Backup dulu
+
+```bash
+cd /var/www/chatai
+php spark chatai:backup
+```
+
+Simpan juga salinan `.env`, terutama `encryption.key`.
+
+## 2. Timpa file aplikasi
+
+Ekstrak zip baru di atas folder lama. Zip tidak berisi `.env`, `vendor/`, maupun data di `writable/` (hanya file penjaga `index.html`), jadi konfigurasi, lampiran, dan backup Anda tidak tertimpa.
+
+```bash
+composer install --no-dev --optimize-autoloader
+```
+
+## 3. Migrasi database
+
+```bash
+php spark migrate --all
+php spark db:seed ChatAISeeder
+```
+
+Isi migrasi baru:
+
+- `000008`: tabel `settings`, `rate_limits`, `api_metrics`, `skills`; kolom skill/sumber di pesan, jenis dokumen, dan data checkout di invoice.
+- `000009`: 7 skill bawaan beserta fitur paket `image_generation` dan `web_research`.
+
+Seeder aman dijalankan ulang: ia hanya melengkapi data yang belum ada.
+
+## 4. Cron
+
+Ganti isi cron menjadi:
+
+```cron
+* * * * *   cd /var/www/chatai && php spark chatai:reconcile     >> writable/logs/cron.log 2>&1
+*/5 * * * * cd /var/www/chatai && php spark chatai:alert         >> writable/logs/cron.log 2>&1
+15 2 * * *  cd /var/www/chatai && php spark chatai:backup --test >> writable/logs/cron.log 2>&1
+45 3 * * *  cd /var/www/chatai && php spark chatai:retention     >> writable/logs/cron.log 2>&1
+```
+
+## 5. Web server
+
+- **Nginx:** tambahkan `fastcgi_buffering off;` dan `fastcgi_read_timeout 300s;` di blok PHP agar streaming jawaban langsung tampil (lihat README).
+- **Apache + PHP-FPM:** bila jawaban baru tampil setelah selesai, tambahkan `flushpackets=on` pada `ProxyPassMatch`/`SetHandler` FPM, atau matikan `mod_deflate` untuk respons `text/event-stream`.
+- Aplikasi tetap berfungsi tanpa langkah ini: bila stream diblokir, UI otomatis memakai mode biasa.
+
+## 6. Uji restore (disarankan)
+
+```sql
+CREATE DATABASE chatai_restore_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+GRANT ALL ON chatai_restore_test.* TO 'chatai'@'localhost';
+```
+
+Tambahkan di `.env`:
+
+```
+chatai.restoreTestDatabase = chatai_restore_test
+```
+
+## 7. Atur dari dashboard admin
+
+Buka **Dashboard → Pengaturan sistem**:
+
+| Bagian | Yang diisi | Membuka item kesiapan |
+|---|---|---|
+| Email (SMTP) | host, port, user, password, pengirim → **Kirim email uji** | Verifikasi email, reset via email |
+| Pembayaran | Midtrans server/client key; salin URL notifikasi ke dashboard Midtrans | Billing |
+| Riset web | SearXNG / Tavily / Brave | Skill Riset dengan sumber |
+| Pembuatan gambar | nama model gambar provider (mis. `gpt-image-1`) | Skill Gambar |
+| Alert | webhook Slack/Discord dan/atau email → **Kirim alert uji** | Observability |
+| Metrics | token untuk `/metrics` (Prometheus) | Observability |
+
+Lalu buka **Dashboard → Audit & operasi**: klik **Buat backup**, **Uji restore**, dan **Jalankan verifikasi**. Papan **Kesiapan produksi** di Ringkasan dihitung langsung dari kondisi server, dan setiap item mengarah ke halaman tempat memperbaikinya.
+
+## 8. Cek
+
+```bash
+php spark chatai:verify --provider
+```
+
+Buka `https://domain/` saat belum login: landing page harus tampil. `/masuk` membuka halaman masuk.
+
+> Kredensial admin yang pernah dibagikan di luar sistem sebaiknya diganti di **Dashboard → Pengaturan akun**.

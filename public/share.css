@@ -1,0 +1,11 @@
+/* Halaman snapshot percakapan yang dibagikan (server-rendered, tanpa JS). */
+.share-page { min-height: 100vh; background: var(--bg); overflow: auto; }
+.share-head { border-bottom: 1px solid var(--border); background: var(--bg-elev); }
+.share-head-inner { max-width: var(--content-max); margin: 0 auto; padding: 22px; display: grid; gap: 6px; }
+.share-head h1 { font-size: 20px; font-weight: 700; color: var(--text); }
+.share-head small { color: var(--text-3); }
+.share-brand { color: var(--accent); font-weight: 700; font-size: 13px; display: inline-flex; gap: 8px; align-items: center; }
+.share-wrap { display: grid; place-items: center; min-height: 100vh; padding: 20px; }
+.share-missing { max-width: 420px; }
+.share-missing .ui-icon { font-size: 28px; }
+.share-page .msg-actions { display: none; }

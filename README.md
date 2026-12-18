@@ -1,1 +1,246 @@
-# MyAi
+# Chat AI: CodeIgniter 4 + JavaScript + MariaDB
+
+Layanan chat AI multi-tenant. Backend memakai **CodeIgniter 4.7** (PHP 8.2 ke atas) dan database **MariaDB 10.6 ke atas**. Frontend-nya SPA **JavaScript vanilla**: UI yang dibuat sebelumnya, dengan CSP ketat tanpa script atau style inline.
+
+Semua API dipanggil lewat satu pintu, `?action=<nama>`. Kontraknya sama dengan aplikasi lama, jadi frontend tidak perlu diubah.
+
+> **Sudah memasang versi sebelumnya?** Ikuti [UPGRADE.md](UPGRADE.md).
+
+---
+
+## Fitur
+
+| Area | Isi |
+|---|---|
+| **Auth** | Registrasi dan login (argon2id, rate limit, waktu respons konstan); CSRF per sesi; verifikasi email dan reset kata sandi via email bertoken (sekali pakai, kedaluwarsa). |
+| **2FA** | TOTP dengan aplikasi Authenticator. QR PNG dibuat di server. Anti-replay per langkah waktu, 8 recovery code ter-hash. |
+| **Sesi** | Daftar perangkat, cabut satu atau semua sesi, riwayat login (sukses, gagal, 2FA gagal). `auth_version` membuat semua sesi lama gugur saat kata sandi diganti atau akun dinonaktifkan. |
+| **Workspace** | Multi-tenant. Peran owner/admin/member, undangan bertoken (email harus cocok), pindah workspace. Owner terakhir terlindungi. |
+| **Landing page** | Halaman publik di `/` untuk pengunjung (hero, daftar skill dari DB, fitur, harga dari tabel paket, FAQ, CTA). `/masuk` dan `/daftar` membuka aplikasi. Pengguna yang sudah login langsung masuk ke chat. |
+| **Skill AI** | 7 skill bawaan: **UI Frontend** (HTML siap pratinjau), **Presentasi** (PPTX), **Office** (DOCX/XLSX), **Riset** (pencarian web + sitasi), **Gambar** (`/images/generations`), **Backend**, **Analisis File**. Admin dapat mengubah instruksi, format default, menonaktifkan, atau membuat skill baru di `/dashboard/skill`. |
+| **Streaming** | Jawaban dikirim token demi token lewat SSE (`chat_stream`), dengan fallback otomatis ke `chat` biasa bila proxy memblokir stream. |
+| **Pratinjau** | PDF, gambar, TXT dan HTML (iframe ter-sandbox dengan CSP sendiri), serta PPTX/DOCX/XLSX dari isi jawaban. Lampiran gambar/PDF bisa dipratinjau sebelum dikirim. |
+| **PWA** | Manifest, ikon, service worker (cangkang statis + halaman offline, API tidak pernah di-cache), tombol pasang aplikasi, dan notifikasi saat jawaban siap ketika tab tidak aktif. |
+| **Billing** | Paket free/pro/business beserta entitlement (termasuk kuota gambar dan riset web). **Checkout Midtrans Snap** bulanan/tahunan, notifikasi diverifikasi signature SHA512 **dan** dicek ulang ke Status API, idempoten; paket aktif/diperpanjang otomatis. Lifecycle grace → expired, edit harga/fitur paket dan penetapan paket manual dari admin. Webhook generik ber-HMAC tetap tersedia. |
+| **Kuota** | Kuota token bulanan (UTC) per pengguna dan per paket. Reservasi atomik (`SELECT … FOR UPDATE`). Kunci *in-flight* punya TTL; kunci stale direkonsiliasi otomatis, lewat cron, atau dari tombol admin. Pengguna biasa hanya melihat persentase. |
+| **Provider** | Provider OpenAI-compatible; API key dienkripsi (AES lewat CI4 Encrypter). Sinkron `/models`, aktivasi model, satu model default; pengguna tidak memilih model. Klien provider dilindungi SSRF: hanya https, IP privat ditolak, DNS dipin, redirect dimatikan, ukuran respons dibatasi. |
+| **Chat** | URL percakapan berbasis UUID dengan cek kepemilikan. Riwayat, ganti nama, sematkan, arsip, hapus, pencarian. **Share** berupa snapshot hanya-baca bertoken yang bisa kedaluwarsa dan dicabut. |
+| **Lampiran** | PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, JPG/PNG/GIF/WebP/BMP/AVIF; disimpan privat di `writable/`. Ekstraksi teks dan **OCR ind+eng** (tesseract), termasuk PDF hasil scan. Lampiran ditolak bila: zip bomb, path traversal, makro VBA, ActiveX, OLE Package, executable, MIME tidak cocok, PDF berisi JavaScript/Launch/EmbeddedFile/XFA, atau gambar terlalu besar. |
+| **Dokumen** | Jawaban bisa dibuat menjadi **TXT, PDF, DOCX, XLSX, PPTX**. XLSX dijaga dari formula injection. Unduhan dicek kepemilikannya. |
+| **Admin** | Dashboard di `/dashboard/*`: pengguna dan kuota, provider, model, laporan token per user × provider × model (UTC), billing, audit, dan operasi. |
+| **Audit** | `audit_logs` **immutable**: trigger MariaDB menolak UPDATE/DELETE. Setiap baris menyimpan correlation id dan IP. |
+| **Observability** | Header `X-Correlation-ID` (diteruskan ke provider sebagai `X-Request-Id`), log API terstruktur, **metrics per menit** (request, error rate, latensi, panggilan provider) di dashboard dan endpoint **Prometheus `/metrics`** (Bearer token), serta **alert** via webhook (Slack/Discord-compatible) dan email dengan dedupe & notifikasi pulih. |
+| **Operasi** | Backup terverifikasi (sha256, jumlah baris per tabel) memakai mysqldump atau dumper PHP bawaan; **uji restore otomatis** (impor ke database uji dan bandingkan jumlah baris); restore produksi **hanya lewat CLI** dengan maintenance dan backup pengaman; **self-test end-to-end** (`chatai:verify`) dari CLI atau dashboard. |
+| **Rate limit bersama** | Default memakai tabel MariaDB (atomik, berlaku lintas server) tanpa perlu Redis. |
+| **Pengaturan sistem** | SMTP, Midtrans, riset web, model gambar, alert, token metrics, dan registrasi diatur dari `/dashboard/sistem`; rahasia disimpan terenkripsi dan tidak pernah dikirim balik ke browser. |
+| **Privasi** | Ekspor data akun (JSON). Hapus akun, kecuali admin terakhir atau owner tunggal yang masih punya anggota. |
+| **Keamanan HTTP** | CSP `script-src 'self'`, HSTS (di https), X-Frame-Options DENY, nosniff, Referrer-Policy, Permissions-Policy, COOP. |
+
+---
+
+## Struktur
+
+```
+app/
+  Api/            Dispatcher (peta action → handler) + AuthApi, SecurityApi, ChatApi, WorkspaceApi,
+                  AdminApi, OpsApi (pengaturan/operasi), BillingApi (checkout)
+  Libraries/      Auth, Csrf, Totp, Quota, Entitlements, ProviderClient, AttachmentService,
+                  DocumentService, Markdown, Audit, Ops, Mailer, Secrets, RateLimiter, Util,
+                  Settings, SafeHttp, Metrics, Alerts, Backup, SelfTest, Midtrans, Billing, Research, Skills
+  Controllers/    AppController (landing + SPA + API), Share (/s/<token>), Webhook (/webhooks/midtrans,
+                  /webhooks/payment/<provider>), MetricsController (/metrics), Preview (/preview/doc/<id>)
+  Commands/       chatai:create-admin | reconcile | backup [--test] | restore | retention | alert | verify
+  Config/ChatAI.php   semua batas & kebijakan (bisa dioverride lewat .env: chatai.<properti>)
+  Database/Migrations, Seeds/ChatAISeeder.php
+  Filters/SecurityHeaders.php
+  Views/spa.php, share.php, landing.php
+public/           index.php, app.js, style.css, share.css, landing.css/js, sw.js, manifest.webmanifest,
+                  offline.html, icons/, assets/fontawesome (lokal)
+frontend/        src/*.js (sumber UI) + build.sh → public/app.js
+tools/            mock-provider.php (provider tiruan untuk dev), smoke-test.py
+writable/         uploads/ (lampiran & dokumen privat), backups/, logs/, session
+```
+
+Sumber frontend ada di `frontend/src/*.js`. Setelah mengubahnya, jalankan `./frontend/build.sh` (butuh Node.js hanya untuk `node --check`) untuk menghasilkan `public/app.js`.
+
+---
+
+## Menjalankan di lokal
+
+Kebutuhan: PHP 8.2+ dengan ekstensi `intl mbstring mysqli gd zip xml curl sodium`, Composer, MariaDB, serta `tesseract-ocr tesseract-ocr-ind poppler-utils` untuk OCR.
+
+```bash
+composer install
+cp env.example .env       # set CI_ENVIRONMENT=development, baseURL http://localhost:8080/, cookie.secure=false
+php spark key:generate
+```
+
+Buat database:
+
+```sql
+CREATE DATABASE chatai CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'chatai'@'localhost' IDENTIFIED BY 'password-kuat';
+GRANT ALL ON chatai.* TO 'chatai'@'localhost';
+```
+
+```bash
+php spark migrate --all
+php spark db:seed ChatAISeeder
+php spark chatai:create-admin --email admin@contoh.id     # kata sandi diminta tanpa ditampilkan
+php spark serve
+```
+
+Buka http://localhost:8080, lalu masuk sebagai admin. Tambahkan provider di **Dashboard → Provider**, kemudian pilih model default di **Model**.
+
+**Tanpa provider sungguhan:** jalankan `php -S 127.0.0.1:9090 tools/mock-provider.php` dan set `chatai.allowPrivateProviderHosts = true` di `.env`. Setelah itu tambahkan provider dengan URL `http://127.0.0.1:9090/v1` dan key `mock-key`.
+
+---
+
+## Deploy ke produksi
+
+1. Upload proyek ke mis. `/var/www/chatai`. **Document root harus `public/`**, jangan root proyek.
+2. Jalankan `composer install --no-dev --optimize-autoloader`.
+3. Siapkan `.env` dari `env.example`:
+   - `CI_ENVIRONMENT=production`
+   - `app.baseURL` diisi domain https
+   - `encryption.key` dari `php spark key:generate`. **Simpan cadangannya.** Tanpa kunci ini, API key provider dan secret 2FA tidak bisa didekripsi.
+   - Isi kredensial DB, lalu SMTP jika ingin verifikasi email dan reset kata sandi.
+4. Jalankan `php spark migrate --all && php spark db:seed ChatAISeeder && php spark chatai:create-admin --email …`
+5. Hak akses: `chown -R www-data:www-data writable && chmod -R 750 writable`.
+6. Matikan `expose_php` di `php.ini`. Set `upload_max_filesize = 12M` dan `post_max_size = 14M`.
+
+### Nginx
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name chatai.contoh.id;
+    root /var/www/chatai/public;
+    index index.php;
+    client_max_body_size 14m;
+
+    location / { try_files $uri $uri/ /index.php$is_args$args; }
+    location ~ \.php$ {
+        include fastcgi_params;
+        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_read_timeout 300s;     # panggilan provider / pembuatan gambar bisa lama
+        fastcgi_buffering off;         # wajib agar streaming jawaban (SSE) langsung terkirim
+    }
+    location = /sw.js { add_header Cache-Control "no-cache"; try_files $uri =404; }
+    location ~ /\. { deny all; }
+    location ~* \.(css|js|woff2?|ttf)$ { expires 7d; access_log off; }
+}
+```
+
+### Apache
+
+Arahkan `DocumentRoot` ke `public/`. `public/.htaccess` bawaan CodeIgniter sudah menangani rewrite. Pastikan `AllowOverride All` dan `mod_rewrite` aktif.
+
+### Cron (`crontab -u www-data -e`)
+
+```cron
+* * * * *   cd /var/www/chatai && php spark chatai:reconcile     >> writable/logs/cron.log 2>&1
+*/5 * * * * cd /var/www/chatai && php spark chatai:alert         >> writable/logs/cron.log 2>&1
+15 2 * * *  cd /var/www/chatai && php spark chatai:backup --test >> writable/logs/cron.log 2>&1
+45 3 * * *  cd /var/www/chatai && php spark chatai:retention     >> writable/logs/cron.log 2>&1
+```
+
+`chatai:reconcile` juga menulis `writable/cron.heartbeat` (dicek oleh verifikasi). `chatai:backup --test` membuat backup lalu langsung menguji restore. Agar uji restore berupa impor penuh, buat database kosong khusus dan isi `chatai.restoreTestDatabase` di `.env`:
+
+```sql
+CREATE DATABASE chatai_restore_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+GRANT ALL ON chatai_restore_test.* TO 'chatai'@'localhost';
+```
+
+Salin juga `writable/backups/` ke lokasi lain (off-site), mis. dengan rclone atau rsync.
+
+### Restore (hanya CLI)
+
+```bash
+php spark chatai:restore 20261210T021500Z-abc123def456 --force
+```
+
+Urutan restore: verifikasi sha256, aktifkan maintenance (API membalas 503 kecuali untuk admin), buat backup pengaman, import, `migrate`, lalu matikan maintenance. Bila gagal, maintenance tetap aktif sampai file `writable/maintenance.flag` dihapus.
+
+### Pembayaran Midtrans
+
+1. Di **Dashboard → Pengaturan sistem → Pembayaran**: pilih gateway Midtrans, isi server key & client key (sandbox dulu), simpan.
+2. Di dashboard Midtrans → Settings → Configuration, isi **Payment Notification URL** dengan `https://domain-anda/webhooks/midtrans` (ditampilkan juga di halaman pengaturan).
+3. Owner/admin workspace membeli paket di halaman **Workspace** (bulanan atau tahunan dengan diskon). Setelah pembayaran, notifikasi diverifikasi (signature + Status API) dan paket aktif otomatis; pembayar diarahkan kembali ke aplikasi dan status invoice dicek.
+4. Uji dengan kartu/VA sandbox, lalu centang **mode produksi** dan ganti ke server key produksi.
+
+### Webhook pembayaran generik
+
+Untuk gateway lain, isi `chatai.paymentWebhookSecret`. Gateway diarahkan ke `POST https://domain/webhooks/payment/<nama-gateway>` dengan header `X-Signature: sha256=<HMAC-SHA256(body, secret)>`.
+
+Contoh body:
+
+```json
+{"id":"evt_123","type":"invoice.paid",
+ "data":{"workspace_uuid":"…","plan_code":"pro","invoice_number":"INV-001","amount_minor":99000,"currency":"IDR","period_end":"2027-01-10"}}
+```
+
+| Event | Efek |
+|---|---|
+| `invoice.paid`, `subscription.renewed` | Paket aktif sampai `period_end`. |
+| `invoice.refunded` | Invoice ditandai refunded. |
+| `invoice.payment_failed` | Status grace selama 7 hari. |
+| `subscription.canceled` | Kembali ke batas paket free. |
+
+Event yang sama tidak diproses dua kali.
+
+### Verifikasi setelah deploy
+
+```bash
+php spark chatai:verify             # self-test: DB, storage, OCR, PDF, keamanan lampiran, semua format, migrasi, cron, backup, email, PWA, HTTPS, SSRF
+php spark chatai:verify --provider  # + satu panggilan nyata ke provider AI
+```
+
+Hasil yang sama bisa dijalankan dari **Dashboard → Audit & operasi → Jalankan verifikasi**. Uji alur lengkap API:
+
+```bash
+CHATAI_URL=https://staging.contoh.id/ CHATAI_ADMIN_PASSWORD='…' python3 tools/smoke-test.py
+```
+
+Jalankan di **staging**, karena skrip ini membuat percakapan dan dokumen nyata. Setelah itu cek **Dashboard → Audit & operasi** untuk melihat health, migrasi, dan backup.
+
+---
+
+## Konfigurasi penting (`app/Config/ChatAI.php`)
+
+| Properti | Default | Keterangan |
+|---|---|---|
+| `attachmentMaxFiles / MaxBytes / MaxTotalBytes` | 5 / 10 MiB / 25 MiB | per pesan |
+| `ocrLanguages`, `ocrMaxPages` | `ind+eng`, 10 | OCR PDF scan |
+| `chatHistoryMessages`, `chatMaxOutputTokens` | 20, 4096 | konteks & output |
+| `inflightTtlSeconds` | 180 | umur kunci kuota sebelum dianggap stale |
+| `rateLimits` | login 10/menit, chat 20/menit, gambar 10/5 menit, … | per IP atau per user |
+| `rateLimitBackend` | `db` | `db` = tabel MariaDB (bersama lintas server), `cache` = cache CI4 |
+| `restoreTestDatabase` | kosong | database kosong khusus untuk uji restore impor penuh |
+| `slowRequestMs` | 5000 | ambang request lambat di metrics |
+| `backupRetention` | 14 | jumlah backup yang disimpan |
+| `allowPrivateProviderHosts` | false | **wajib false di produksi** |
+
+Rate limit default disimpan di MariaDB sehingga sudah berlaku bersama untuk banyak server tanpa Redis.
+
+---
+
+## Yang sudah diuji
+
+Di MariaDB 10.11 + PHP 8.3, dengan provider tiruan (`tools/mock-provider.php`, mendukung streaming dan gambar):
+
+- **API:** semua action. Termasuk login salah dan benar, CSRF ditolak, rate limit 429, registrasi dan kebijakan kata sandi, alur 2FA (enable, login, kode replay ditolak, recovery code), kuota habis (429), entitlement paket free (share 403), undangan, ekspor dan hapus akun, sesi gugur saat akun dinonaktifkan, webhook (diproses, duplikat, tanda tangan salah), dan rekonsiliasi kunci stale.
+- **Skill & streaming:** `chat_stream` mengirim event delta lalu done; skill UI Frontend menghasilkan HTML, Presentasi menghasilkan PPTX, Gambar menghasilkan PNG, Riset jatuh ke fallback tanpa mesin pencari; skill tidak dikenal → 422.
+- **Midtrans:** pending tetap open, jumlah tidak cocok ditolak, settlement → paket aktif +12 bulan, idempoten, signature salah ditolak, lifecycle grace/expired.
+- **Operasi:** backup (mysqldump & dumper PHP), uji restore mode impor (jumlah baris identik, trigger audit ikut), `chatai:verify` lulus, `/metrics` Prometheus, alert uji.
+- **Lampiran:** DOCX, PNG, dan PDF scan berhasil di-OCR. TXT, makro, path traversal, EXE berkedok PDF, PDF ber-JavaScript, dan zip bomb **ditolak**.
+- **Dokumen:** TXT, PDF, DOCX, XLSX, PPTX, HTML berhasil dibuat dan diunduh; PPTX dirender ulang via LibreOffice untuk cek visual.
+- **Audit log:** DELETE ditolak oleh trigger.
+- **UI (Playwright):** landing page (desktop & mobile), `/masuk`, `/daftar`, tautan reset dari email, skill picker, streaming, pratinjau HTML/PPTX/gambar/lampiran, riwayat dengan badge skill, pengaturan sistem, skill admin, verifikasi, billing, workspace; ditambah 26 langkah UI lama. **0 error konsol dan 0 pelanggaran CSP.**
+
+Belum bisa diuji dari lingkungan pengembangan: transaksi Midtrans sandbox sungguhan dan mesin pencari riset sungguhan (keduanya butuh kunci dan akses jaringan publik). Lakukan di staging.
+
+## Belum termasuk
+
+SSO (OAuth/SAML), deteksi login mencurigakan berbasis lokasi, aplikasi mobile native (PWA sudah bisa dipasang di Android/iOS), dan tracing terdistribusi (OpenTelemetry). Correlation id sudah diteruskan ke provider untuk penelusuran.

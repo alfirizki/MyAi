@@ -1,0 +1,206 @@
+<?php
+
+namespace App\Api;
+
+use App\Libraries\Alerts;
+use App\Libraries\ApiException;
+use App\Libraries\Audit;
+use App\Libraries\Backup;
+use App\Libraries\Mailer;
+use App\Libraries\Metrics;
+use App\Libraries\Ops;
+use App\Libraries\RateLimiter;
+use App\Libraries\SelfTest;
+use App\Libraries\Settings;
+use App\Libraries\Util;
+use Config\ChatAI;
+
+/** Operasi produksi dari dashboard admin: pengaturan sistem, metrik, backup, uji restore, verifikasi, alert, kesiapan. */
+class OpsApi extends BaseApi
+{
+    public function settingsGet(): array
+    {
+        $this->user();
+
+        return ['settings' => Settings::forAdmin(), 'mail' => Mailer::status() + ['source' => Mailer::config()['source']],
+            'notify_url_midtrans' => rtrim(base_url(), '/') . '/webhooks/midtrans', 'restore_test_database' => config(ChatAI::class)->restoreTestDatabase];
+    }
+
+    public function settingsSave(): array
+    {
+        $admin = $this->user();
+        $values = $this->input['values'] ?? [];
+        $values = is_array($values) ? $values : [];
+        if (! $values && empty($this->input['clear'])) {
+            throw new ApiException('Tidak ada perubahan.', 422);
+        }
+        $changed = [];
+        foreach ($values as $key => $value) {
+            if (! isset(Settings::SCHEMA[$key])) {
+                throw new ApiException('Pengaturan tidak dikenal: ' . $key, 422);
+            }
+            // Rahasia kosong = tidak diubah, kecuali dikirim eksplisit lewat "clear".
+            if (Settings::SCHEMA[$key][1] === 'secret' && (string) $value === '') {
+                continue;
+            }
+            if (in_array($key, ['research.url', 'alerts.webhook_url'], true) && (string) $value !== '' && ! str_starts_with((string) $value, 'https://')) {
+                throw new ApiException(Settings::SCHEMA[$key][0] . ' harus https://', 422);
+            }
+            if (in_array($key, ['mail.from_email', 'alerts.email', 'app.support_email'], true) && (string) $value !== '' && ! Util::validEmail((string) $value)) {
+                throw new ApiException(Settings::SCHEMA[$key][0] . ' tidak valid.', 422);
+            }
+            Settings::set($key, $value, (int) $admin['id']);
+            $changed[] = $key;
+        }
+        foreach ((array) ($this->input['clear'] ?? []) as $key) {
+            if (isset(Settings::SCHEMA[$key]) && Settings::SCHEMA[$key][1] === 'secret') {
+                Settings::set($key, '', (int) $admin['id']);
+                $changed[] = $key . ' (dihapus)';
+            }
+        }
+        Audit::log((int) $admin['id'], 'settings_save', 'settings', null, ['keys' => $changed]);
+
+        return ['ok' => true, 'changed' => $changed, 'settings' => Settings::forAdmin()];
+    }
+
+    public function testEmail(): array
+    {
+        $admin = $this->user();
+        RateLimiter::hit('test_email', (string) $admin['id']);
+        $to = Util::normalizeEmail($this->str('to', 190)) ?: $admin['email'];
+        if (! Util::validEmail($to)) {
+            throw new ApiException('Email tujuan tidak valid.', 422);
+        }
+        $r = Mailer::send($to, 'Uji email ' . config(ChatAI::class)->appName, "Email uji dari " . base_url() . " pada " . gmdate('c') . " UTC.\n\nJika Anda menerima ini, SMTP sudah berfungsi.", true);
+        Audit::log((int) $admin['id'], 'test_email', null, null, ['to' => $to, 'ok' => $r === true]);
+        if ($r !== true) {
+            throw new ApiException((string) $r, 502);
+        }
+
+        return ['ok' => true, 'message' => 'Email uji terkirim ke ' . $to . '.'];
+    }
+
+    public function metrics(): array
+    {
+        $this->user();
+        $minutes = max(5, min(1440, (int) $this->int('minutes', 60)));
+
+        return Metrics::summary($minutes);
+    }
+
+    public function backupCreate(): array
+    {
+        $admin = $this->user();
+        RateLimiter::hit('admin_ops', (string) $admin['id']);
+        $meta = Backup::create('admin');
+        Audit::log((int) $admin['id'], 'backup_create', 'backup', null, ['id' => $meta['id'], 'engine' => $meta['engine']]);
+        unset($meta['tables']);
+
+        return ['ok' => true, 'backup' => $meta];
+    }
+
+    public function restoreTest(): array
+    {
+        $admin = $this->user();
+        RateLimiter::hit('admin_ops', (string) $admin['id']);
+        $id = trim($this->str('backup_id', 80)) ?: null;
+        $r = Backup::restoreTest($id, 'admin');
+        Audit::log((int) $admin['id'], 'restore_test', 'backup', null, ['id' => $r['backup_id'], 'ok' => $r['ok'], 'mode' => $r['mode'] ?? null]);
+
+        return $r;
+    }
+
+    public function verify(): array
+    {
+        $admin = $this->user();
+        RateLimiter::hit('admin_ops', (string) $admin['id']);
+
+        return SelfTest::run((bool) $this->bool('provider'), 'admin', (int) $admin['id']);
+    }
+
+    public function alertTest(): array
+    {
+        $admin = $this->user();
+        RateLimiter::hit('admin_ops', (string) $admin['id']);
+        $r = Alerts::notify(true);
+        Audit::log((int) $admin['id'], 'alert_test', null, null, ['sent' => $r['sent'], 'channels' => $r['channels']]);
+
+        return $r;
+    }
+
+    /** Papan kesiapan produksi dihitung dari kondisi nyata server. */
+    public function readiness(): array
+    {
+        $this->user();
+        $db = $this->db;
+        $last = static fn (string $op) => $db->table('ops_events')->where('operation', $op)->orderBy('id', 'DESC')->get()->getRowArray();
+        $ago = static fn (?array $e) => $e ? (time() - strtotime($e['created_at'] . ' UTC')) : PHP_INT_MAX;
+        $fmtAgo = static function (int $s): string {
+            return $s < 3600 ? max(1, intdiv($s, 60)) . ' menit lalu' : ($s < 172800 ? intdiv($s, 3600) . ' jam lalu' : intdiv($s, 86400) . ' hari lalu');
+        };
+        $S = static fn (string $key, string $status, string $label, string $note, ?string $route = null) => compact('key', 'status', 'label', 'note', 'route');
+
+        $stale = count(\App\Libraries\Quota::staleLocks());
+        $cron = is_file(WRITEPATH . 'cron.heartbeat') ? time() - filemtime(WRITEPATH . 'cron.heartbeat') : null;
+        $verify = $last('verify');
+        $vd = $verify ? json_decode($verify['details_json'], true) : [];
+        $backup = array_values(array_filter(Ops::backups(), static fn ($b) => $b['status'] === 'valid'))[0] ?? null;
+        $backupAge = $backup ? time() - strtotime((string) $backup['created_at']) : PHP_INT_MAX;
+        $rt = $last('restore_test');
+        $rtd = $rt ? json_decode($rt['details_json'], true) : [];
+        $rtOk = $rt && $rt['status'] === 'succeeded' && $ago($rt) < 35 * 86400;
+        $triggers = count($db->query("SHOW TRIGGERS WHERE `Table` = 'audit_logs'")->getResultArray());
+        $metricsRows = $db->table('api_metrics')->where('bucket >=', gmdate('Y-m-d H:i:s', time() - 86400))->countAllResults();
+        $alertChannel = Settings::get('alerts.webhook_url') !== '' || (Settings::get('alerts.email') !== '' && Mailer::configured());
+        $alertRun = $last('alert');
+        $gateway = Settings::get('billing.gateway') === 'midtrans' && Settings::get('billing.midtrans_server_key') !== '';
+        $mail = Mailer::configured();
+        $migBad = count(array_filter(Ops::migrationStatus(), static fn ($m) => $m['state'] !== 'applied'));
+        $pwa = is_file(FCPATH . 'manifest.webmanifest') && is_file(FCPATH . 'sw.js');
+        $skills = $db->table('skills')->where('active', 1)->countAllResults();
+        $research = Settings::get('research.provider') !== 'none';
+        $image = Settings::get('image.model') !== '';
+
+        $cols = [
+            ['P1 · Sebelum komersial', 'rocket', [
+                $S('reconcile', $stale ? 'partial' : ($cron !== null && $cron < 600 ? 'done' : 'partial'), 'Rekonsiliasi lock kuota stale',
+                    $stale ? $stale . ' lock stale menunggu rekonsiliasi' : ($cron !== null && $cron < 600 ? 'Otomatis tiap menit (cron aktif), 0 stale' : '0 stale; pasang cron chatai:reconcile agar otomatis'), '/dashboard/audit'),
+                $S('e2e', ! $verify ? 'todo' : ($verify['status'] === 'succeeded' && $ago($verify) < 7 * 86400 ? 'done' : 'partial'), 'Verifikasi end-to-end produksi',
+                    ! $verify ? 'Jalankan verifikasi di Audit & operasi' : ($verify['status'] === 'succeeded' ? 'Lulus ' . $fmtAgo($ago($verify)) . ' · ' . ($vd['warnings'] ?? 0) . ' peringatan' : 'Gagal ' . ($vd['failed'] ?? '?') . ' pemeriksaan · ' . $fmtAgo($ago($verify))), '/dashboard/audit'),
+                $S('backup', $backupAge < 36 * 3600 && $rtOk ? 'done' : ($backup || $rtOk ? 'partial' : 'todo'), 'Backup & restore teruji',
+                    ($backup ? 'Backup ' . $fmtAgo($backupAge) : 'Belum ada backup') . ' · uji restore ' . ($rt ? ($rt['status'] === 'succeeded' ? 'lulus (' . ($rtd['mode'] ?? '') . ') ' . $fmtAgo($ago($rt)) : 'GAGAL') : 'belum'), '/dashboard/audit'),
+                $S('audit', $triggers >= 2 ? 'done' : 'partial', 'Audit log admin', $triggers >= 2 ? 'Immutable (trigger DB), dengan correlation ID' : 'Trigger immutable tidak ditemukan', '/dashboard/audit'),
+                $S('observability', $metricsRows && $alertChannel && $alertRun ? 'done' : 'partial', 'Observability & alerting',
+                    'Metrik per menit + /metrics' . ($alertChannel ? ', alert ' . ($alertRun ? 'aktif' : 'siap (pasang cron chatai:alert)') : '; atur webhook/email alert'), '/dashboard/sistem'),
+                $S('billing', $gateway ? 'done' : 'partial', 'Billing & subscription',
+                    $gateway ? 'Midtrans ' . (Settings::get('billing.midtrans_production') ? 'produksi' : 'sandbox') . ' · checkout & webhook aktif' : 'Paket & entitlement aktif; isi Midtrans di Pengaturan sistem', '/dashboard/sistem'),
+                $S('ratelimit', RateLimiter::backend() === 'db' ? 'done' : 'partial', 'Shared rate limit',
+                    RateLimiter::backend() === 'db' ? 'Dibagi antar server via MariaDB (tanpa Redis)' : 'Backend cache — pastikan cache.handler = redis', null),
+            ]],
+            ['P2 · Penguatan layanan', 'shield-halved', [
+                $S('email_verify', $mail ? 'done' : 'partial', 'Verifikasi email', $mail ? 'SMTP aktif' : 'Alur siap; isi SMTP di Pengaturan sistem', '/dashboard/sistem'),
+                $S('email_reset', $mail ? 'done' : 'partial', 'Reset kata sandi via email', $mail ? 'SMTP aktif' : 'Menunggu SMTP', '/dashboard/sistem'),
+                $S('totp', 'done', '2FA Authenticator', 'TOTP + recovery code'),
+                $S('sessions', 'done', 'Manajemen sesi & perangkat', 'Cabut per sesi / semua'),
+                $S('workspace', 'done', 'Workspace / multi-tenant', 'Role owner/admin/member, undangan'),
+                $S('privacy', 'done', 'Ekspor & hapus data', 'Ekspor JSON & hapus akun aktif'),
+                $S('migrations', $migBad ? 'partial' : 'done', 'Migration versioning', count(Ops::migrationStatus()) . ' migrasi + checksum' . ($migBad ? ', ' . $migBad . ' bermasalah' : '')),
+                $S('streaming', 'done', 'Streaming token', 'Jawaban dialirkan (SSE) dengan fallback'),
+            ]],
+            ['P3 · Peningkatan kualitas', 'wand-magic-sparkles', [
+                $S('search', 'done', 'Pencarian riwayat percakapan', 'Pencarian instan di sidebar'),
+                $S('organize', 'done', 'Pin, rename, arsip percakapan', 'Tersimpan di server'),
+                $S('share', 'done', 'Bagikan percakapan (token aman)', 'Snapshot bertoken, kedaluwarsa & bisa dicabut'),
+                $S('preview', 'done', 'Preview file sebelum unduh', 'PDF, gambar, dokumen Office & HTML'),
+                $S('skills', $skills ? (($research && $image) ? 'done' : 'partial') : 'todo', 'Skills AI', $skills . ' skill aktif' . (! $research ? ' · Research tanpa mesin pencari' : '') . (! $image ? ' · model gambar belum diatur' : ''), '/dashboard/skill'),
+                $S('ux', 'done', 'Markdown, tema gelap, drag & drop', 'UI baru + landing page'),
+                $S('pwa', $pwa ? 'done' : 'todo', 'PWA & notifikasi', $pwa ? 'Bisa di-install, offline shell, notifikasi jawaban' : 'manifest/sw.js tidak ditemukan'),
+                $S('mobile', $pwa ? 'done' : 'partial', 'Aplikasi mobile', $pwa ? 'PWA installable di Android/iOS, UI responsif' : 'UI responsif'),
+            ]],
+        ];
+        $all = array_merge(...array_map(static fn ($c) => $c[2], $cols));
+        $score = (int) round((count(array_filter($all, static fn ($i) => $i['status'] === 'done')) + 0.5 * count(array_filter($all, static fn ($i) => $i['status'] === 'partial'))) / count($all) * 100);
+
+        return ['score' => $score, 'columns' => array_map(static fn ($c) => ['title' => $c[0], 'icon' => $c[1], 'items' => $c[2]], $cols), 'computed_at' => gmdate('c')];
+    }
+}

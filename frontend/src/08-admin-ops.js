@@ -1,0 +1,242 @@
+/* ---------------------------------------------------------------- admin: pengaturan sistem, skill, operasi produksi */
+
+/** Hasil verifikasi/self-test sebagai daftar cek. */
+function checkList(checks) {
+  const tone = (st) => (st === 'pass' || st === 'ok' ? 'ok' : st === 'warn' ? 'warn' : st === 'skip' ? 'skip' : 'fail');
+  const ic = { ok: 'circle-check', warn: 'triangle-exclamation', skip: 'circle-minus', fail: 'circle-xmark' };
+  return h('div', { class: 'check-list' }, (checks || []).map((c) => h('div', { class: 'check-row ' + tone(c.status) },
+    icon(ic[tone(c.status)]),
+    h('div', null, h('strong', { text: c.label }), h('small', { text: (c.note || '') + (c.ms ? ' · ' + c.ms + ' ms' : '') })))));
+}
+
+/* ---------- pengaturan sistem */
+async function adminSystem(ctx) {
+  const data = await api('admin_settings');
+  const byKey = new Map(data.settings.map((s) => [s.key, s]));
+  const controls = new Map();
+  const clears = new Set();
+
+  function control(key, opts = {}) {
+    const s = byKey.get(key);
+    if (!s) return null;
+    let node;
+    let get;
+    if (s.type === 'bool') {
+      node = switchEl(Boolean(s.value), null, s.label);
+      get = () => node.input.checked;
+    } else if (s.type === 'select') {
+      const labels = opts.labels || {};
+      node = selectEl((s.options || []).map((o) => [o, labels[o] || o || '(tanpa)']), s.value);
+      get = () => node.value;
+    } else if (s.type === 'secret') {
+      const inp = passwordInput({ autocomplete: 'new-password', placeholder: s.has_value ? '•••••••• (tersimpan — kosongkan bila tidak diubah)' : 'Belum diisi' });
+      const clear = s.has_value ? btn('Hapus', { class: 'sm ghost', icon: 'trash', onClick: () => { clears.add(key); clear.disabled = true; inp.input.placeholder = 'Akan dihapus saat disimpan'; } }) : null;
+      node = h('div', { class: 'copy-field' }, inp, clear);
+      get = () => inp.input.value;
+    } else {
+      node = input(s.type === 'int' ? 'number' : (/email/.test(key) ? 'email' : 'text'), { value: s.value ?? '', placeholder: opts.placeholder || '' });
+      get = () => (s.type === 'int' ? Number(node.value || 0) : node.value.trim());
+    }
+    controls.set(key, { get, initial: s.type === 'secret' ? '' : s.value, type: s.type });
+    if (s.type === 'bool') return h('div', { class: 'field' + (opts.span ? ' span-2' : '') }, node, opts.hint ? h('small', { text: opts.hint }) : null);
+    const wrapped = field(s.label, node, opts.hint);
+    if (opts.span) wrapped.classList.add('span-2');
+    return wrapped;
+  }
+
+  function section(title, desc, keys, extra) {
+    const save = btn('Simpan', { icon: 'floppy-disk', class: 'primary', onClick: () => saveKeys(keys.map((k) => (Array.isArray(k) ? k[0] : k))) });
+    return card(title, desc, h('div', { class: 'stack' },
+      h('div', { class: 'settings-grid' }, keys.map((k) => (Array.isArray(k) ? control(k[0], k[1]) : control(k)))),
+      extra || null,
+      h('div', { class: 'form-actions' }, save, ...(extra?.actions || []))));
+  }
+
+  async function saveKeys(keys) {
+    const values = {};
+    const clear = [];
+    for (const key of keys) {
+      const c = controls.get(key);
+      if (!c) continue;
+      const value = c.get();
+      if (c.type === 'secret') { if (value) values[key] = value; if (clears.has(key)) clear.push(key); continue; }
+      if (String(value) !== String(c.initial ?? '')) values[key] = value;
+    }
+    if (!Object.keys(values).length && !clear.length) { toast('Tidak ada perubahan.', 'info'); return; }
+    await api('admin_settings_save', { values, clear });
+    toast('Pengaturan disimpan.', 'success');
+    state.mail = null;
+    ctx.reload();
+  }
+
+  const mail = data.mail || {};
+  const testTo = input('email', { placeholder: state.user.email });
+  const testMail = btn('Kirim email uji', { icon: 'paper-plane', onClick: async () => {
+    const result = await api('admin_test_email', { to: testTo.value.trim() });
+    toast(result.message, 'success');
+  } });
+  const mailExtra = h('div', { class: 'stack' },
+    mail.status === 'configured' ? callout('success', 'circle-check', 'SMTP aktif', 'Sumber konfigurasi: ' + (mail.source === 'settings' ? 'pengaturan ini' : '.env')) : callout('warning', 'envelope', 'SMTP belum dikonfigurasi', 'Verifikasi email, reset kata sandi, undangan, dan alert email belum terkirim.'),
+    h('div', { class: 'copy-field' }, testTo, testMail));
+
+  const notifyUrl = data.notify_url_midtrans;
+  const midtransExtra = h('div', { class: 'stack' },
+    callout('info', 'circle-info', 'URL notifikasi Midtrans', 'Isi di Dashboard Midtrans → Settings → Configuration → Payment Notification URL.'),
+    h('div', { class: 'copy-field' }, h('code', { text: notifyUrl }), btn('Salin', { icon: 'copy', class: 'sm', onClick: () => copyText(notifyUrl, 'URL disalin.') })));
+
+  const alertBtn = btn('Kirim alert uji', { icon: 'bell', onClick: async () => {
+    const result = await api('admin_alert_test');
+    toast(result.sent ? 'Alert terkirim via ' + result.channels.join(', ') + '.' : 'Alert tidak terkirim: ' + result.reason, result.sent ? 'success' : 'warning');
+  } });
+  const alertExtra = h('div', { class: 'stack' }, callout('info', 'bell', 'Alert otomatis', 'Cron "php spark chatai:alert" tiap 5 menit mengirim alert saat health menurun, error rate ≥ 5%, provider gagal, atau uji restore > 35 hari.'));
+  alertExtra.actions = [alertBtn];
+
+  const metricsExtra = h('div', { class: 'stack' }, callout('info', 'chart-line', 'Endpoint Prometheus', 'GET ' + location.origin + '/metrics dengan header "Authorization: Bearer <token>". Kosong = endpoint nonaktif (404).'));
+
+  return [
+    section('Umum', 'Registrasi dan kontak publik.', [['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
+    section('Email (SMTP)', 'Menimpa konfigurasi .env bila diisi. Password disimpan terenkripsi.', ['mail.host', 'mail.port', ['mail.crypto', { labels: { tls: 'STARTTLS (587)', ssl: 'SSL/TLS (465)', '': 'Tanpa enkripsi' } }], 'mail.user', 'mail.pass', 'mail.from_email', 'mail.from_name'], mailExtra),
+    section('Pembayaran', 'Checkout otomatis via Midtrans Snap. Paket aktif otomatis setelah notifikasi pembayaran terverifikasi.', [['billing.gateway', { labels: { none: 'Nonaktif', midtrans: 'Midtrans' } }], 'billing.midtrans_production', 'billing.midtrans_server_key', 'billing.midtrans_client_key', 'billing.yearly_discount_pct'], midtransExtra),
+    h('div', { class: 'grid cols-2' },
+      section('Riset web', 'Dipakai skill Riset untuk sumber terkini.', [['research.provider', { labels: { none: 'Nonaktif', searxng: 'SearXNG (self-host)', tavily: 'Tavily', brave: 'Brave Search' } }], ['research.url', { span: true, placeholder: 'https://search.contoh.id' }], 'research.key', 'research.max_results']),
+      section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size'])),
+    h('div', { class: 'grid cols-2' },
+      section('Alert', 'Notifikasi operasional ke tim.', [['alerts.webhook_url', { span: true }], ['alerts.email', { span: true }]], alertExtra),
+      section('Metrics', 'Observability untuk Prometheus/Grafana.', [['metrics.token', { span: true }]], metricsExtra)),
+  ];
+}
+
+/* ---------- skill AI */
+async function adminSkills(ctx) {
+  const data = await api('admin_skill_list');
+  const capLabel = { chat: 'Chat', image: 'Gambar', research: 'Riset web' };
+  const warnings = [];
+  if (!data.research_live) warnings.push(callout('warning', 'magnifying-glass-chart', 'Riset web belum aktif', 'Atur mesin pencari di Pengaturan sistem agar skill Riset memakai sumber terkini.'));
+  if (!data.image_model) warnings.push(callout('warning', 'image', 'Model gambar belum diatur', 'Skill Gambar membutuhkan "Model gambar" di Pengaturan sistem.'));
+  const addBtn = btn('Skill baru', { icon: 'plus', class: 'primary sm', onClick: () => skillDialog(null, data, ctx) });
+  return [
+    ...warnings,
+    card('Daftar skill', 'Skill aktif tampil di pemilih skill pada kolom pesan dan di landing page.', table([
+      { label: 'Skill', render: (s) => h('div', { class: 'row' }, icon(s.icon || 'wand-magic-sparkles'), h('div', { class: 'stack xs' }, h('strong', { text: s.name }), h('small', { class: 'muted', text: s.code }))) },
+      { label: 'Kapabilitas', render: (s) => badge(capLabel[s.capability] || s.capability, s.capability === 'chat' ? '' : 'accent', true) },
+      { label: 'Format default', render: (s) => s.default_format ? h('code', { class: 'mono', text: s.default_format.toUpperCase() }) : '—' },
+      { label: 'Fitur paket', render: (s) => s.plan_feature ? h('code', { class: 'mono', text: s.plan_feature }) : '—' },
+      { label: 'Dipakai bulan ini', num: true, render: (s) => fmtNum(s.used_month) },
+      { label: 'Aktif', render: (s) => switchEl(Number(s.active), async (on) => {
+        await api('admin_skill_save', { id: s.id, name: s.name, icon: s.icon, description: s.description, system_prompt: s.system_prompt, placeholder: s.placeholder || '', default_format: s.default_format || '', active: on });
+        toast('Skill ' + s.name + (on ? ' diaktifkan.' : ' dinonaktifkan.'), 'success');
+      }, null, { ariaLabel: 'Aktifkan ' + s.name }) },
+      { label: '', render: (s) => btn('Ubah', { icon: 'pen', class: 'sm ghost', onClick: () => skillDialog(s, data, ctx) }) },
+    ], data.skills), addBtn),
+  ];
+}
+
+function skillDialog(skill, data, ctx) {
+  const name = input('text', { value: skill?.name || '', maxLength: 80, required: true });
+  const code = input('text', { value: skill?.code || '', maxLength: 40, placeholder: 'mis. legal-draft', disabled: Boolean(skill) });
+  const iconInput = input('text', { value: skill?.icon || 'wand-magic-sparkles', maxLength: 40 });
+  const desc = input('text', { value: skill?.description || '', maxLength: 255 });
+  const placeholder = input('text', { value: skill?.placeholder || '', maxLength: 160 });
+  const allowed = skill ? String(skill.allowed_formats || '').split(',').filter(Boolean) : data.formats;
+  const fmt = selectEl([['', 'Tanpa (chat)'], ...data.formats.filter((f) => !skill || !allowed.length || allowed.includes(f)).map((f) => [f, f.toUpperCase()])], skill?.default_format || '');
+  const prompt = h('textarea', { class: 'code-input', rows: 10, maxLength: 8000, required: true });
+  prompt.value = skill?.system_prompt || '';
+  const active = switchEl(skill ? Number(skill.active) : true, null, 'Aktif');
+  const isDefault = skill && ['ui-frontend', 'ppt', 'office', 'research', 'image', 'backend', 'file'].includes(skill.code);
+  openModal({
+    title: skill ? 'Ubah skill · ' + skill.name : 'Skill baru', icon: 'wand-magic-sparkles', wide: true,
+    body: h('div', { class: 'stack' },
+      h('div', { class: 'settings-grid' }, field('Nama', name), field('Kode', code, skill ? 'Kode tidak dapat diubah.' : 'Huruf kecil, angka, tanda minus.'),
+        field('Ikon (Font Awesome solid)', iconInput, 'mis. palette, server, file-word'), field('Format default', fmt),
+        (() => { const f = field('Deskripsi', desc); f.classList.add('span-2'); return f; })(),
+        (() => { const f = field('Placeholder kolom pesan', placeholder); f.classList.add('span-2'); return f; })()),
+      field(skill?.capability === 'image' ? 'Gaya tambahan untuk prompt gambar' : 'Instruksi sistem', prompt, 'Ditambahkan ke instruksi sistem setiap percakapan dengan skill ini.'),
+      active),
+    actions: [
+      isDefault ? { label: 'Kembalikan bawaan', icon: 'rotate-left', class: 'ghost', onClick: async () => {
+        if (!await confirmDialog({ title: 'Kembalikan ke bawaan?', text: 'Nama, deskripsi, instruksi, dan format skill dikembalikan ke nilai awal.', confirmLabel: 'Kembalikan' })) return false;
+        await api('admin_skill_save', { id: skill.id, reset: true });
+        toast('Skill dikembalikan ke bawaan.', 'success');
+        ctx.reload();
+      } } : null,
+      { label: 'Batal' },
+      { label: 'Simpan', icon: 'floppy-disk', class: 'primary', submit: true, onClick: async () => {
+        await api('admin_skill_save', { id: skill?.id || 0, code: code.value.trim(), name: name.value.trim(), icon: iconInput.value.trim(), description: desc.value.trim(),
+          placeholder: placeholder.value.trim(), default_format: fmt.value, system_prompt: prompt.value.trim(), active: active.input.checked });
+        toast('Skill disimpan.', 'success');
+        ctx.reload();
+      } },
+    ].filter(Boolean),
+  });
+}
+
+/* ---------- operasi produksi (dipakai di halaman Audit & operasi) */
+function opsPanel(ctx) {
+  const out = h('div', { class: 'stack' });
+  const withProvider = switchEl(false, null, 'Sertakan panggilan provider AI (memakai token)');
+  const actions = h('div', { class: 'form-actions' },
+    btn('Buat backup', { icon: 'database', onClick: async () => {
+      const result = await api('admin_backup_create');
+      toast('Backup ' + result.backup.id + ' dibuat (' + fmtBytes(Number(result.backup.size)) + ', ' + result.backup.engine + ').', 'success');
+      ctx.reload();
+    } }),
+    btn('Uji restore', { icon: 'rotate', onClick: async () => {
+      const result = await api('admin_restore_test');
+      out.replaceChildren(callout(result.ok ? 'success' : 'danger', result.ok ? 'circle-check' : 'circle-xmark', 'Uji restore ' + (result.ok ? 'berhasil' : 'gagal') + ' · ' + result.backup_id,
+        (result.mode === 'import' ? 'Diimpor ke database uji "' + (result.database || '') + '"' : 'Verifikasi struktur (atur chatai.restoreTestDatabase untuk impor penuh)') + (result.note ? ' · ' + result.note : '')));
+      if (result.ok) toast('Uji restore berhasil.', 'success');
+    } }),
+    btn('Jalankan verifikasi', { icon: 'list-check', class: 'primary', onClick: async () => {
+      out.replaceChildren(skeletonRows(4));
+      const result = await api('admin_verify', { provider: withProvider.input.checked });
+      out.replaceChildren(
+        callout(result.ok ? (result.warnings ? 'warning' : 'success') : 'danger', result.ok ? 'list-check' : 'circle-xmark',
+          result.ok ? 'Verifikasi lulus' + (result.warnings ? ' dengan ' + result.warnings + ' peringatan' : '') : result.failed + ' pemeriksaan gagal', 'Dijalankan ' + fmtDate(result.ran_at)),
+        checkList(result.checks));
+    } }));
+  return card('Verifikasi & pemulihan', 'Self-test end-to-end (DB, storage, OCR, PDF, keamanan lampiran, semua format dokumen, migrasi, cron, backup, email, PWA, HTTPS, SSRF) serta backup & uji restore.',
+    h('div', { class: 'stack' }, withProvider, actions, out));
+}
+
+function sparkline(series, key) {
+  const values = (series || []).map((p) => Number(p[key]) || 0);
+  const max = Math.max(1, ...values);
+  return h('div', { class: 'spark' }, values.map((v) => { const bar = h('i'); bar.style.height = Math.max(4, v / max * 100) + '%'; bar.title = fmtNum(v); return bar; }));
+}
+
+async function metricsCard() {
+  const m = await api('admin_metrics', { minutes: 60 }).catch(() => null);
+  if (!m) return null;
+  return card('Metrics 60 menit', 'Request API, error, latensi, dan panggilan provider.', h('div', { class: 'stack' },
+    h('div', { class: 'kpis' },
+      kpi('Request', fmtNum(m.requests), m.errors_4xx + ' error 4xx', 'arrow-right-arrow-left'),
+      kpi('Error rate 5xx', m.error_rate + '%', m.errors_5xx + ' error', 'triangle-exclamation', m.error_rate >= 5 ? 'amber' : 'green'),
+      kpi('Latensi rata-rata', fmtNum(m.avg_ms) + ' ms', 'maks ' + fmtNum(m.max_ms) + ' ms · ' + m.slow + ' lambat', 'gauge', 'blue'),
+      kpi('Provider AI', fmtNum(m.provider.calls) + ' panggilan', m.provider.errors + ' gagal · ' + fmtNum(m.provider.avg_ms) + ' ms', 'server', m.provider.errors ? 'amber' : '')),
+    (m.series || []).length ? sparkline(m.series, 'n') : null,
+    (m.top || []).length ? table([
+      { label: 'Aksi', render: (r) => h('code', { class: 'mono', text: r.action }) },
+      { label: 'Request', num: true, render: (r) => fmtNum(r.requests ?? r.n) },
+      { label: 'Rata-rata', num: true, render: (r) => fmtNum(r.avg_ms) + ' ms' },
+      { label: 'Error', num: true, render: (r) => fmtNum(r.errors ?? 0) },
+    ], m.top.slice(0, 8)) : null));
+}
+
+/** Papan kesiapan dari server (admin_readiness); null bila endpoint tidak ada. */
+async function serverReadiness() {
+  const r = await api('admin_readiness').catch(() => null);
+  if (!r || !Array.isArray(r.columns)) return null;
+  const meter = h('div', { class: 'meter lg' }, h('i'));
+  meter.firstChild.style.width = r.score + '%';
+  return card('Kesiapan produksi', 'Dihitung langsung dari kondisi server · ' + fmtDate(r.computed_at),
+    h('div', { class: 'stack lg' },
+      h('div', { class: 'progress-ring' }, h('strong', { text: r.score + '%' }), h('div', { class: 'spacer stack' }, meter, h('div', { class: 'legend' },
+        h('span', null, icon('circle-check'), ' Tersedia'), h('span', null, icon('circle-half-stroke'), ' Sebagian'), h('span', null, icon('circle'), ' Belum')))),
+      h('div', { class: 'readiness' }, r.columns.map((col) => h('div', { class: 'ready-col' }, h('h3', null, icon(col.icon || 'list'), col.title),
+        h('ul', { class: 'ready-list' }, col.items.map((i) => {
+          const li = h('li', { class: i.status + (i.route ? ' readiness-item is-link' : '') }, icon(i.status === 'done' ? 'circle-check' : i.status === 'partial' ? 'circle-half-stroke' : 'circle'),
+            h('div', null, i.label, i.note ? h('small', { text: i.note }) : null));
+          if (i.route) { li.tabIndex = 0; li.setAttribute('role', 'link'); li.addEventListener('click', () => navigate(i.route)); li.addEventListener('keydown', (e) => { if (e.key === 'Enter') navigate(i.route); }); }
+          return li;
+        })))))));
+}

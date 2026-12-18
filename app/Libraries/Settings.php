@@ -1,0 +1,128 @@
+<?php
+
+namespace App\Libraries;
+
+/**
+ * Pengaturan sistem yang dapat diubah admin dari UI (tabel `settings`).
+ * Nilai rahasia dienkripsi (CI4 Encrypter) dan tidak pernah dikirim kembali ke browser.
+ * Nilai di sini menimpa .env bila diisi.
+ */
+final class Settings
+{
+    /** key => [label, type(text|secret|bool|int|select), default, options?] */
+    public const SCHEMA = [
+        'app.registration_open'       => ['Registrasi publik dibuka', 'bool', true],
+        'app.support_email'           => ['Email kontak (ditampilkan di landing page)', 'text', ''],
+        'mail.host'                   => ['SMTP host', 'text', ''],
+        'mail.port'                   => ['SMTP port', 'int', 587],
+        'mail.crypto'                 => ['Enkripsi SMTP', 'select', 'tls', ['tls', 'ssl', '']],
+        'mail.user'                   => ['SMTP username', 'text', ''],
+        'mail.pass'                   => ['SMTP password', 'secret', ''],
+        'mail.from_email'             => ['Email pengirim', 'text', ''],
+        'mail.from_name'              => ['Nama pengirim', 'text', ''],
+        'billing.gateway'             => ['Gateway pembayaran', 'select', 'none', ['none', 'midtrans']],
+        'billing.midtrans_server_key' => ['Midtrans server key', 'secret', ''],
+        'billing.midtrans_client_key' => ['Midtrans client key', 'text', ''],
+        'billing.midtrans_production' => ['Midtrans mode produksi (bukan sandbox)', 'bool', false],
+        'billing.yearly_discount_pct' => ['Diskon langganan tahunan (%)', 'int', 15],
+        'research.provider'           => ['Mesin pencari untuk skill Research', 'select', 'none', ['none', 'searxng', 'tavily', 'brave']],
+        'research.url'                => ['URL SearXNG (mis. https://search.contoh.id)', 'text', ''],
+        'research.key'                => ['API key Tavily/Brave', 'secret', ''],
+        'research.max_results'        => ['Jumlah sumber per riset', 'int', 6],
+        'image.model'                 => ['Model gambar (upstream, mis. gpt-image-1 / dall-e-3)', 'text', ''],
+        'image.provider_id'           => ['Provider untuk gambar (ID; kosong = provider model utama)', 'int', 0],
+        'image.size'                  => ['Ukuran gambar', 'select', '1024x1024', ['1024x1024', '1024x1536', '1536x1024', '512x512']],
+        'alerts.webhook_url'          => ['Webhook alert (Slack/Discord/Telegram-compatible JSON)', 'secret', ''],
+        'alerts.email'                => ['Email penerima alert', 'text', ''],
+        'metrics.token'               => ['Token endpoint /metrics (Prometheus)', 'secret', ''],
+    ];
+
+    private static ?array $cache = null;
+
+    private static function load(): array
+    {
+        if (self::$cache === null) {
+            self::$cache = [];
+            try {
+                foreach (db_connect()->table('settings')->get()->getResultArray() as $row) {
+                    self::$cache[$row['key']] = $row;
+                }
+            } catch (\Throwable) {
+                // tabel belum dimigrasi
+            }
+        }
+
+        return self::$cache;
+    }
+
+    public static function get(string $key, mixed $default = null): mixed
+    {
+        $row = self::load()[$key] ?? null;
+        $schema = self::SCHEMA[$key] ?? null;
+        if (! $row || $row['value'] === null || $row['value'] === '') {
+            return $default ?? ($schema[2] ?? null);
+        }
+        $value = (int) $row['is_secret'] === 1 ? (Secrets::decrypt($row['value']) ?? '') : $row['value'];
+
+        return match ($schema[1] ?? 'text') {
+            'bool' => $value === '1',
+            'int' => (int) $value,
+            default => $value,
+        };
+    }
+
+    public static function set(string $key, mixed $value, ?int $actor = null): void
+    {
+        $schema = self::SCHEMA[$key] ?? throw new ApiException('Pengaturan tidak dikenal: ' . $key, 422);
+        $type = $schema[1];
+        if ($type === 'bool') {
+            $value = filter_var($value, FILTER_VALIDATE_BOOL) ? '1' : '0';
+        } elseif ($type === 'int') {
+            $value = (string) max(0, (int) $value);
+        } elseif ($type === 'select') {
+            $value = (string) $value;
+            if (! in_array($value, $schema[3], true)) {
+                throw new ApiException('Nilai tidak valid untuk ' . $schema[0] . '.', 422);
+            }
+        } else {
+            $value = trim((string) $value);
+            if (mb_strlen($value) > 2000) {
+                throw new ApiException($schema[0] . ' terlalu panjang.', 422);
+            }
+        }
+        $secret = $type === 'secret';
+        $stored = $secret && $value !== '' ? Secrets::encrypt($value) : $value;
+        $db = db_connect();
+        $data = ['value' => $stored, 'is_secret' => $secret ? 1 : 0, 'updated_by' => $actor, 'updated_at' => Util::now()];
+        if ($db->table('settings')->where('key', $key)->countAllResults()) {
+            $db->table('settings')->where('key', $key)->update($data);
+        } else {
+            $db->table('settings')->insert($data + ['key' => $key]);
+        }
+        self::$cache = null;
+    }
+
+    /** Untuk UI admin: rahasia hanya ditandai terisi/tidak. */
+    public static function forAdmin(): array
+    {
+        $out = [];
+        foreach (self::SCHEMA as $key => $s) {
+            $row = self::load()[$key] ?? null;
+            $item = ['key' => $key, 'label' => $s[0], 'type' => $s[1], 'options' => $s[3] ?? null, 'updated_at' => $row['updated_at'] ?? null];
+            if ($s[1] === 'secret') {
+                $item['has_value'] = $row && $row['value'] !== null && $row['value'] !== '';
+                $item['value'] = '';
+            } else {
+                $item['value'] = self::get($key);
+            }
+            $out[] = $item;
+        }
+
+        return $out;
+    }
+
+    public static function flush(): void
+    {
+        self::$cache = null;
+    }
+}
