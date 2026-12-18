@@ -71,6 +71,9 @@ abstract class BaseApi
 
     protected function requirePassword(array $user, string $password): void
     {
+        if ((int) ($user['password_set'] ?? 1) === 0) {
+            throw new ApiException('Akun ini masuk dengan Google dan belum punya kata sandi. Buat kata sandi dulu di Akun → Keamanan.', 403);
+        }
         if ($password === '' || ! password_verify($password, $user['password_hash'])) {
             throw new ApiException('Kata sandi saat ini salah.', 403);
         }

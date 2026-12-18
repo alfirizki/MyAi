@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-18T10:23:02Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-18T10:32:35Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -895,6 +895,12 @@ function showAuth(mode = 'login') {
     form.append(field('Kata sandi', pwWrap), h('div', { class: 'auth-meta' }, h('span'), forgot));
   }
   form.append(submit);
+  if (state.app?.google_login && (mode === 'login' || registrationOpen)) {
+    form.append(h('div', { class: 'auth-divider' }, h('span', { text: 'atau' })),
+      h('a', { class: 'btn lg block google-btn', href: '/auth/google' },
+        h('img', { src: '/icons/google-g.svg', alt: '', width: 18, height: 18 }),
+        h('span', { text: mode === 'register' ? 'Daftar dengan Google' : 'Masuk dengan Google' })));
+  }
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     runBusy(submit, async () => {
@@ -1427,8 +1433,9 @@ async function mountChat() {
     const area = h('textarea', { class: 'msg-edit', rows: 3, 'aria-label': 'Edit pesan', maxlength: 20000 });
     area.value = original;
     const cancel = btn('Batal', { class: 'ghost sm' });
-    const save = btn('Simpan & kirim', { icon: 'paper-plane', class: 'primary sm' });
-    const form = h('div', { class: 'msg-edit-wrap' }, area, h('div', { class: 'row end' }, cancel, save));
+    const save = btn('Simpan & kirim ulang', { icon: 'paper-plane', class: 'primary sm' });
+    const later = article.nextElementSibling ? h('small', { class: 'msg-edit-hint' }, icon('circle-info'), 'Semua jawaban dan pesan setelah ini akan dihapus, lalu AI menjawab ulang dari pesan yang diedit.') : null;
+    const form = h('div', { class: 'msg-edit-wrap' }, area, later, h('div', { class: 'row end' }, cancel, save));
     article.classList.add('is-editing');
     contentEl.hidden = true;
     contentEl.after(form);
@@ -2012,7 +2019,9 @@ async function accountSecurity() {
   const next = passwordInput({ autocomplete: 'new-password', placeholder: 'Minimal ' + MIN_PASSWORD + ' karakter' });
   const confirm = passwordInput({ autocomplete: 'new-password' });
   const save = btn('Simpan kata sandi', { icon: 'floppy-disk', class: 'primary', type: 'submit' });
-  const form = h('form', { class: 'form-grid' }, field('Kata sandi saat ini', current), h('div', { class: 'form-grid two' }, h('div', { class: 'stack' }, field('Kata sandi baru', next), pwMeter(next.input)), field('Ulangi kata sandi baru', confirm)), h('div', { class: 'form-actions' }, save, h('span', { class: 'hint', text: 'Perubahan akan mengeluarkan sesi lain pada akun ini.' })));
+  const firstPassword = state.user?.has_password === false;
+  const form = h('form', { class: 'form-grid' },
+    firstPassword ? callout('info', 'key', 'Akun Anda masuk dengan Google', 'Buat kata sandi agar bisa juga masuk dengan email, mengaktifkan 2FA, dan mengekspor/menghapus akun.') : field('Kata sandi saat ini', current), h('div', { class: 'form-grid two' }, h('div', { class: 'stack' }, field('Kata sandi baru', next), pwMeter(next.input)), field('Ulangi kata sandi baru', confirm)), h('div', { class: 'form-actions' }, save, h('span', { class: 'hint', text: 'Perubahan akan mengeluarkan sesi lain pada akun ini.' })));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     runBusy(save, async () => {
@@ -2020,6 +2029,7 @@ async function accountSecurity() {
       if (next.input.value !== confirm.input.value) throw Error('Konfirmasi kata sandi tidak sama.');
       await api('password_change', { current_password: current.input.value, new_password: next.input.value });
       [current, next, confirm].forEach((w) => { w.input.value = ''; });
+      if (firstPassword) { state.user.has_password = true; toast('Kata sandi dibuat. Sekarang Anda juga bisa masuk dengan email.', 'success'); return; }
       toast('Kata sandi diubah. Sesi lain telah dibatalkan.', 'success');
     });
   });
@@ -2769,6 +2779,20 @@ async function adminProviders(ctx) {
           toast(result.synced + ' model disinkronkan dari ' + p.name + '.', 'success');
           await adminData(true);
           ctx.reload();
+        } }),
+        h('div', { class: 'spacer' }),
+        btn('Hapus', { icon: 'trash-can', class: 'sm ghost danger-text', onClick: async () => {
+          const holdsDefault = models.some((m) => Number(m.is_default));
+          if (holdsDefault) throw Error('Provider ini memegang model utama. Pilih model utama dari provider lain dulu di halaman Model.');
+          const ok = await confirmDialog({
+            title: 'Hapus provider ' + p.name + '?', danger: true, confirmLabel: 'Hapus provider',
+            text: models.length + ' model dari provider ini ikut dihapus. Riwayat chat dan laporan token tetap tersimpan. Tindakan ini tidak dapat dibatalkan.',
+          });
+          if (!ok) return;
+          await api('provider_delete', { id: p.id });
+          toast('Provider ' + p.name + ' dihapus.', 'success');
+          await adminData(true);
+          ctx.reload();
         } })));
   })) : emptyState('server', 'Belum ada provider', 'Tambahkan endpoint OpenAI-compatible untuk mulai.');
   ctx.head.append(btn('Tambah provider', { icon: 'plus', class: 'primary', onClick: () => providerDialog(null, ctx) }));
@@ -3408,6 +3432,12 @@ async function adminSystem(ctx) {
     h('div', { class: 'row wrap' }, qrisFile, qrisBtn, current ? badge('QRIS tersimpan', 'success') : badge('QRIS belum diisi', '')),
     qrisInfo);
 
+  const googleUri = data.google_redirect_uri;
+  const googleExtra = h('div', { class: 'stack' },
+    callout('info', 'circle-info', 'Cara mengaktifkan', 'Google Cloud Console → APIs & Services → Credentials → Create credentials → OAuth client ID (Web application). Tambahkan Authorized redirect URI di bawah, lalu salin Client ID & Secret ke sini. Isi juga OAuth consent screen (nama aplikasi, email dukungan, domain).'),
+    h('div', { class: 'copy-field' }, h('code', { text: googleUri }), btn('Salin', { icon: 'copy', class: 'sm', onClick: () => copyText(googleUri, 'Redirect URI disalin.') })),
+    h('small', { class: 'muted', text: 'Akun dengan email yang sama otomatis ditautkan (email Google sudah terverifikasi). Pengguna dengan 2FA tetap diminta kode Authenticator.' }));
+
   const notifyUrl = data.notify_url_midtrans;
   const midtransExtra = h('div', { class: 'stack' },
     callout('info', 'circle-info', 'URL notifikasi Midtrans', 'Isi di Dashboard Midtrans → Settings → Configuration → Payment Notification URL.'),
@@ -3424,6 +3454,7 @@ async function adminSystem(ctx) {
 
   return [
     section('Umum', 'Registrasi dan kontak publik.', [['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
+    section('Login Google', 'Tombol "Masuk dengan Google" tampil di halaman masuk & daftar setelah Client ID dan Secret diisi.', [['auth.google_client_id', { span: true, placeholder: '1234567890-abc.apps.googleusercontent.com' }], ['auth.google_client_secret', { span: true }]], googleExtra),
     section('Email (SMTP)', 'Menimpa konfigurasi .env bila diisi. Password disimpan terenkripsi.', ['mail.host', 'mail.port', ['mail.crypto', { labels: { tls: 'STARTTLS (587)', ssl: 'SSL/TLS (465)', '': 'Tanpa enkripsi' } }], 'mail.user', 'mail.pass', 'mail.from_email', 'mail.from_name'], mailExtra),
     section('Pembayaran', 'QRIS DANA dan transfer bank dengan verifikasi bukti bayar oleh admin.', [
       ['billing.gateway', { labels: { manual: 'Manual — QRIS & transfer bank', midtrans: 'Midtrans (otomatis)', none: 'Nonaktif' } }], 'billing.yearly_discount_pct',
@@ -3832,6 +3863,18 @@ async function start() {
   const reset = hash.match(/^#reset=([a-f0-9]{64})$/);
   if (!state.user && verify) return showEmailToken('verify', verify[1]);
   if (!state.user && reset) return showEmailToken('reset', reset[1]);
+  // Hasil kembali dari login Google (/auth/google/callback).
+  const googleError = hash.match(/^#google_error=([^&]{1,400})$/);
+  if (googleError || /^#google=2fa$/.test(hash) || hash === '#welcome') history.replaceState(null, '', location.pathname + location.search);
+  if (!state.user && /^#google=2fa$/.test(hash)) return showTwoFactor();
+  if (hash === '#welcome' && state.user) toast('Akun berhasil dibuat dengan Google. Selamat datang!', 'success');
+  if (googleError && !state.user) {
+    let message = 'Login Google gagal.';
+    try { message = decodeURIComponent(googleError[1]); } catch { /* biarkan pesan umum */ }
+    await renderRoute();
+    toast(message, 'error');
+    return;
+  }
   await renderRoute();
 }
 

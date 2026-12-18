@@ -6,6 +6,18 @@
  */
 header('Content-Type: application/json');
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+if ($path === '/google/token') { // tiruan endpoint token Google untuk uji login Google
+    $code = json_decode((string) base64_decode($_POST['code'] ?? ''), true);
+    if (($_POST['client_secret'] ?? '') !== 'mock-google-secret' || empty($_POST['code_verifier']) || ! is_array($code)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'invalid_grant']);
+        return;
+    }
+    $b64 = static fn ($v) => rtrim(strtr(base64_encode(json_encode($v)), '+/', '-_'), '=');
+    $claims = $code + ['iss' => 'https://accounts.google.com', 'aud' => $_POST['client_id'], 'iat' => time(), 'exp' => time() + 3600, 'email_verified' => true];
+    echo json_encode(['access_token' => 'x', 'id_token' => $b64(['alg' => 'RS256']) . '.' . $b64($claims) . '.sig', 'token_type' => 'Bearer']);
+    return;
+}
 if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer mock-key') {
     http_response_code(401);
     echo json_encode(['error' => ['message' => 'invalid api key']]);

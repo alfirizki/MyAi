@@ -54,6 +54,9 @@ class ChatAI extends BaseConfig
     /** Database kosong khusus uji restore (mis. chatai_restore_test, user DB perlu akses penuh). Kosong = verifikasi struktural. */
     public string $restoreTestDatabase = '';
 
+    /** Endpoint token Google OAuth. Ubah HANYA untuk pengujian lokal (mis. tools/mock-provider.php). */
+    public string $googleTokenUrl = 'https://oauth2.googleapis.com/token';
+
     /** Penyimpanan file privat (di luar public/). */
     public string $attachmentPath = WRITEPATH . 'uploads/attachments';
     public string $documentPath = WRITEPATH . 'uploads/documents';

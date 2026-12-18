@@ -395,6 +395,20 @@ async function adminProviders(ctx) {
           toast(result.synced + ' model disinkronkan dari ' + p.name + '.', 'success');
           await adminData(true);
           ctx.reload();
+        } }),
+        h('div', { class: 'spacer' }),
+        btn('Hapus', { icon: 'trash-can', class: 'sm ghost danger-text', onClick: async () => {
+          const holdsDefault = models.some((m) => Number(m.is_default));
+          if (holdsDefault) throw Error('Provider ini memegang model utama. Pilih model utama dari provider lain dulu di halaman Model.');
+          const ok = await confirmDialog({
+            title: 'Hapus provider ' + p.name + '?', danger: true, confirmLabel: 'Hapus provider',
+            text: models.length + ' model dari provider ini ikut dihapus. Riwayat chat dan laporan token tetap tersimpan. Tindakan ini tidak dapat dibatalkan.',
+          });
+          if (!ok) return;
+          await api('provider_delete', { id: p.id });
+          toast('Provider ' + p.name + ' dihapus.', 'success');
+          await adminData(true);
+          ctx.reload();
         } })));
   })) : emptyState('server', 'Belum ada provider', 'Tambahkan endpoint OpenAI-compatible untuk mulai.');
   ctx.head.append(btn('Tambah provider', { icon: 'plus', class: 'primary', onClick: () => providerDialog(null, ctx) }));

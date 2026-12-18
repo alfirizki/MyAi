@@ -842,3 +842,11 @@ button.fc-open { cursor: zoom-in; }
 .proof-frame { width: 100%; height: 70vh; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
 .stack.xs { gap: 2px; }
 @media (max-width: 640px) { .pay-pane { grid-template-columns: 1fr; } .qris-frame { width: 230px; height: 230px; } .pay-amount-row strong { font-size: 24px; } }
+
+/* ---------- login Google */
+.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--text-3); font-size: 12.5px; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.google-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; background: var(--bg); color: var(--text); border: 1px solid var(--border); font-weight: 600; }
+.google-btn:hover { border-color: var(--text-3); background: var(--bg-soft); }
+.msg-edit-hint { display: flex; gap: 6px; align-items: flex-start; color: var(--text-3); font-size: 12px; }
+.msg.user .msg-actions .edit-btn { color: var(--text-2); }

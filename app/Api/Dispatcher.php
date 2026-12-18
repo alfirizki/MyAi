@@ -85,6 +85,7 @@ final class Dispatcher
         'admin_password_reset'          => [AdminApi::class, 'passwordReset', 'admin', 'POST'],
         'provider_save'                 => [AdminApi::class, 'providerSave', 'admin', 'POST'],
         'provider_sync'                 => [AdminApi::class, 'providerSync', 'admin', 'POST'],
+        'provider_delete'               => [AdminApi::class, 'providerDelete', 'admin', 'POST'],
         'model_active'                  => [AdminApi::class, 'modelActive', 'admin', 'POST'],
         'model_default'                 => [AdminApi::class, 'modelDefault', 'admin', 'POST'],
         'model_options'                 => [AdminApi::class, 'modelOptions', 'admin', 'POST'],

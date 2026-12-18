@@ -18,7 +18,8 @@ class AuthApi extends BaseApi
     public function session(): array
     {
         return ['csrf' => Csrf::token(), 'user' => Auth::publicUser(Auth::user()),
-            'app' => ['name' => config(\Config\ChatAI::class)->appName, 'registration_open' => (bool) \App\Libraries\Settings::get('app.registration_open')]];
+            'app' => ['name' => config(\Config\ChatAI::class)->appName, 'registration_open' => (bool) \App\Libraries\Settings::get('app.registration_open'),
+                'google_login' => \App\Libraries\GoogleAuth::configured()]];
     }
 
     public function mailStatus(): array
@@ -123,13 +124,16 @@ class AuthApi extends BaseApi
     public function passwordChange(): array
     {
         $user = $this->user();
-        $this->requirePassword($user, $this->str('current_password', 1024));
+        $firstPassword = (int) ($user['password_set'] ?? 1) === 0; // akun dari Google: buat kata sandi pertama
+        if (! $firstPassword) {
+            $this->requirePassword($user, $this->str('current_password', 1024));
+        }
         $new = $this->str('new_password', 1024);
         Auth::assertPasswordPolicy($new, $user['email']);
         if (password_verify($new, $user['password_hash'])) {
             throw new ApiException('Kata sandi baru harus berbeda dari yang lama.', 422);
         }
-        $this->db->table('users')->where('id', $user['id'])->update(['password_hash' => Auth::hashPassword($new), 'updated_at' => Util::now()]);
+        $this->db->table('users')->where('id', $user['id'])->update(['password_hash' => Auth::hashPassword($new), 'password_set' => 1, 'updated_at' => Util::now()]);
         Auth::bumpVersion((int) $user['id'], true);
         if (Mailer::configured()) {
             Mailer::send($user['email'], 'Kata sandi Anda diubah', "Kata sandi akun Chat AI Anda baru saja diubah. Sesi di perangkat lain telah dikeluarkan.\n\nJika ini bukan Anda, segera reset kata sandi dan hubungi admin.");
@@ -159,7 +163,7 @@ class AuthApi extends BaseApi
         $user = $this->db->table('users')->where('id', $row['user_id'])->get()->getRowArray();
         $new = $this->str('new_password', 1024);
         Auth::assertPasswordPolicy($new, $user['email']);
-        $this->db->table('users')->where('id', $user['id'])->update(['password_hash' => Auth::hashPassword($new), 'updated_at' => Util::now()]);
+        $this->db->table('users')->where('id', $user['id'])->update(['password_hash' => Auth::hashPassword($new), 'password_set' => 1, 'updated_at' => Util::now()]);
         $this->db->table('email_tokens')->where('id', $row['id'])->update(['used_at' => Util::now()]);
         Auth::bumpVersion((int) $user['id'], false);
 

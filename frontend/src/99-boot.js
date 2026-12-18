@@ -39,6 +39,18 @@ async function start() {
   const reset = hash.match(/^#reset=([a-f0-9]{64})$/);
   if (!state.user && verify) return showEmailToken('verify', verify[1]);
   if (!state.user && reset) return showEmailToken('reset', reset[1]);
+  // Hasil kembali dari login Google (/auth/google/callback).
+  const googleError = hash.match(/^#google_error=([^&]{1,400})$/);
+  if (googleError || /^#google=2fa$/.test(hash) || hash === '#welcome') history.replaceState(null, '', location.pathname + location.search);
+  if (!state.user && /^#google=2fa$/.test(hash)) return showTwoFactor();
+  if (hash === '#welcome' && state.user) toast('Akun berhasil dibuat dengan Google. Selamat datang!', 'success');
+  if (googleError && !state.user) {
+    let message = 'Login Google gagal.';
+    try { message = decodeURIComponent(googleError[1]); } catch { /* biarkan pesan umum */ }
+    await renderRoute();
+    toast(message, 'error');
+    return;
+  }
   await renderRoute();
 }
 

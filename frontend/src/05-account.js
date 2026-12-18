@@ -92,7 +92,9 @@ async function accountSecurity() {
   const next = passwordInput({ autocomplete: 'new-password', placeholder: 'Minimal ' + MIN_PASSWORD + ' karakter' });
   const confirm = passwordInput({ autocomplete: 'new-password' });
   const save = btn('Simpan kata sandi', { icon: 'floppy-disk', class: 'primary', type: 'submit' });
-  const form = h('form', { class: 'form-grid' }, field('Kata sandi saat ini', current), h('div', { class: 'form-grid two' }, h('div', { class: 'stack' }, field('Kata sandi baru', next), pwMeter(next.input)), field('Ulangi kata sandi baru', confirm)), h('div', { class: 'form-actions' }, save, h('span', { class: 'hint', text: 'Perubahan akan mengeluarkan sesi lain pada akun ini.' })));
+  const firstPassword = state.user?.has_password === false;
+  const form = h('form', { class: 'form-grid' },
+    firstPassword ? callout('info', 'key', 'Akun Anda masuk dengan Google', 'Buat kata sandi agar bisa juga masuk dengan email, mengaktifkan 2FA, dan mengekspor/menghapus akun.') : field('Kata sandi saat ini', current), h('div', { class: 'form-grid two' }, h('div', { class: 'stack' }, field('Kata sandi baru', next), pwMeter(next.input)), field('Ulangi kata sandi baru', confirm)), h('div', { class: 'form-actions' }, save, h('span', { class: 'hint', text: 'Perubahan akan mengeluarkan sesi lain pada akun ini.' })));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     runBusy(save, async () => {
@@ -100,6 +102,7 @@ async function accountSecurity() {
       if (next.input.value !== confirm.input.value) throw Error('Konfirmasi kata sandi tidak sama.');
       await api('password_change', { current_password: current.input.value, new_password: next.input.value });
       [current, next, confirm].forEach((w) => { w.input.value = ''; });
+      if (firstPassword) { state.user.has_password = true; toast('Kata sandi dibuat. Sekarang Anda juga bisa masuk dengan email.', 'success'); return; }
       toast('Kata sandi diubah. Sesi lain telah dibatalkan.', 'success');
     });
   });

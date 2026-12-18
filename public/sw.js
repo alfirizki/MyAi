@@ -1,7 +1,7 @@
 /* Service worker Chat AI: cache cangkang statis, navigasi network-first dengan fallback offline.
  * API (?action=…), webhook, metrics, pratinjau, dan unduhan TIDAK pernah di-cache. */
 'use strict';
-const VERSION = 'chatai-v1';
+const VERSION = 'chatai-v2';
 const SHELL = ['/offline.html', '/landing.css', '/style.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png',
   '/assets/fontawesome/css/fontawesome.min.css?v=6.7.2', '/assets/fontawesome/css/solid.min.css?v=6.7.2'];
 
@@ -21,7 +21,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.searchParams.has('action') || /^\/(webhooks|metrics|preview|s)\//.test(url.pathname + '/')) return;
+  if (url.searchParams.has('action') || /^\/(webhooks|metrics|preview|s|auth)\//.test(url.pathname + '/')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(fetch(req).catch(() => caches.match('/offline.html')));

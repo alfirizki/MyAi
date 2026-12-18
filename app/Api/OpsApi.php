@@ -23,7 +23,7 @@ class OpsApi extends BaseApi
         $this->user();
 
         return ['settings' => Settings::forAdmin(), 'mail' => Mailer::status() + ['source' => Mailer::config()['source']],
-            'notify_url_midtrans' => rtrim(base_url(), '/') . '/webhooks/midtrans', 'restore_test_database' => config(ChatAI::class)->restoreTestDatabase];
+            'notify_url_midtrans' => rtrim(base_url(), '/') . '/webhooks/midtrans', 'google_redirect_uri' => \App\Libraries\GoogleAuth::redirectUri(), 'restore_test_database' => config(ChatAI::class)->restoreTestDatabase];
     }
 
     public function settingsSave(): array

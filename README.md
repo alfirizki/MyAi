@@ -12,7 +12,7 @@ Semua API dipanggil lewat satu pintu, `?action=<nama>`. Kontraknya sama dengan a
 
 | Area | Isi |
 |---|---|
-| **Auth** | Registrasi dan login (argon2id, rate limit, waktu respons konstan); CSRF per sesi; verifikasi email dan reset kata sandi via email bertoken (sekali pakai, kedaluwarsa). |
+| **Auth** | **Masuk/daftar dengan Google** (OpenID Connect + PKCE, state & nonce, akun dengan email sama ditautkan otomatis, 2FA tetap diminta); registrasi dan login email (argon2id, rate limit, waktu respons konstan); CSRF per sesi; verifikasi email dan reset kata sandi via email bertoken (sekali pakai, kedaluwarsa). |
 | **2FA** | TOTP dengan aplikasi Authenticator. QR PNG dibuat di server. Anti-replay per langkah waktu, 8 recovery code ter-hash. |
 | **Sesi** | Daftar perangkat, cabut satu atau semua sesi, riwayat login (sukses, gagal, 2FA gagal). `auth_version` membuat semua sesi lama gugur saat kata sandi diganti atau akun dinonaktifkan. |
 | **Workspace** | Multi-tenant. Peran owner/admin/member, undangan bertoken (email harus cocok), pindah workspace. Owner terakhir terlindungi. |
@@ -164,6 +164,14 @@ php spark chatai:restore 20261210T021500Z-abc123def456 --force
 ```
 
 Urutan restore: verifikasi sha256, aktifkan maintenance (API membalas 503 kecuali untuk admin), buat backup pengaman, import, `migrate`, lalu matikan maintenance. Bila gagal, maintenance tetap aktif sampai file `writable/maintenance.flag` dihapus.
+
+### Login dengan Google
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → **APIs & Services → OAuth consent screen**: isi nama aplikasi, email dukungan, dan domain (`myai.appsonline.my.id`), lalu publikasikan.
+2. **Credentials → Create credentials → OAuth client ID** → *Web application*. Pada **Authorized redirect URIs** tambahkan `https://domain-anda/auth/google/callback` (persis seperti yang tampil di pengaturan).
+3. Salin **Client ID** dan **Client Secret** ke **Dashboard → Pengaturan sistem → Login Google**, simpan. Tombol "Masuk dengan Google" langsung muncul di `/masuk` dan `/daftar`.
+
+Akun baru dari Google tidak punya kata sandi; pengguna dapat membuatnya di **Akun → Keamanan** (dibutuhkan untuk 2FA, ekspor, dan hapus akun). Bila registrasi publik ditutup, hanya email yang sudah terdaftar yang bisa masuk dengan Google.
 
 ### Pembayaran QRIS DANA & transfer bank (default)
 

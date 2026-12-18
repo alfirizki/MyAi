@@ -79,6 +79,12 @@ function showAuth(mode = 'login') {
     form.append(field('Kata sandi', pwWrap), h('div', { class: 'auth-meta' }, h('span'), forgot));
   }
   form.append(submit);
+  if (state.app?.google_login && (mode === 'login' || registrationOpen)) {
+    form.append(h('div', { class: 'auth-divider' }, h('span', { text: 'atau' })),
+      h('a', { class: 'btn lg block google-btn', href: '/auth/google' },
+        h('img', { src: '/icons/google-g.svg', alt: '', width: 18, height: 18 }),
+        h('span', { text: mode === 'register' ? 'Daftar dengan Google' : 'Masuk dengan Google' })));
+  }
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     runBusy(submit, async () => {

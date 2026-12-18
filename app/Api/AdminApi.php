@@ -10,6 +10,7 @@ use App\Libraries\ProviderClient;
 use App\Libraries\Quota;
 use App\Libraries\RateLimiter;
 use App\Libraries\Secrets;
+use App\Libraries\Settings;
 use App\Libraries\Util;
 use Config\ChatAI;
 
@@ -133,6 +134,36 @@ class AdminApi extends BaseApi
         $db->table('providers')->where('id', $provider['id'])->update(['last_status' => 'ok', 'last_error' => null, 'last_checked_at' => $now]);
 
         return count($ids);
+    }
+
+    /**
+     * Hapus provider beserta katalog modelnya. Riwayat pesan & laporan token tetap ada
+     * (kolom provider/model menjadi kosong lewat FK SET NULL).
+     */
+    public function providerDelete(): array
+    {
+        $admin = $this->user();
+        $p = $this->db->table('providers')->where('id', (int) $this->int('id', 0))->get()->getRowArray();
+        if (! $p) {
+            throw new ApiException('Provider tidak ditemukan.', 404);
+        }
+        if ($this->db->table('models')->where(['provider_id' => $p['id'], 'is_default' => 1])->countAllResults()) {
+            throw new ApiException('Provider ini memegang model utama. Jadikan model dari provider lain sebagai model utama terlebih dahulu (Dashboard → Model).', 409);
+        }
+        $busy = $this->db->table('token_inflight f')->join('token_usage t', 't.id = f.usage_id')->where('t.provider_id', $p['id'])->where('f.expires_at >', Util::now())->countAllResults();
+        if ($busy) {
+            throw new ApiException('Provider sedang dipakai untuk ' . $busy . ' permintaan. Coba lagi sebentar.', 409);
+        }
+        $models = $this->db->table('models')->where('provider_id', $p['id'])->countAllResults();
+        $this->db->transStart();
+        $this->db->table('providers')->where('id', $p['id'])->delete(); // models ikut terhapus (FK CASCADE)
+        $this->db->transComplete();
+        if ((int) Settings::get('image.provider_id') === (int) $p['id']) {
+            Settings::set('image.provider_id', 0, (int) $admin['id']);
+        }
+        Audit::log((int) $admin['id'], 'provider_delete', 'provider', (int) $p['id'], ['name' => $p['name'], 'url' => $p['url'], 'models' => $models]);
+
+        return ['ok' => true, 'models_removed' => $models];
     }
 
     public function providerSave(): array

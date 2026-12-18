@@ -61,6 +61,8 @@ final class Auth
             'role'              => $user['role'],
             'auth_version'      => (int) $user['auth_version'],
             'email_verified_at' => $user['email_verified_at'],
+            'has_password'      => (int) ($user['password_set'] ?? 1) === 1,
+            'google_linked'     => ! empty($user['google_sub']),
         ];
     }
 

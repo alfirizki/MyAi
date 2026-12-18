@@ -30,6 +30,7 @@ Isi migrasi baru:
 
 - `000008`: tabel `settings`, `rate_limits`, `api_metrics`, `skills`; kolom skill/sumber di pesan, jenis dokumen, dan data checkout di invoice.
 - `000009`: 7 skill bawaan beserta fitur paket `image_generation` dan `web_research`.
+- `000011`: kolom `google_sub` dan `password_set` di `users` untuk login Google.
 - `000010`: umpan balik jawaban, opsi model (dapat dipilih pengguna, urutan cadangan), dan kolom pembayaran manual di invoice (kode unik, bukti bayar, verifikasi).
 
 Seeder aman dijalankan ulang: ia hanya melengkapi data yang belum ada.
@@ -70,6 +71,7 @@ Buka **Dashboard → Pengaturan sistem**:
 
 | Bagian | Yang diisi | Membuka item kesiapan |
 |---|---|---|
+| Login Google | Client ID & Secret dari Google Cloud Console; daftarkan redirect URI yang tampil di halaman (lihat README) | — |
 | Email (SMTP) | host, port, user, password, pengirim → **Kirim email uji** | Verifikasi email, reset via email |
 | Pembayaran | Metode *Manual*: **Unggah gambar QRIS DANA**, rekening bank (`Bank \| Nomor \| Atas nama`). Midtrans opsional. | Billing |
 | Riset web | SearXNG / Tavily / Brave | Skill Riset dengan sumber |

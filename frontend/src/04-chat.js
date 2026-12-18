@@ -449,8 +449,9 @@ async function mountChat() {
     const area = h('textarea', { class: 'msg-edit', rows: 3, 'aria-label': 'Edit pesan', maxlength: 20000 });
     area.value = original;
     const cancel = btn('Batal', { class: 'ghost sm' });
-    const save = btn('Simpan & kirim', { icon: 'paper-plane', class: 'primary sm' });
-    const form = h('div', { class: 'msg-edit-wrap' }, area, h('div', { class: 'row end' }, cancel, save));
+    const save = btn('Simpan & kirim ulang', { icon: 'paper-plane', class: 'primary sm' });
+    const later = article.nextElementSibling ? h('small', { class: 'msg-edit-hint' }, icon('circle-info'), 'Semua jawaban dan pesan setelah ini akan dihapus, lalu AI menjawab ulang dari pesan yang diedit.') : null;
+    const form = h('div', { class: 'msg-edit-wrap' }, area, later, h('div', { class: 'row end' }, cancel, save));
     article.classList.add('is-editing');
     contentEl.hidden = true;
     contentEl.after(form);

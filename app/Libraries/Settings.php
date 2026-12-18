@@ -13,6 +13,8 @@ final class Settings
     public const SCHEMA = [
         'app.registration_open'       => ['Registrasi publik dibuka', 'bool', true],
         'app.support_email'           => ['Email kontak (ditampilkan di landing page)', 'text', ''],
+        'auth.google_client_id'       => ['Google OAuth Client ID', 'text', ''],
+        'auth.google_client_secret'   => ['Google OAuth Client Secret', 'secret', ''],
         'mail.host'                   => ['SMTP host', 'text', ''],
         'mail.port'                   => ['SMTP port', 'int', 587],
         'mail.crypto'                 => ['Enkripsi SMTP', 'select', 'tls', ['tls', 'ssl', '']],

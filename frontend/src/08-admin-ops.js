@@ -102,6 +102,12 @@ async function adminSystem(ctx) {
     h('div', { class: 'row wrap' }, qrisFile, qrisBtn, current ? badge('QRIS tersimpan', 'success') : badge('QRIS belum diisi', '')),
     qrisInfo);
 
+  const googleUri = data.google_redirect_uri;
+  const googleExtra = h('div', { class: 'stack' },
+    callout('info', 'circle-info', 'Cara mengaktifkan', 'Google Cloud Console → APIs & Services → Credentials → Create credentials → OAuth client ID (Web application). Tambahkan Authorized redirect URI di bawah, lalu salin Client ID & Secret ke sini. Isi juga OAuth consent screen (nama aplikasi, email dukungan, domain).'),
+    h('div', { class: 'copy-field' }, h('code', { text: googleUri }), btn('Salin', { icon: 'copy', class: 'sm', onClick: () => copyText(googleUri, 'Redirect URI disalin.') })),
+    h('small', { class: 'muted', text: 'Akun dengan email yang sama otomatis ditautkan (email Google sudah terverifikasi). Pengguna dengan 2FA tetap diminta kode Authenticator.' }));
+
   const notifyUrl = data.notify_url_midtrans;
   const midtransExtra = h('div', { class: 'stack' },
     callout('info', 'circle-info', 'URL notifikasi Midtrans', 'Isi di Dashboard Midtrans → Settings → Configuration → Payment Notification URL.'),
@@ -118,6 +124,7 @@ async function adminSystem(ctx) {
 
   return [
     section('Umum', 'Registrasi dan kontak publik.', [['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
+    section('Login Google', 'Tombol "Masuk dengan Google" tampil di halaman masuk & daftar setelah Client ID dan Secret diisi.', [['auth.google_client_id', { span: true, placeholder: '1234567890-abc.apps.googleusercontent.com' }], ['auth.google_client_secret', { span: true }]], googleExtra),
     section('Email (SMTP)', 'Menimpa konfigurasi .env bila diisi. Password disimpan terenkripsi.', ['mail.host', 'mail.port', ['mail.crypto', { labels: { tls: 'STARTTLS (587)', ssl: 'SSL/TLS (465)', '': 'Tanpa enkripsi' } }], 'mail.user', 'mail.pass', 'mail.from_email', 'mail.from_name'], mailExtra),
     section('Pembayaran', 'QRIS DANA dan transfer bank dengan verifikasi bukti bayar oleh admin.', [
       ['billing.gateway', { labels: { manual: 'Manual — QRIS & transfer bank', midtrans: 'Midtrans (otomatis)', none: 'Nonaktif' } }], 'billing.yearly_discount_pct',
