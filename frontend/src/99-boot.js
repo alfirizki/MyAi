@@ -25,6 +25,7 @@ async function renderRoute() {
   const view = viewFromUrl();
   if (view === 'akun') { chatUI = null; return showAccountPage(); }
   if (view === 'workspace') { chatUI = null; return showWorkspacePage(); }
+  if (view === 'api') { chatUI = null; return showApiPage(); }
   return showChat();
 }
 

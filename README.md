@@ -20,6 +20,7 @@ Semua API dipanggil lewat satu pintu, `?action=<nama>`. Kontraknya sama dengan a
 | **Skill AI** | 7 skill bawaan: **UI Frontend** (HTML siap pratinjau), **Presentasi** (PPTX), **Office** (DOCX/XLSX), **Riset** (pencarian web + sitasi), **Gambar** (`/images/generations`), **Backend**, **Analisis File**. **Dipilih otomatis** dari isi pesan (tanpa tombol skill/format di form): kata kunci pemicu per skill (mis. "presentasi" → PPTX, "Excel" → XLSX, "landing page" → HTML, "buatkan logo" → gambar), format file eksplisit ("jadikan PDF"), dan lampiran → Analisis File. Admin dapat mengubah instruksi, format default, kata kunci pemicu, menonaktifkan, atau membuat skill baru di `/dashboard/skill`. |
 | **Streaming** | Jawaban dikirim token demi token lewat SSE (`chat_stream`), dengan fallback otomatis ke `chat` biasa bila proxy memblokir stream. |
 | **Chat** | Tombol **Stop** (atau Esc) dengan jawaban parsial tetap tersimpan; **buat ulang** jawaban terakhir; **edit** pesan lalu kirim ulang (jawaban lama baru diganti setelah jawaban baru berhasil); **pilih model** di composer; **failover** otomatis ke model cadangan bila provider gagal sebelum teks pertama; 👍/👎 per jawaban; pencarian judul **dan isi** percakapan; ekspor Markdown; nama model dan waktu di setiap jawaban. |
+| **Layanan API AI** | Endpoint **OpenAI-compatible** `/v1/models` dan `/v1/chat/completions` (stream SSE & non-stream, input gambar untuk model vision, `temperature`/`top_p`/`stop`/`seed`/`response_format`). Pelanggan membuat **API key** (`mai-…`, hanya hash SHA-256 yang disimpan, ditampilkan sekali) di menu **API & developer**: masa berlaku, batas request/menit, batas token/bulan, dan pembatasan model per kunci. Kuota token akun & paket berlaku sama seperti chat; fitur paket **Akses API** (jumlah request/bulan). RPM & batas paralel per kunci, failover ke model cadangan, error berformat OpenAI, CORS untuk Bearer. Admin melihat dan mencabut semua kunci di `/dashboard/api`. |
 | **Pratinjau** | PDF, gambar, TXT dan HTML (iframe ter-sandbox dengan CSP sendiri), serta PPTX/DOCX/XLSX dari isi jawaban. Lampiran gambar/PDF bisa dipratinjau sebelum dikirim. |
 | **PWA** | Manifest, ikon, service worker (cangkang statis + halaman offline, API tidak pernah di-cache), tombol pasang aplikasi, dan notifikasi saat jawaban siap ketika tab tidak aktif. |
 | **Pembayaran manual** | **QRIS DANA** (QRIS statis diubah menjadi QRIS dinamis dengan nominal otomatis per invoice, CRC16 tervalidasi) dan **transfer bank**, kode unik 3 digit, unggah bukti bayar (gambar di-encode ulang, PDF dicek), verifikasi admin di `/dashboard/pembayaran` → paket aktif, email ke pelanggan, alert ke admin. |
@@ -211,6 +212,20 @@ Contoh body:
 
 Event yang sama tidak diproses dua kali.
 
+### Layanan API AI (OpenAI-compatible)
+
+1. Admin: **Pengaturan sistem → Layanan API** (aktif/nonaktif, RPM bawaan, request paralel, maks key per pengguna, maks token keluaran). Atur fitur paket **Akses API** di **Billing → Ubah paket** (bawaan: free tidak, pro 20.000 request/bulan, business tanpa batas).
+2. Pelanggan: menu akun → **API & developer** → **Buat API key**, salin kuncinya (hanya ditampilkan sekali).
+3. Pakai SDK OpenAI dengan base URL `https://domain-anda/v1`:
+
+```bash
+curl https://myai.appsonline.my.id/v1/chat/completions \
+  -H "Authorization: Bearer $MYAI_API_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"auto","messages":[{"role":"user","content":"Halo!"}]}'
+```
+
+Nama model sama dengan nama model di dashboard (`GET /v1/models`); `auto` memakai model utama. Function calling (`tools`) dan `n` > 1 belum didukung (dibalas 400). Bila klien memutus stream sebelum provider mengirim usage, token dihitung dari perkiraan jumlah karakter supaya tidak ada pemakaian gratis. Header `Authorization` sudah diteruskan ke PHP oleh `fastcgi_params` (nginx) dan `public/.htaccess` (Apache); pastikan `fastcgi_buffering off` tetap ada agar stream tidak tertahan.
+
 ### Verifikasi setelah deploy
 
 ```bash
@@ -251,6 +266,7 @@ Rate limit default disimpan di MariaDB sehingga sudah berlaku bersama untuk bany
 
 Di MariaDB 10.11 + PHP 8.3, dengan provider tiruan (`tools/mock-provider.php`, mendukung streaming dan gambar):
 
+- **Layanan API `/v1`:** models, chat non-stream & stream (`include_usage`, `finish_reason`, `[DONE]`), parameter diteruskan (`user` tidak diteruskan, `max_tokens` dipangkas), alias `auto`, input gambar model vision, error 400/401/403/404/429/503 berformat OpenAI, galat 4xx provider tidak memicu failover sedangkan 5xx beralih ke cadangan, RPM, batas paralel, batas token per kunci, pembatasan model, paket tanpa akses API, layanan dinonaktifkan, pemakaian dicatat walau klien memutus stream, kunci dicabut → 401, **SDK resmi `openai` (Python)** untuk chat, stream, models, dan tipe error. UI API key (buat, tampil sekali, pakai, cabut) dan halaman admin di desktop & mobile.
 - **API:** semua action. Termasuk login salah dan benar, CSRF ditolak, rate limit 429, registrasi dan kebijakan kata sandi, alur 2FA (enable, login, kode replay ditolak, recovery code), kuota habis (429), entitlement paket free (share 403), undangan, ekspor dan hapus akun, sesi gugur saat akun dinonaktifkan, webhook (diproses, duplikat, tanda tangan salah), dan rekonsiliasi kunci stale.
 - **Skill & streaming:** `chat_stream` mengirim event delta lalu done; skill UI Frontend menghasilkan HTML, Presentasi menghasilkan PPTX, Gambar menghasilkan PNG, Riset jatuh ke fallback tanpa mesin pencari; skill tidak dikenal → 422.
 - **Chat:** stop di tengah streaming (jawaban parsial tersimpan dengan penanda), buat ulang, edit pesan pertama (pesan sesudahnya terganti), model tidak tersedia → 422, failover dari model gagal (503) ke cadangan dengan pemakaian token tercatat pada model yang benar, umpan balik, pencarian isi pesan, ekspor Markdown.
@@ -266,4 +282,4 @@ Belum bisa diuji dari lingkungan pengembangan: pembayaran QRIS sungguhan dari ap
 
 ## Belum termasuk
 
-SSO (OAuth/SAML), deteksi login mencurigakan berbasis lokasi, aplikasi mobile native (PWA sudah bisa dipasang di Android/iOS), dan tracing terdistribusi (OpenTelemetry). Correlation id sudah diteruskan ke provider untuk penelusuran.
+Endpoint API `/v1/embeddings`, `/v1/images/generations`, function calling, dan harga per token per model (tahap berikut layanan API); SSO SAML, deteksi login mencurigakan berbasis lokasi, aplikasi mobile native (PWA sudah bisa dipasang di Android/iOS), dan tracing terdistribusi (OpenTelemetry). Correlation id sudah diteruskan ke provider untuk penelusuran.

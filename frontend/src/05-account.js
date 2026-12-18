@@ -308,6 +308,7 @@ const FEATURE_LABELS = {
   conversation_share: ['Bagikan percakapan', 'share-nodes'],
   image_generation: ['Pembuatan gambar', 'image'],
   web_research: ['Riset web', 'magnifying-glass-chart'],
+  api_access: ['Akses API (request)', 'key'],
 };
 function featureText(f) {
   const [label] = FEATURE_LABELS[f.feature_key] || [f.feature_key];
@@ -317,7 +318,7 @@ function featureText(f) {
   return label + ' · ' + value + (f.quota_period === 'month' && f.feature_key !== 'members' ? '/bulan' : '');
 }
 function planCard(plan, currentCode, footer = null) {
-  const order = ['tokens', 'chat', 'attachments', 'attachment_bytes', 'ocr', 'generated_documents', 'image_generation', 'web_research', 'members', 'conversation_share'];
+  const order = ['tokens', 'chat', 'attachments', 'attachment_bytes', 'ocr', 'generated_documents', 'image_generation', 'web_research', 'api_access', 'members', 'conversation_share'];
   const features = (plan.features || []).slice().sort((a, b) => order.indexOf(a.feature_key) - order.indexOf(b.feature_key));
   const price = Number(plan.price_minor) > 0 ? fmtMoney(plan.price_minor, plan.currency) : 'Gratis';
   return h('article', { class: 'plan' + (plan.code === currentCode ? ' is-current' : '') },

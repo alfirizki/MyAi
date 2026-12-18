@@ -9,6 +9,7 @@ const ADMIN_PAGES = [
   { page: 'users', label: 'Pengguna & kuota', icon: 'users', desc: 'Akses, peran, dan batas token bulanan per pengguna.' },
   { page: 'providers', label: 'Provider', icon: 'server', desc: 'Endpoint OpenAI-compatible dan kunci API terenkripsi.' },
   { page: 'models', label: 'Model', icon: 'microchip', desc: 'Aktifkan model katalog dan tetapkan model utama.' },
+  { page: 'api', label: 'API key', icon: 'key', desc: 'Layanan API OpenAI-compatible (/v1): kunci pelanggan, pemakaian, dan pencabutan.' },
   { page: 'skills', label: 'Skill AI', icon: 'wand-magic-sparkles', desc: 'Mode khusus: instruksi sistem, format keluaran, dan kapabilitas (gambar, riset web).' },
   { group: 'Analitik & bisnis' },
   { page: 'report', label: 'Laporan token', icon: 'chart-column', desc: 'Pemakaian token aktual per pengguna, provider, dan model (UTC).' },
@@ -66,7 +67,7 @@ function mountAdmin() {
     document.title = meta.label + ' · Admin · Chat AI';
     renderNav();
     content.replaceChildren(h('div', { class: 'section-title' }, h('div', null, h('h2', { text: meta.label }), h('p', { text: meta.desc }))), skeletonRows(6));
-    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills };
+    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills, api: adminApiKeys };
     try {
       await adminData();
       renderNav();

@@ -14,5 +14,11 @@ $routes->get('auth/google', 'GoogleLogin::start');
 $routes->get('auth/google/callback', 'GoogleLogin::callback');
 $routes->post('webhooks/payment/(:segment)', 'Webhook::payment/$1');
 $routes->get('metrics', 'MetricsController::index');
+// Layanan API AI OpenAI-compatible (autentikasi Bearer API key, tanpa sesi/CSRF).
+$routes->get('v1/models', 'V1::models');
+$routes->get('v1/models/(:any)', 'V1::model/$1');
+$routes->post('v1/chat/completions', 'V1::chatCompletions');
+$routes->options('v1/(:any)', 'V1::options');
+$routes->match(['GET', 'POST'], 'v1/(:any)', 'V1::notFound');
 $routes->post('webhooks/midtrans', 'Webhook::midtrans');
 $routes->get('preview/doc/(:num)', 'Preview::doc/$1');

@@ -32,6 +32,7 @@ Isi migrasi baru:
 - `000009`: 7 skill bawaan beserta fitur paket `image_generation` dan `web_research`.
 - `000011`: kolom `google_sub` dan `password_set` di `users` untuk login Google.
 - `000012`: kolom `keywords` di `skills` (kata kunci pemilihan skill otomatis; diisi nilai bawaan untuk 7 skill).
+- `000013`: layanan API: tabel `api_keys`, kolom `api_key_id` & `source` di `token_usage`, dan fitur paket `api_access` (free nonaktif, pro 20.000 request/bulan, business tanpa batas — ubah di Billing).
 - `000010`: umpan balik jawaban, opsi model (dapat dipilih pengguna, urutan cadangan), dan kolom pembayaran manual di invoice (kode unik, bukti bayar, verifikasi).
 
 Seeder aman dijalankan ulang: ia hanya melengkapi data yang belum ada.

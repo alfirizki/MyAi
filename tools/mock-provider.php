@@ -30,11 +30,17 @@ if ($path === '/v1/models') {
 if ($path === '/v1/chat/completions') {
     $req = json_decode(file_get_contents('php://input'), true);
     $system = $req['messages'][0]['content'] ?? '';
+    $system = is_string($system) ? $system : '';
     $last = end($req['messages'])['content'];
     $text = is_array($last) ? ($last[0]['text'] ?? '') : $last;
     if (($req['model'] ?? '') === 'mock-down') { // uji failover
         http_response_code(503);
         echo json_encode(['error' => ['message' => 'upstream overloaded']]);
+        return;
+    }
+    if (str_contains($text, 'BADPARAM')) { // uji galat validasi upstream (tidak boleh failover)
+        http_response_code(400);
+        echo json_encode(['error' => ['message' => 'Invalid value for temperature']]);
         return;
     }
     if (str_contains($text, 'LAMBAT')) {
@@ -50,6 +56,9 @@ if ($path === '/v1/chat/completions') {
     if (str_contains($system, 'Skill aktif: UI Frontend')) {
         $answer = "Berikut halamannya:\n\n```html\n<!doctype html><html lang=\"id\"><head><meta charset=\"utf-8\"><title>Kopi</title><style>body{font-family:sans-serif;margin:0}header{background:#5b4ff5;color:#fff;padding:48px}button{padding:10px 16px}</style></head><body><header><h1>Kopi Nusantara</h1><p>Biji pilihan, disangrai segar.</p><button onclick=\"this.textContent='Terima kasih!'\">Pesan</button></header></body></html>\n```\n\nDesain memakai warna aksen ungu dan tombol interaktif.";
     }
+    if (str_contains($text, 'PARAMS')) { // uji parameter yang diteruskan ke upstream
+        $answer = json_encode(array_diff_key($req, ['messages' => 1]));
+    }
     if (str_contains($text, 'Hasil pencarian web')) {
         $answer = "## Ringkasan\n\nTren meningkat [1]. Data lain mendukung [2].\n\n## Sumber\n[1] Sumber satu\n[2] Sumber dua";
     }
@@ -63,6 +72,7 @@ if ($path === '/v1/chat/completions') {
             @ob_flush(); flush(); usleep($slow ? 60000 : 15000);
         }
         $completion = (int) ceil(strlen($answer) / 4);
+        echo 'data: ' . json_encode(['choices' => [['delta' => [], 'finish_reason' => 'stop']]]) . "\n\n";
         echo 'data: ' . json_encode(['choices' => [], 'usage' => ['prompt_tokens' => $prompt, 'completion_tokens' => $completion, 'total_tokens' => $prompt + $completion]]) . "\n\n";
         echo "data: [DONE]\n\n";
         return;

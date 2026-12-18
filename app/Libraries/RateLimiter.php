@@ -24,13 +24,23 @@ final class RateLimiter
             return;
         }
         [$capacity, $seconds] = $limits[$bucket];
+        self::limit($bucket, $key, $capacity, $seconds);
+    }
+
+    /**
+     * Rate limit dengan kapasitas eksplisit (mis. RPM per API key).
+     * @return array{limit:int, remaining:int, reset:int} info untuk header X-RateLimit-*
+     */
+    public static function limit(string $bucket, string $key, int $capacity, int $seconds): array
+    {
+        $capacity = max(1, $capacity);
         if (self::backend() === 'cache') {
             $throttler = service('throttler');
             if ($throttler->check('rl_' . $bucket . '_' . hash('sha256', $key), $capacity, $seconds, 1) === false) {
                 self::deny(max(1, (int) $throttler->getTokenTime()));
             }
 
-            return;
+            return ['limit' => $capacity, 'remaining' => 0, 'reset' => $seconds];
         }
         $now = time();
         $window = intdiv($now, $seconds) * $seconds;
@@ -49,6 +59,8 @@ final class RateLimiter
         if (random_int(1, 200) === 1) {
             $db->table('rate_limits')->where('expires_at <', $now - 3600)->delete();
         }
+
+        return ['limit' => $capacity, 'remaining' => max(0, $capacity - (int) ($row['hits'] ?? 0)), 'reset' => max(1, $window + $seconds - $now)];
     }
 
     private static function deny(int $wait): never

@@ -850,3 +850,16 @@ button.fc-open { cursor: zoom-in; }
 .google-btn:hover { border-color: var(--text-3); background: var(--bg-soft); }
 .msg-edit-hint { display: flex; gap: 6px; align-items: flex-start; color: var(--text-3); font-size: 12px; }
 .msg.user .msg-actions .edit-btn { color: var(--text-2); }
+
+/* ---------- API & developer */
+.chip-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip.static { cursor: default; }
+.chip.static:hover { transform: none; border-color: var(--border); background: var(--bg-elev); }
+.chip.static code { font-family: var(--mono); font-size: 12.5px; }
+.switch-list { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+.copy-field input.mono { flex: 1; min-width: 0; }
+.api-page .table td code.mono { color: var(--text-2); }
+.api-page, .api-page .stack { grid-template-columns: minmax(0, 1fr); }
+.api-page .seg { flex-wrap: wrap; }
+.api-page .card, .api-page .card-body { min-width: 0; }
+@media (max-width: 900px) { .api-page .grid.cols-2 { grid-template-columns: minmax(0, 1fr); } }

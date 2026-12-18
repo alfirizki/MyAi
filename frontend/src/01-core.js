@@ -54,6 +54,7 @@ const ADMIN_ROUTES = Object.freeze({
   '/dashboard/audit': 'audit',
   '/dashboard/sistem': 'system',
   '/dashboard/skill': 'skills',
+  '/dashboard/api': 'api',
   '/dashboard/pengaturan-akun': 'account',
 });
 
@@ -475,7 +476,7 @@ function adminPath(page) {
 }
 function viewFromUrl() {
   const view = new URL(location.href).searchParams.get('view');
-  return ['akun', 'workspace'].includes(view) ? view : null;
+  return ['akun', 'workspace', 'api'].includes(view) ? view : null;
 }
 function uuidFromUrl() {
   const value = new URL(location.href).searchParams.get('conversation');

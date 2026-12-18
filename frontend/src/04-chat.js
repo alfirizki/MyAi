@@ -176,6 +176,7 @@ async function mountChat() {
       { sep: true },
       { label: 'Pengaturan akun', icon: 'user-gear', onClick: () => navigate('/?view=akun') },
       { label: 'Kelola workspace', icon: 'users', onClick: () => navigate('/?view=workspace') },
+      { label: 'API & developer', icon: 'key', onClick: () => navigate('/?view=api') },
       state.user.role === 'admin' ? { label: 'Dashboard admin', icon: 'gauge-high', onClick: () => navigate('/dashboard') } : null,
       { sep: true },
       { heading: 'Tema' },

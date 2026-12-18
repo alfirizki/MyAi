@@ -107,6 +107,12 @@ final class Dispatcher
         'admin_readiness'               => [OpsApi::class, 'readiness', 'admin', 'POST'],
         'admin_skill_list'              => [AdminApi::class, 'skillList', 'admin', 'POST'],
         'admin_skill_save'              => [AdminApi::class, 'skillSave', 'admin', 'POST'],
+
+        'api_key_list'                  => [ApiKeyApi::class, 'list', 'user', 'POST'],
+        'api_key_create'                => [ApiKeyApi::class, 'create', 'user', 'POST'],
+        'api_key_revoke'                => [ApiKeyApi::class, 'revoke', 'user', 'POST'],
+        'admin_api_keys'                => [ApiKeyApi::class, 'adminList', 'admin', 'POST'],
+        'admin_api_key_revoke'          => [ApiKeyApi::class, 'adminRevoke', 'admin', 'POST'],
     ];
 
     /** Aksi yang tetap boleh saat maintenance (agar admin bisa melihat status). */

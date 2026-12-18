@@ -45,7 +45,8 @@ final class ProviderClient
         $json = json_decode($res['body'], true);
         if ($res['status'] >= 400) {
             $msg = is_array($json) ? ($json['error']['message'] ?? $json['error'] ?? $json['message'] ?? null) : null;
-            throw new ApiException('Provider menolak permintaan (HTTP ' . $res['status'] . ')' . (is_string($msg) ? ': ' . mb_substr($msg, 0, 200) : '.'), 502);
+            throw new ApiException('Provider menolak permintaan (HTTP ' . $res['status'] . ')' . (is_string($msg) ? ': ' . mb_substr($msg, 0, 200) : '.'), 502,
+                ['upstream_status' => (int) $res['status'], 'upstream_message' => is_string($msg) ? mb_substr($msg, 0, 300) : null]);
         }
         if (! is_array($json)) {
             throw new ApiException('Respons provider bukan JSON yang valid.', 502);
@@ -121,6 +122,78 @@ final class ProviderClient
         }
 
         return ['content' => $content, 'usage' => $usage];
+    }
+
+    /**
+     * Chat completion generik untuk layanan API /v1: $body sudah divalidasi (model upstream, messages, parameter sampling).
+     * Bila $onDelta diberikan, memakai streaming SSE upstream dan memanggil $onDelta per potongan teks.
+     * @return array{content:string, usage:?array, finish_reason:?string}
+     */
+    public static function completion(array $provider, array $body, ?callable $onDelta = null): array
+    {
+        $cfg = config(ChatAI::class);
+        if ($onDelta === null) {
+            $json = self::request($provider, 'POST', '/chat/completions', ['stream' => false] + $body, null, 'provider.api');
+            $content = $json['choices'][0]['message']['content'] ?? '';
+            if (is_array($content)) {
+                $content = implode('', array_map(static fn ($p) => is_array($p) ? ($p['text'] ?? '') : (string) $p, $content));
+            }
+
+            return ['content' => (string) $content, 'usage' => is_array($json['usage'] ?? null) ? $json['usage'] : null,
+                'finish_reason' => is_string($json['choices'][0]['finish_reason'] ?? null) ? $json['choices'][0]['finish_reason'] : null];
+        }
+        $buffer = '';
+        $content = '';
+        $usage = null;
+        $finish = null;
+        $parse = static function (string $chunk) use (&$buffer, &$content, &$usage, &$finish, $onDelta): void {
+            $buffer .= $chunk;
+            while (($pos = strpos($buffer, "\n")) !== false) {
+                $line = trim(substr($buffer, 0, $pos));
+                $buffer = substr($buffer, $pos + 1);
+                if (! str_starts_with($line, 'data:')) {
+                    continue;
+                }
+                $json = json_decode(trim(substr($line, 5)), true);
+                if (! is_array($json)) {
+                    continue;
+                }
+                if (! empty($json['usage']) && is_array($json['usage'])) {
+                    $usage = $json['usage'];
+                }
+                if (is_string($json['choices'][0]['finish_reason'] ?? null)) {
+                    $finish = $json['choices'][0]['finish_reason'];
+                }
+                $delta = $json['choices'][0]['delta']['content'] ?? null;
+                if (is_string($delta) && $delta !== '') {
+                    $content .= $delta;
+                    $onDelta($delta);
+                }
+            }
+        };
+        $res = SafeHttp::send('POST', self::normalizeUrl($provider['url']) . '/chat/completions',
+            array_merge(self::headers($provider), ['Accept: text/event-stream']),
+            json_encode(['stream' => true, 'stream_options' => ['include_usage' => true]] + $body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            $cfg->providerTimeoutSeconds, $cfg->allowPrivateProviderHosts, $parse, 'provider.api_stream');
+        if ($res['status'] >= 400) {
+            self::decode($res);
+        }
+        $parse("\n");
+        if ($content === '' && $finish === null) {
+            // Provider tidak mendukung stream: respons JSON biasa.
+            $json = json_decode($res['body'], true);
+            $text = is_array($json) ? ($json['choices'][0]['message']['content'] ?? null) : null;
+            if (! is_string($text)) {
+                throw new ApiException('Provider mengembalikan respons yang tidak dikenali.', 502);
+            }
+            if ($text !== '') {
+                $onDelta($text);
+            }
+
+            return ['content' => $text, 'usage' => $json['usage'] ?? null, 'finish_reason' => $json['choices'][0]['finish_reason'] ?? 'stop'];
+        }
+
+        return ['content' => $content, 'usage' => $usage, 'finish_reason' => $finish];
     }
 
     /** Generate gambar via /images/generations. @return array{bytes:string, mime:string, revised_prompt:?string} */

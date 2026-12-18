@@ -3,7 +3,7 @@
 $featureLabels = [
     'tokens' => 'Token AI', 'chat' => 'Chat AI', 'attachments' => 'Lampiran', 'attachment_bytes' => 'Ukuran lampiran',
     'ocr' => 'OCR dokumen & gambar', 'generated_documents' => 'Dokumen dibuat', 'members' => 'Anggota workspace',
-    'conversation_share' => 'Bagikan percakapan', 'image_generation' => 'Pembuatan gambar', 'web_research' => 'Riset web',
+    'conversation_share' => 'Bagikan percakapan', 'image_generation' => 'Pembuatan gambar', 'web_research' => 'Riset web', 'api_access' => 'Akses API',
 ];
 $fmtNum = static fn ($n) => number_format((float) $n, 0, ',', '.');
 $featureText = static function (array $f) use ($featureLabels, $fmtNum): string {
