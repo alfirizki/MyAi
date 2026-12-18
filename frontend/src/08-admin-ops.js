@@ -139,6 +139,8 @@ async function adminSystem(ctx) {
     section('Layanan API', 'Endpoint OpenAI-compatible ' + location.origin + '/v1 untuk pelanggan. Akses per workspace diatur lewat fitur paket "Akses API".', [
       'api.enabled', ['api.billing_mode', { labels: { quota: 'Kuota paket (token termasuk langganan)', credit: 'Bayar per token (saldo prabayar)' }, hint: 'Bayar per token: atur harga tiap model di halaman Model, pelanggan top up saldo lewat QRIS/transfer.' }],
       ['api.rpm', { hint: 'Pengguna dapat menurunkan per kunci, tidak menaikkan.' }], 'api.concurrency', 'api.max_keys', ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }], 'api.topup_min', 'api.topup_max']),
+    section('Pembaruan aplikasi', 'Notifikasi & update dari GitHub (Dashboard → Pembaruan). Repo dan branch diatur di .env (chatai.updateRepo, chatai.updateBranch).', [
+      ['update.github_token', { span: true, hint: 'Wajib untuk repo privat. GitHub → Settings → Developer settings → Fine-grained token: pilih repo ini saja, izin Contents: Read-only.' }], 'update.auto_check']),
     h('div', { class: 'grid cols-2' },
       section('Alert', 'Notifikasi operasional ke tim.', [['alerts.webhook_url', { span: true }], ['alerts.email', { span: true }]], alertExtra),
       section('Metrics', 'Observability untuk Prometheus/Grafana.', [['metrics.token', { span: true }]], metricsExtra)),

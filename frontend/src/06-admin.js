@@ -17,6 +17,7 @@ const ADMIN_PAGES = [
   { page: 'billing', label: 'Billing', icon: 'credit-card', desc: 'Paket, langganan workspace, invoice, dan event pembayaran.' },
   { group: 'Operasi' },
   { page: 'audit', label: 'Audit & operasi', icon: 'clipboard-list', desc: 'Health, backup & uji restore, verifikasi, metrics, migrasi, dan audit log admin.' },
+  { page: 'update', label: 'Pembaruan', icon: 'cloud-arrow-down', desc: 'Versi baru dari GitHub: daftar perubahan, update sekali klik dengan backup database dan rollback.' },
   { page: 'system', label: 'Pengaturan sistem', icon: 'sliders', desc: 'Email SMTP, pembayaran, riset web, gambar, alert, metrics, dan registrasi.' },
   { page: 'account', label: 'Pengaturan akun', icon: 'user-gear', desc: 'Profil, keamanan, dan sesi akun admin Anda.' },
 ];
@@ -48,13 +49,15 @@ function mountAdmin() {
   function renderNav() {
     const data = state.adminData;
     const counts = data ? { users: data.users.length, providers: data.providers.length, models: data.models.filter((m) => Number(m.active)).length + '/' + data.models.length } : {};
+    const upd = state.updateStatus;
+    if (upd?.available) counts.update = upd.check?.behind ? String(upd.check.behind) : 'baru';
     nav.replaceChildren(
       h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), h('div', null, 'Chat AI', h('small', { text: 'Pusat kendali admin' }))),
       ...ADMIN_PAGES.map((item) => item.group ? h('div', { class: 'nav-group', text: item.group }) :
         h('button', {
           type: 'button', class: 'nav-link' + (item.page === current ? ' is-active' : ''), 'aria-current': item.page === current ? 'page' : null,
           onclick: () => { setNav(false); navigate(adminPath(item.page)); },
-        }, icon(item.icon), item.label, counts[item.page] !== undefined ? h('span', { class: 'nav-count', text: String(counts[item.page]) }) : null)),
+        }, icon(item.icon), item.label, counts[item.page] !== undefined ? h('span', { class: 'nav-count' + (item.page === 'update' ? ' is-alert' : ''), text: String(counts[item.page]) }) : null)),
       h('div', { class: 'nav-bottom' },
         h('div', { class: 'user-chip' }, avatar(state.user.email, 'sm'), h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: 'Administrator' }))),
         btn('Keluar', { icon: 'right-from-bracket', class: 'ghost block', onClick: logout })));
@@ -67,7 +70,7 @@ function mountAdmin() {
     document.title = meta.label + ' · Admin · Chat AI';
     renderNav();
     content.replaceChildren(h('div', { class: 'section-title' }, h('div', null, h('h2', { text: meta.label }), h('p', { text: meta.desc }))), skeletonRows(6));
-    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills, api: adminApiKeys };
+    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills, api: adminApiKeys, update: adminUpdate };
     try {
       await adminData();
       renderNav();
@@ -77,12 +80,23 @@ function mountAdmin() {
       if (current !== page) return;
       if (page === 'account') return; // dirender langsung ke content
       content.replaceChildren(head, ...[nodes].flat().filter(Boolean));
+      refreshUpdateNotice();
     } catch (error) {
       if (current !== page) return;
       content.replaceChildren(callout('danger', 'circle-exclamation', 'Gagal memuat halaman', error.message), h('div', null, btn('Coba lagi', { icon: 'rotate-right', onClick: () => show(page) })));
     }
   }
-  return { root, show };
+  /** Badge nav + banner "Pembaruan tersedia" di atas halaman admin (kecuali halaman Pembaruan). */
+  function refreshUpdateNotice() {
+    renderNav();
+    content.querySelector(':scope > .update-banner')?.remove();
+    const s = state.updateStatus;
+    if (!s?.available || current === 'update' || s.job?.status === 'running') return;
+    const head = content.querySelector(':scope > .section-title');
+    if (head && !content.querySelector('.skeleton')) head.after(updateBanner(s));
+  }
+  refreshUpdateStatus(true);
+  return { root, show, refreshUpdateNotice };
 }
 
 /* ---------- helpers */

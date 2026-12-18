@@ -47,6 +47,7 @@ Ganti isi cron menjadi:
 */5 * * * * cd /var/www/chatai && php spark chatai:alert         >> writable/logs/cron.log 2>&1
 15 2 * * *  cd /var/www/chatai && php spark chatai:backup --test >> writable/logs/cron.log 2>&1
 45 3 * * *  cd /var/www/chatai && php spark chatai:retention     >> writable/logs/cron.log 2>&1
+0 */6 * * * cd /var/www/chatai && php spark chatai:update --check >> writable/logs/cron.log 2>&1
 ```
 
 ## 5. Web server
@@ -83,6 +84,8 @@ Buka **Dashboard → Pengaturan sistem**:
 | Metrics | token untuk `/metrics` (Prometheus) | Observability |
 
 Buka **Dashboard → Model**: centang **Dapat dipilih** pada model yang boleh dipilih pengguna dan atur **Cadangan #1/#2** untuk failover otomatis.
+
+**Pembaruan berikutnya cukup dari dashboard:** isi token GitHub di **Pengaturan sistem → Pembaruan aplikasi**, pastikan folder aplikasi bisa ditulis user PHP (`chown -R www-data:www-data /var/www/chatai`), lalu buka **Dashboard → Pembaruan** dan klik **Tandai … sebagai terpasang** (karena versi ini dipasang manual). Setelah itu setiap commit baru di GitHub memunculkan notifikasi dan bisa dipasang dengan **Update sekarang**. Detail: README → *Pembaruan dari GitHub*.
 
 Untuk menjual API per token: klik **Harga** pada tiap model, lalu di **Pengaturan sistem → Layanan API** ubah **Cara penagihan API** ke **Bayar per token (saldo prabayar)**.
 

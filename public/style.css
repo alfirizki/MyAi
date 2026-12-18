@@ -870,3 +870,29 @@ button.fc-open { cursor: zoom-in; }
 .neg { color: var(--danger, #d92d20); }
 .pos { color: var(--success, #12a150); }
 .btn.muted { color: var(--text-3); }
+
+/* ---------- pembaruan aplikasi */
+.nav-link .nav-count.is-alert { background: var(--warning); color: #fff; }
+.update-banner { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; background: var(--warning-soft); border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); min-width: 0; }
+.update-banner .ub-icon { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--warning); color: #fff; }
+.update-banner .ub-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.update-banner .ub-text small { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.version-box { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+.version-box strong { overflow-wrap: anywhere; }
+.version-box code.mono { font-size: 15px; font-weight: 600; }
+.update-page .lr-icon.ok { color: var(--success); }
+.update-page .lr-icon.warn { color: var(--warning); }
+.update-page .lr-icon.bad { color: var(--danger); }
+.update-page .lr-text { min-width: 0; }
+.update-page .lr-text strong, .update-page .lr-text small { overflow-wrap: anywhere; }
+.update-page .commit-row a { color: var(--accent); text-decoration: none; }
+.job-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.job-steps li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.job-steps li > .ui-icon { color: var(--success); }
+.job-steps li.is-bad > .ui-icon { color: var(--danger); }
+.job-steps li > small { margin-left: auto; }
+.check-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.check-list li { display: flex; gap: 10px; align-items: flex-start; }
+.check-list li .ui-icon { color: var(--success); margin-top: 3px; }
+@media (max-width: 900px) { .update-page .grid.cols-2 { grid-template-columns: minmax(0, 1fr); } .update-banner { flex-wrap: wrap; } }
+.spinner.sm { width: 16px; height: 16px; border-width: 2px; }

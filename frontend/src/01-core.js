@@ -55,6 +55,7 @@ const ADMIN_ROUTES = Object.freeze({
   '/dashboard/sistem': 'system',
   '/dashboard/skill': 'skills',
   '/dashboard/api': 'api',
+  '/dashboard/pembaruan': 'update',
   '/dashboard/pengaturan-akun': 'account',
 });
 

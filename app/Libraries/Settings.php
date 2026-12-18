@@ -47,6 +47,8 @@ final class Settings
         'api.billing_mode'            => ['Cara penagihan API', 'select', 'quota', ['quota', 'credit']],
         'api.topup_min'               => ['Top up saldo minimum (Rp)', 'int', 10000],
         'api.topup_max'               => ['Top up saldo maksimum per invoice (Rp)', 'int', 10000000],
+        'update.github_token'         => ['Token GitHub untuk pembaruan (fine-grained, Contents: Read-only)', 'secret', ''],
+        'update.auto_check'           => ['Cek pembaruan otomatis (tiap 6 jam saat admin membuka dashboard)', 'bool', true],
         'alerts.webhook_url'          => ['Webhook alert (Slack/Discord/Telegram-compatible JSON)', 'secret', ''],
         'alerts.email'                => ['Email penerima alert', 'text', ''],
         'metrics.token'               => ['Token endpoint /metrics (Prometheus)', 'secret', ''],

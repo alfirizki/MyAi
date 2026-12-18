@@ -105,6 +105,11 @@ final class Dispatcher
         'admin_verify'                  => [OpsApi::class, 'verify', 'admin', 'POST'],
         'admin_alert_test'              => [OpsApi::class, 'alertTest', 'admin', 'POST'],
         'admin_readiness'               => [OpsApi::class, 'readiness', 'admin', 'POST'],
+        'admin_update_status'           => [UpdateApi::class, 'status', 'admin', 'POST'],
+        'admin_update_check'            => [UpdateApi::class, 'check', 'admin', 'POST'],
+        'admin_update_apply'            => [UpdateApi::class, 'apply', 'admin', 'POST'],
+        'admin_update_rollback'         => [UpdateApi::class, 'rollback', 'admin', 'POST'],
+        'admin_update_mark'             => [UpdateApi::class, 'mark', 'admin', 'POST'],
         'admin_skill_list'              => [AdminApi::class, 'skillList', 'admin', 'POST'],
         'admin_skill_save'              => [AdminApi::class, 'skillSave', 'admin', 'POST'],
 

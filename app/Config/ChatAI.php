@@ -43,6 +43,20 @@ class ChatAI extends BaseConfig
     /** HANYA untuk pengembangan: izinkan http:// dan host privat untuk provider. */
     public bool $allowPrivateProviderHosts = false;
 
+    /**
+     * Pembaruan aplikasi dari GitHub (Dashboard → Pembaruan, php spark chatai:update).
+     * Repo & branch sengaja hanya bisa diubah di .env (chatai.updateRepo), bukan dari dashboard.
+     * Token GitHub (read-only) diisi di Pengaturan sistem; updateToken di .env sebagai alternatif.
+     */
+    public string $updateRepo = 'alfirizki/MyAi';
+    public string $updateBranch = 'main';
+    public string $updateToken = '';
+    /** false = update hanya lewat CLI (php spark chatai:update); dashboard tetap menampilkan notifikasi. */
+    public bool $updateFromWeb = true;
+    /** Ubah HANYA untuk pengujian lokal. */
+    public string $updateApiBase = 'https://api.github.com';
+    public string $updateGitUrl = '';
+
     /** Billing. */
     public string $billingGateway = 'not-configured';
     public string $paymentWebhookSecret = '';
@@ -94,6 +108,7 @@ class ChatAI extends BaseConfig
         'research'       => [20, 300],
         'checkout'       => [10, 3600],
         'admin_ops'      => [6, 300],
+        'update_check'   => [20, 300],
         'test_email'     => [5, 600],
     ];
 }

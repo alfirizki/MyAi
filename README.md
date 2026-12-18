@@ -23,6 +23,7 @@ Semua API dipanggil lewat satu pintu, `?action=<nama>`. Kontraknya sama dengan a
 | **Layanan API AI** | Endpoint **OpenAI-compatible** `/v1/models` dan `/v1/chat/completions` (stream SSE & non-stream, input gambar untuk model vision, `temperature`/`top_p`/`stop`/`seed`/`response_format`). Pelanggan membuat **API key** (`mai-…`, hanya hash SHA-256 yang disimpan, ditampilkan sekali) di menu **API & developer**: masa berlaku, batas request/menit, batas token/bulan, dan pembatasan model per kunci. Kuota token akun & paket berlaku sama seperti chat; fitur paket **Akses API** (jumlah request/bulan). RPM & batas paralel per kunci, failover ke model cadangan, error berformat OpenAI, CORS untuk Bearer. Admin melihat dan mencabut semua kunci di `/dashboard/api`. |
 | **Harga per token & saldo API** | Admin mengisi harga jual dan harga modal per model (Rp per 1 juta token input/output) di **Dashboard → Model → Harga**. Mode **Bayar per token**: setiap workspace punya saldo prabayar; pelanggan top up lewat QRIS/transfer (atau Midtrans), saldo masuk setelah admin mengonfirmasi. Tiap request menahan perkiraan biaya maksimum, lalu memotong biaya sebenarnya (header `X-MyAI-Cost-IDR`) dan mengembalikan sisanya; request gagal dikembalikan penuh. Saldo kurang → 429 `insufficient_balance`. Model tanpa harga disembunyikan dari API. Admin melihat pendapatan, modal, dan margin per model, serta menyesuaikan saldo (bonus/koreksi/refund) dengan catatan yang tampil di riwayat saldo pelanggan. |
 | **Pratinjau** | PDF, gambar, TXT dan HTML (iframe ter-sandbox dengan CSP sendiri), serta PPTX/DOCX/XLSX dari isi jawaban. Lampiran gambar/PDF bisa dipratinjau sebelum dikirim. |
+| **Pembaruan dari GitHub** | Dashboard mengecek commit baru di repo (tiap 6 jam saat admin membuka dashboard, atau cron `chatai:update --check`) dan menampilkan **banner + badge "Pembaruan tersedia"** beserta daftar perubahan; notifikasi juga dikirim ke webhook/email alert sekali per versi baru. Tombol **Update sekarang** (konfirmasi kata sandi): maintenance → backup database → snapshot file → pasang versi baru (zip dari GitHub, atau `git fetch` + `merge --ff-only` bila instalasi berupa git clone) → `composer install` bila dependensi berubah → migrasi → selesai. Gagal di tengah jalan → file dikembalikan otomatis. `.env`, `writable/`, dan `vendor/` tidak pernah disentuh. Rollback manual dari 3 snapshot terakhir. |
 | **PWA** | Manifest, ikon, service worker (cangkang statis + halaman offline, API tidak pernah di-cache), tombol pasang aplikasi, dan notifikasi saat jawaban siap ketika tab tidak aktif. |
 | **Pembayaran manual** | **QRIS DANA** (QRIS statis diubah menjadi QRIS dinamis dengan nominal otomatis per invoice, CRC16 tervalidasi) dan **transfer bank**, kode unik 3 digit, unggah bukti bayar (gambar di-encode ulang, PDF dicek), verifikasi admin di `/dashboard/pembayaran` → paket aktif, email ke pelanggan, alert ke admin. |
 | **Billing** | Paket free/pro/business beserta entitlement (termasuk kuota gambar dan riset web). Checkout opsional **Midtrans Snap** bulanan/tahunan, notifikasi diverifikasi signature SHA512 **dan** dicek ulang ke Status API, idempoten; paket aktif/diperpanjang otomatis. Lifecycle grace → expired, edit harga/fitur paket dan penetapan paket manual dari admin. Webhook generik ber-HMAC tetap tersedia. |
@@ -148,6 +149,7 @@ Arahkan `DocumentRoot` ke `public/`. `public/.htaccess` bawaan CodeIgniter sudah
 */5 * * * * cd /var/www/chatai && php spark chatai:alert         >> writable/logs/cron.log 2>&1
 15 2 * * *  cd /var/www/chatai && php spark chatai:backup --test >> writable/logs/cron.log 2>&1
 45 3 * * *  cd /var/www/chatai && php spark chatai:retention     >> writable/logs/cron.log 2>&1
+0 */6 * * * cd /var/www/chatai && php spark chatai:update --check >> writable/logs/cron.log 2>&1
 ```
 
 `chatai:reconcile` juga menulis `writable/cron.heartbeat` (dicek oleh verifikasi). `chatai:backup --test` membuat backup lalu langsung menguji restore. Agar uji restore berupa impor penuh, buat database kosong khusus dan isi `chatai.restoreTestDatabase` di `.env`:
@@ -237,6 +239,24 @@ Nama model sama dengan nama model di dashboard (`GET /v1/models`); `auto` memaka
 
 Biaya dihitung dari usage provider: `token input × harga input + token output × harga output` (dicatat dalam mikro-rupiah, tanpa pembulatan per request). Mode **Kuota paket** (bawaan) tetap memakai kuota token dan fitur paket seperti sebelumnya; harga tetap dicatat untuk laporan.
 
+### Pembaruan dari GitHub
+
+1. **Token (repo privat):** GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*. Repository access: **Only select repositories** → repo aplikasi; Permissions → **Contents: Read-only**. Tempel di **Pengaturan sistem → Pembaruan aplikasi**, lalu Simpan (disimpan terenkripsi).
+2. Repo dan branch diatur di `.env` (`chatai.updateRepo`, `chatai.updateBranch`, bawaan `alfirizki/MyAi` / `main`). Sengaja tidak bisa diubah dari dashboard, supaya akun admin yang bocor tidak bisa memasang kode dari repo lain.
+3. **Izin file:** user PHP (mis. `www-data`) harus bisa menulis folder aplikasi. Halaman **Pembaruan → Pemeriksaan sebelum update** menunjukkan bila belum, beserta perintah `chown` yang perlu dijalankan.
+4. Buka **Dashboard → Pembaruan**. Pada instalasi pertama (dipasang manual dari zip), versi terpasang belum tercatat: klik **Update sekarang** untuk memasang versi terbaru, atau **Tandai … sebagai terpasang** bila file di server sudah sama dengan commit terbaru.
+5. Saat ada commit baru: banner muncul di semua halaman admin → **Lihat & update** → periksa daftar perubahan → **Update sekarang** → masukkan kata sandi. Kemajuan tampil langkah demi langkah; setelah selesai klik **Muat ulang halaman**.
+
+Lewat SSH (disarankan bila web server membatasi waktu permintaan, mis. Apache mod_php):
+
+```bash
+php spark chatai:update            # status + daftar perubahan, lalu tanya
+php spark chatai:update --yes      # langsung pasang
+php spark chatai:update --rollback snap-20261218T125928Z-16053c
+```
+
+Di PHP-FPM, update dari dashboard berjalan di latar (respons dikirim dulu, halaman memantau kemajuan). Rollback hanya mengembalikan file; bila update menjalankan migrasi, pulihkan juga backup database yang dibuat otomatis (`php spark chatai:restore <id> --force`, ID tertera di langkah "Backup database").
+
 ### Verifikasi setelah deploy
 
 ```bash
@@ -278,6 +298,7 @@ Rate limit default disimpan di MariaDB sehingga sudah berlaku bersama untuk bany
 Di MariaDB 10.11 + PHP 8.3, dengan provider tiruan (`tools/mock-provider.php`, mendukung streaming dan gambar):
 
 - **Layanan API `/v1`:** models, chat non-stream & stream (`include_usage`, `finish_reason`, `[DONE]`), parameter diteruskan (`user` tidak diteruskan, `max_tokens` dipangkas), alias `auto`, input gambar model vision, error 400/401/403/404/429/503 berformat OpenAI, galat 4xx provider tidak memicu failover sedangkan 5xx beralih ke cadangan, RPM, batas paralel, batas token per kunci, pembatasan model, paket tanpa akses API, layanan dinonaktifkan, pemakaian dicatat walau klien memutus stream, kunci dicabut → 401, **SDK resmi `openai` (Python)** untuk chat, stream, models, dan tipe error. UI API key (buat, tampil sekali, pakai, cabut) dan halaman admin di desktop & mobile.
+- **Pembaruan dari GitHub** (dengan server tiruan GitHub API + repo lokal): repo privat tanpa token → pesan jelas, token tersimpan terenkripsi, versi belum tercatat, deteksi commit baru (jumlah, daftar perubahan, flag migrasi), kata sandi salah ditolak, update zip (file diperbarui, migrasi jalan, `.env`/`writable`/`vendor` utuh, maintenance mati, backup + snapshot + audit), file yang dihapus di upstream ikut terhapus, rollback manual, migrasi rusak → rollback otomatis + situs tetap hidup, versi terpasang tak dikenal, update dari web dinonaktifkan, non-admin ditolak, CLI `--yes`/`--check`, mode git (fetch + ff-only + rollback). Alur browser lengkap (token → tandai versi → banner & badge → dialog → update → muat ulang) di desktop & mobile.
 - **Harga per token & saldo:** validasi harga, model tanpa harga disembunyikan, saldo kosong → 429, biaya tepat sesuai usage (non-stream & stream, header biaya), penahanan vs `max_tokens`, request gagal dan request tertahan (reconcile) dikembalikan, top up minimal, konfirmasi top up menambah saldo tepat sekali, penyesuaian admin, laporan pendapatan/margin. Alur browser lengkap (isi harga → top up → unggah bukti → konfirmasi admin → saldo terpotong oleh request API → sesuaikan saldo) di desktop & mobile.
 - **API:** semua action. Termasuk login salah dan benar, CSRF ditolak, rate limit 429, registrasi dan kebijakan kata sandi, alur 2FA (enable, login, kode replay ditolak, recovery code), kuota habis (429), entitlement paket free (share 403), undangan, ekspor dan hapus akun, sesi gugur saat akun dinonaktifkan, webhook (diproses, duplikat, tanda tangan salah), dan rekonsiliasi kunci stale.
 - **Skill & streaming:** `chat_stream` mengirim event delta lalu done; skill UI Frontend menghasilkan HTML, Presentasi menghasilkan PPTX, Gambar menghasilkan PNG, Riset jatuh ke fallback tanpa mesin pencari; skill tidak dikenal → 422.

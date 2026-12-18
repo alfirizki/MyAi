@@ -120,6 +120,8 @@ vendor/
 writable/cron.heartbeat
 writable/maintenance.flag
 writable/backups/*
+writable/update/*
+!writable/update/index.html
 !writable/backups/index.html
 writable/uploads/*
 !writable/uploads/index.html
