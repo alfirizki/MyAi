@@ -100,7 +100,8 @@ $landingData = [
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#5b4ff5">
+<meta name="theme-color" content="#e7e4df" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171513" media="(prefers-color-scheme: dark)">
 <title><?= esc($appName) ?> — <?= esc($tagline !== '' ? $tagline : 'Asisten AI untuk dokumen, riset, kode & gambar') ?></title>
 <meta name="description" content="<?= esc($tagline !== '' ? $appName . ': ' . $tagline : $appName . ': chat AI berbahasa Indonesia yang membuat presentasi, dokumen Office, riset bersumber, kode frontend & backend, analisis file dan gambar.') ?>">
 <meta property="og:title" content="<?= esc($appName) ?>">
@@ -109,6 +110,7 @@ $landingData = [
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/fontawesome/css/fontawesome.min.css?v=6.7.2">
 <link rel="stylesheet" href="/assets/fontawesome/css/solid.min.css?v=6.7.2">
 <link rel="stylesheet" href="/landing.css?v=<?= $v('landing.css') ?>">
@@ -125,7 +127,7 @@ $landingData = [
       <a class="only-mobile" href="/auth">Masuk</a>
     </nav>
     <div class="nav-cta">
-      <a class="btn ghost" href="/auth">Masuk</a>
+      <a class="btn line" href="/auth">Masuk</a>
       <?php if ($registrationOpen): ?><a class="btn primary" href="/auth/daftar">Daftar gratis</a><?php endif ?>
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Buka menu"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
     </div>
@@ -134,15 +136,13 @@ $landingData = [
 
 <main id="isi">
   <section class="hero">
-    <div class="hero-glow" aria-hidden="true"></div>
     <div class="wrap hero-grid">
-      <div class="hero-copy reveal">
-        <span class="eyebrow"><i class="fa-solid fa-bolt" aria-hidden="true"></i> <?= count($skills) ?: 7 ?> skill AI<?= $models ? ' · ' . count($models) . ' model' : '' ?> dalam satu ruang kerja</span>
-        <h1><?= $tagline !== '' ? esc($headline) : 'Asisten AI yang <em>menyelesaikan pekerjaan</em>, bukan sekadar menjawab.' ?></h1>
-        <p class="lead">Minta presentasi PPTX, surat & laporan Word, tabel Excel, riset bersumber, kode UI dan backend, analisis PDF hasil scan, hingga gambar — langsung dari satu percakapan berbahasa Indonesia.</p>
+      <div class="hero-copy">
+        <h1><?= esc($headline) ?></h1>
+        <p class="lead">Minta presentasi PPTX, surat dan laporan Word, tabel Excel, riset bersumber, kode UI dan backend, analisis PDF hasil scan, hingga gambar. Semuanya dari satu percakapan berbahasa Indonesia.</p>
         <div class="hero-cta">
           <a class="btn primary lg" href="<?= $cta ?>"><?= $registrationOpen ? 'Mulai gratis' : 'Masuk ke aplikasi' ?> <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
-          <a class="btn ghost lg" href="#fitur">Lihat fitur</a>
+          <a class="btn line lg" href="#fitur">Lihat fitur</a>
         </div>
         <ul class="trust">
           <li><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> 2FA & audit log</li>
@@ -150,7 +150,9 @@ $landingData = [
           <li><i class="fa-solid fa-users" aria-hidden="true"></i> Workspace tim</li>
         </ul>
       </div>
-      <div class="hero-demo reveal">
+      <div class="hero-art">
+        <div class="sheet slide" aria-hidden="true"><b></b><i></i><i></i><i></i><span class="chart"><em></em><em></em><em></em><em></em></span><small>strategi-q1.pptx</small></div>
+        <div class="sheet grid" aria-hidden="true"><span class="cells"><?= str_repeat('<i></i>', 24) ?></span><small>ringkasan.xlsx</small></div>
         <div class="demo-window" id="demo" aria-label="Contoh percakapan" role="img">
           <div class="demo-bar"><i></i><i></i><i></i><span id="demo-title">Percakapan baru</span><span class="demo-model" id="demo-model"><i class="fa-solid fa-microchip" aria-hidden="true"></i> <?= esc($models[0]['name'] ?? 'Model otomatis') ?></span></div>
           <div class="demo-body" id="demo-body">
@@ -173,19 +175,18 @@ $landingData = [
       </div>
     </div>
     <div class="wrap">
-      <dl class="stats reveal">
-        <div><dt>Skill AI</dt><dd data-count="<?= count($skills) ?>"><?= count($skills) ?></dd></div>
-        <div><dt>Model AI</dt><dd data-count="<?= count($models) ?>"><?= count($models) ?></dd></div>
-        <div><dt>Format file</dt><dd data-count="<?= count($formats) + 1 ?>"><?= count($formats) + 1 ?></dd></div>
+      <dl class="stats">
+        <div><dt>Skill AI</dt><dd><?= count($skills) ?></dd></div>
+        <div><dt>Model AI</dt><dd><?= count($models) ?></dd></div>
+        <div><dt>Format file</dt><dd><?= count($formats) + 1 ?></dd></div>
         <div><dt>Mulai dari</dt><dd><?= $minPrice ? $fmtRp($minPrice) : 'Gratis' ?></dd></div>
       </dl>
     </div>
   </section>
 
-  <section class="section" id="fitur">
+  <section class="band paper" id="fitur">
     <div class="wrap">
-      <div class="section-head reveal">
-        <span class="eyebrow">Fitur</span>
+      <div class="head">
         <h2>Semua yang dibutuhkan untuk bekerja dengan AI</h2>
         <p>Pilih topik untuk melihat apa yang bisa dilakukan <?= esc($appName) ?>.</p>
       </div>
@@ -236,8 +237,8 @@ $landingData = [
           ]],
       ];
       ?>
-      <div class="tabs reveal" data-tabs>
-        <div class="tab-list" role="tablist" aria-label="Kategori fitur">
+      <div class="tabs" data-tabs>
+        <div class="tab-list" role="tablist" aria-label="Kategori fitur" aria-orientation="vertical">
           <?php foreach ($tabs as $i => [$id, $icon, $label]): ?>
           <button type="button" role="tab" id="tab-<?= $id ?>" aria-controls="panel-<?= $id ?>" aria-selected="<?= $i === 0 ? 'true' : 'false' ?>" tabindex="<?= $i === 0 ? '0' : '-1' ?>"><i class="fa-solid fa-<?= $icon ?>" aria-hidden="true"></i> <?= esc($label) ?></button>
           <?php endforeach ?>
@@ -245,11 +246,10 @@ $landingData = [
         <?php foreach ($tabs as $i => [$id, $icon, $label, $title, $desc, $points]): ?>
         <div class="tab-panel" role="tabpanel" id="panel-<?= $id ?>" aria-labelledby="tab-<?= $id ?>"<?= $i === 0 ? '' : ' hidden' ?>>
           <div class="panel-copy">
-            <span class="panel-ic"><i class="fa-solid fa-<?= $icon ?>" aria-hidden="true"></i></span>
             <h3><?= esc($title) ?></h3>
             <p><?= esc($desc) ?></p>
             <ul class="checks">
-              <?php foreach ($points as $pt): ?><li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> <?= esc($pt) ?></li><?php endforeach ?>
+              <?php foreach ($points as $pt): ?><li><?= esc($pt) ?></li><?php endforeach ?>
             </ul>
           </div>
           <div class="panel-visual" aria-hidden="true">
@@ -280,16 +280,15 @@ $landingData = [
   </section>
 
   <?php if ($skills): ?>
-  <section class="section alt" id="skill">
+  <section class="band" id="skill">
     <div class="wrap">
-      <div class="section-head reveal">
-        <span class="eyebrow">Skill AI</span>
+      <div class="head split">
         <h2>Satu asisten, keahlian spesialis</h2>
-        <p>Cukup tulis kebutuhan Anda — skill, format file, dan kemampuan (riset web, pembuatan gambar) dipilih otomatis. Klik kartu untuk melihat contohnya.</p>
+        <p>Cukup tulis kebutuhan Anda. Skill, format file, dan kemampuan (riset web, pembuatan gambar) dipilih otomatis. Klik skill untuk melihat contohnya di atas.</p>
       </div>
       <div class="skill-grid">
         <?php foreach ($skills as $i => $s): ?>
-        <button type="button" class="skill reveal" data-demo="<?= $i ?>">
+        <button type="button" class="skill" data-demo="<?= $i ?>">
           <span class="skill-ic"><i class="fa-solid fa-<?= esc(preg_replace('/[^a-z0-9-]/', '', $s['icon'] ?: 'wand-magic-sparkles'), 'attr') ?>" aria-hidden="true"></i></span>
           <h3><?= esc($s['name']) ?></h3>
           <p><?= esc($s['description']) ?></p>
@@ -309,14 +308,13 @@ $landingData = [
   <?php endif ?>
 
   <?php if ($models): ?>
-  <section class="section" id="model">
+  <section class="band paper" id="model">
     <div class="wrap">
-      <div class="section-head reveal">
-        <span class="eyebrow">Model AI</span>
+      <div class="head split">
         <h2>Model yang tersedia</h2>
         <p><?php if ($choicePlans): ?>Paket <?= esc(implode(', ', $choicePlans)) ?> dapat memilih model sendiri. Paket lain memakai model otomatis yang ditandai di bawah.<?php else: ?>Model dipilih otomatis untuk setiap percakapan.<?php endif ?><?php if ($priced): ?> Tarif dalam rupiah per 1 juta token.<?php endif ?></p>
       </div>
-      <div class="model-tools reveal">
+      <div class="model-tools">
         <div class="seg" role="group" aria-label="Saring model">
           <button type="button" class="is-active" data-filter="all">Semua</button>
           <button type="button" data-filter="vision"><i class="fa-solid fa-eye" aria-hidden="true"></i> Bisa membaca gambar</button>
@@ -324,50 +322,47 @@ $landingData = [
         </div>
         <label class="search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="model-search" placeholder="Cari model…" aria-label="Cari model"></label>
       </div>
-      <div class="model-grid reveal" id="model-grid">
-        <?php foreach ($models as $i => $m): ?>
-        <article class="model-card" data-name="<?= esc(strtolower($m['name']), 'attr') ?>" data-vision="<?= $m['vision'] ? '1' : '0' ?>" data-price="<?= $m['input'] === null && $m['output'] === null ? '' : esc((string) (($m['input'] ?? 0) + ($m['output'] ?? 0)), 'attr') ?>" data-order="<?= $i ?>">
-          <div class="model-head"><span class="model-ic"><i class="fa-solid fa-microchip" aria-hidden="true"></i></span><h3><?= esc($m['name']) ?></h3></div>
-          <div class="model-badges">
-            <?php if ($m['is_default']): ?><span class="badge accent">Model otomatis</span><?php endif ?>
-            <?php if ($m['vision']): ?><span class="badge"><i class="fa-solid fa-eye" aria-hidden="true"></i> Gambar</span><?php endif ?>
-          </div>
-          <?php if ($m['input'] !== null || $m['output'] !== null): ?>
-          <dl class="model-price">
-            <div><dt>Input</dt><dd><?= $m['input'] === null ? '—' : $fmtRp($m['input']) ?></dd></div>
-            <div><dt>Output</dt><dd><?= $m['output'] === null ? '—' : $fmtRp($m['output']) ?></dd></div>
-          </dl>
-          <small class="muted">per 1 juta token</small>
-          <?php else: ?>
-          <p class="muted small">Termasuk kuota token paket</p>
-          <?php endif ?>
-        </article>
-        <?php endforeach ?>
-        <p class="empty" id="model-empty" hidden>Tidak ada model yang cocok.</p>
+      <div class="table-wrap">
+        <table class="ruled models stack">
+          <thead><tr><th scope="col">Model</th><th scope="col">Kemampuan</th><th scope="col" class="num">Input / 1 jt token</th><th scope="col" class="num">Output / 1 jt token</th></tr></thead>
+          <tbody id="model-grid">
+            <?php foreach ($models as $i => $m): ?>
+            <tr class="model-card" data-name="<?= esc(strtolower($m['name']), 'attr') ?>" data-vision="<?= $m['vision'] ? '1' : '0' ?>" data-price="<?= $m['input'] === null && $m['output'] === null ? '' : esc((string) (($m['input'] ?? 0) + ($m['output'] ?? 0)), 'attr') ?>" data-order="<?= $i ?>">
+              <th scope="row" data-l="Model"><?= esc($m['name']) ?><?php if ($m['is_default']): ?> <span class="badge accent">Model otomatis</span><?php endif ?></th>
+              <td data-l="Kemampuan"><?= $m['vision'] ? '<i class="fa-solid fa-eye" aria-hidden="true"></i> Teks & gambar' : 'Teks' ?></td>
+              <?php if ($m['input'] !== null || $m['output'] !== null): ?>
+              <td class="num" data-l="Input"><?= $m['input'] === null ? '—' : $fmtRp($m['input']) ?></td>
+              <td class="num" data-l="Output"><?= $m['output'] === null ? '—' : $fmtRp($m['output']) ?></td>
+              <?php else: ?>
+              <td class="num muted" data-l="Tarif" colspan="2">Termasuk kuota token paket</td>
+              <?php endif ?>
+            </tr>
+            <?php endforeach ?>
+            <tr id="model-empty" hidden><td colspan="4" class="muted">Tidak ada model yang cocok.</td></tr>
+          </tbody>
+        </table>
       </div>
 
       <?php if ($priced): ?>
-      <div class="calc reveal" id="calc">
+      <div class="calc" id="calc">
         <div class="calc-copy">
-          <span class="eyebrow"><i class="fa-solid fa-calculator" aria-hidden="true"></i> Kalkulator biaya</span>
           <h3>Perkirakan biaya token Anda</h3>
           <p><?= $billingMode === 'credit' ? 'Pemakaian API dibayar per token dari saldo prabayar.' : 'Perkiraan biaya berdasarkan tarif token per model.' ?> Geser untuk menyesuaikan pemakaian.</p>
+          <div class="calc-result" aria-live="polite">
+            <div><small>Per bulan</small><strong id="calc-month">—</strong></div>
+            <div><small>Per permintaan</small><strong id="calc-one">—</strong></div>
+            <div><small>Token per bulan</small><strong id="calc-tokens">—</strong></div>
+          </div>
         </div>
         <form class="calc-form" id="calc-form">
-          <label>Model
-            <select id="calc-model">
-              <?php foreach ($priced as $m): ?><option value="<?= esc($m['name'], 'attr') ?>"><?= esc($m['name']) ?></option><?php endforeach ?>
-            </select>
-          </label>
-          <label>Token input per permintaan <output id="calc-in-v">1.000</output><input type="range" id="calc-in" min="100" max="20000" step="100" value="1000"></label>
-          <label>Token output per permintaan <output id="calc-out-v">500</output><input type="range" id="calc-out" min="50" max="8000" step="50" value="500"></label>
-          <label>Permintaan per bulan <output id="calc-n-v">1.000</output><input type="range" id="calc-n" min="10" max="50000" step="10" value="1000"></label>
-          <div class="calc-result" aria-live="polite">
-            <div><small>Per permintaan</small><strong id="calc-one">—</strong></div>
-            <div><small>Per bulan</small><strong id="calc-month">—</strong></div>
-            <div><small>Total token/bulan</small><strong id="calc-tokens">—</strong></div>
-          </div>
-          <small class="muted">Perkiraan. Biaya sebenarnya mengikuti jumlah token yang dilaporkan model.</small>
+          <label for="calc-model">Model</label>
+          <select id="calc-model">
+            <?php foreach ($priced as $m): ?><option value="<?= esc($m['name'], 'attr') ?>"><?= esc($m['name']) ?></option><?php endforeach ?>
+          </select>
+          <label for="calc-in">Token input per permintaan <output id="calc-in-v">1.000</output></label><input type="range" id="calc-in" min="100" max="20000" step="100" value="1000">
+          <label for="calc-out">Token output per permintaan <output id="calc-out-v">500</output></label><input type="range" id="calc-out" min="50" max="8000" step="50" value="500">
+          <label for="calc-n">Permintaan per bulan <output id="calc-n-v">1.000</output></label><input type="range" id="calc-n" min="10" max="50000" step="10" value="1000">
+          <small>Perkiraan. Biaya sebenarnya mengikuti jumlah token yang dilaporkan model.</small>
         </form>
       </div>
       <?php endif ?>
@@ -376,29 +371,33 @@ $landingData = [
   <?php endif ?>
 
   <?php if ($plans): ?>
-  <section class="section alt" id="harga">
+  <section class="band" id="harga">
     <div class="wrap">
-      <div class="section-head reveal">
-        <span class="eyebrow">Harga</span>
+      <div class="head split">
         <h2>Mulai gratis, tingkatkan kapan saja</h2>
-        <p>Harga dan kuota sesuai paket yang berlaku saat ini.</p>
-        <?php if ($yearlyDiscount > 0): ?>
-        <div class="seg billing-toggle" role="group" aria-label="Periode pembayaran">
-          <button type="button" class="is-active" data-period="month">Bulanan</button>
-          <button type="button" data-period="year">Tahunan <span class="save">hemat <?= $yearlyDiscount ?>%</span></button>
+        <div>
+          <p>Harga dan kuota sesuai paket yang berlaku saat ini.</p>
+          <?php if ($yearlyDiscount > 0): ?>
+          <div class="seg billing-toggle" role="group" aria-label="Periode pembayaran">
+            <button type="button" class="is-active" data-period="month">Bulanan</button>
+            <button type="button" data-period="year">Tahunan <span class="save">hemat <?= $yearlyDiscount ?>%</span></button>
+          </div>
+          <?php endif ?>
         </div>
-        <?php endif ?>
       </div>
       <div class="plan-grid">
         <?php foreach ($plans as $p): $year = (int) round($p['price_minor'] * 12 * (100 - min(50, $yearlyDiscount)) / 100); ?>
-        <article class="plan reveal<?= $p['code'] === $featured ? ' featured' : '' ?>">
-          <?php if ($p['code'] === $featured): ?><span class="ribbon">Paling populer</span><?php endif ?>
-          <h3><?= esc($p['name']) ?></h3>
+        <article class="plan<?= $p['code'] === $featured ? ' featured' : '' ?>">
+          <div class="plan-top">
+            <h3><?= esc($p['name']) ?></h3>
+            <?php if ($p['code'] === $featured): ?><span class="ribbon">Paling populer</span><?php endif ?>
+          </div>
           <p class="plan-desc"><?= esc((string) ($p['description'] ?? '')) ?></p>
           <p class="price" data-month="<?= $p['price_minor'] ?>" data-year="<?= $year ?>">
-            <?php if ($p['price_minor'] > 0): ?><span class="amount"><?= $fmtRp($p['price_minor']) ?></span><small class="per">/bulan</small><?php else: ?>Gratis<?php endif ?>
+            <?php if ($p['price_minor'] > 0): ?><span class="amount"><?= $fmtRp($p['price_minor']) ?></span><small class="per">/bulan</small><?php else: ?><span class="amount">Gratis</span><?php endif ?>
           </p>
           <?php if ($p['price_minor'] > 0 && $yearlyDiscount > 0): ?><p class="price-note" data-year-note="<?= esc($fmtRp($year), 'attr') ?>" hidden></p><?php endif ?>
+          <a class="btn <?= $p['code'] === $featured ? 'primary' : 'line' ?> block" href="<?= $cta ?>"><?= $p['price_minor'] > 0 ? 'Pilih ' . esc($p['name']) : 'Mulai gratis' ?></a>
           <ul>
             <?php foreach ($p['features'] as $f): $t = $featureText($f); if ($t === '') { continue; } ?>
             <li><i class="fa-solid fa-check" aria-hidden="true"></i> <?= esc($t) ?></li>
@@ -407,15 +406,14 @@ $landingData = [
             <li class="off"><i class="fa-solid fa-xmark" aria-hidden="true"></i> <?= esc($featureLabels[$f['feature_key']] ?? $f['feature_key']) ?></li>
             <?php endforeach ?>
           </ul>
-          <a class="btn <?= $p['code'] === $featured ? 'primary' : 'ghost' ?>" href="<?= $cta ?>"><?= $p['price_minor'] > 0 ? 'Pilih ' . esc($p['name']) : 'Mulai gratis' ?></a>
         </article>
         <?php endforeach ?>
       </div>
 
-      <details class="compare reveal">
+      <details class="compare">
         <summary>Bandingkan semua fitur paket</summary>
         <div class="table-wrap">
-          <table>
+          <table class="ruled">
             <thead><tr><th scope="col">Fitur</th><?php foreach ($plans as $p): ?><th scope="col"><?= esc($p['name']) ?></th><?php endforeach ?></tr></thead>
             <tbody>
               <?php foreach ($featureOrder as $key): $has = false; foreach ($plans as $p) { foreach ($p['features'] as $f) { if ($f['feature_key'] === $key) { $has = true; } } } if (! $has) { continue; } ?>
@@ -431,17 +429,16 @@ $landingData = [
       </details>
 
       <?php if ($packs): ?>
-      <div class="packs reveal">
+      <div class="packs">
         <div class="packs-head">
-          <h3><i class="fa-solid fa-coins" aria-hidden="true"></i> Paket token tambahan</h3>
-          <p>Kuota bulanan habis? Beli token tambahan dari Toko — dipakai otomatis setelah kuota paket habis.</p>
+          <h3>Paket token tambahan</h3>
+          <p>Kuota bulanan habis? Beli token tambahan dari Toko. Token dipakai otomatis setelah kuota paket habis.</p>
         </div>
         <div class="pack-grid">
           <?php foreach ($packs as $pk): ?>
           <article class="pack<?= $pk['highlight'] ? ' featured' : '' ?>">
-            <?php if ($pk['highlight']): ?><span class="ribbon sm">Terlaris</span><?php endif ?>
             <strong class="pack-tokens"><?= $fmtCompact($pk['tokens']) ?> <small>token</small></strong>
-            <span class="pack-name"><?= esc($pk['name']) ?></span>
+            <span class="pack-name"><?= esc($pk['name']) ?><?php if ($pk['highlight']): ?> <span class="badge accent">Terlaris</span><?php endif ?></span>
             <span class="pack-price"><?= $fmtRp($pk['price_minor']) ?></span>
             <small class="muted"><?= $fmtRp(round($pk['price_minor'] / max(1, $pk['tokens'] / 1000))) ?> per 1.000 token · <?= $pk['valid_days'] ? 'berlaku ' . $pk['valid_days'] . ' hari' : 'tidak kedaluwarsa' ?></small>
           </article>
@@ -453,27 +450,32 @@ $landingData = [
   </section>
   <?php endif ?>
 
-  <section class="section" id="faq">
-    <div class="wrap narrow">
-      <div class="section-head reveal"><span class="eyebrow">FAQ</span><h2>Pertanyaan umum</h2></div>
+  <section class="band paper" id="faq">
+    <div class="wrap faq-grid">
+      <div class="head">
+        <h2>Pertanyaan umum</h2>
+        <p>Belum terjawab? <?= $supportEmail !== '' ? 'Kirim email ke <a href="mailto:' . esc($supportEmail, 'attr') . '">' . esc($supportEmail) . '</a> atau buat' : 'Buat' ?> tiket dari menu Bantuan setelah masuk.</p>
+      </div>
       <div class="faq">
-        <details class="reveal"><summary>Apakah data dan file saya aman?</summary><p>Lampiran disimpan di luar folder publik, diperiksa terhadap makro, path traversal, zip bomb dan JavaScript PDF. Akses dibatasi per akun dan workspace, dan semua tindakan penting tercatat di audit log.</p></details>
-        <details class="reveal"><summary>Model AI apa yang dipakai?</summary><p><?= $models ? 'Saat ini tersedia ' . esc(implode(', ', array_column($models, 'name'))) . '. ' : '' ?><?= $choicePlans ? 'Paket ' . esc(implode(', ', $choicePlans)) . ' dapat memilih model untuk setiap percakapan; paket lain memakai model otomatis.' : 'Model dipilih otomatis.' ?></p></details>
-        <details class="reveal"><summary>Format file apa yang bisa dibuat?</summary><p>DOCX, XLSX, PPTX, PDF, TXT, HTML (untuk desain UI, dapat dipratinjau), dan gambar PNG dari skill Gambar.</p></details>
-        <details class="reveal"><summary>File apa yang bisa dilampirkan?</summary><p>PDF (termasuk hasil scan), Word, Excel, PowerPoint, dan gambar JPG/PNG/WebP/GIF/BMP/AVIF hingga 10 MB per file.</p></details>
-        <details class="reveal"><summary>Apa yang terjadi bila kuota token habis?</summary><p>Beli paket token tambahan di menu Toko — token dipakai otomatis setelah kuota bulanan habis — atau tingkatkan paket. Kuota bulanan direset setiap awal bulan.</p></details>
-        <?php if ($apiEnabled): ?><details class="reveal"><summary>Apakah tersedia API untuk developer?</summary><p>Ya. Endpoint kompatibel OpenAI di <code><?= esc(rtrim(base_url('v1'), '/')) ?></code><?= $apiPlans ? ', tersedia di paket ' . esc(implode(', ', $apiPlans)) : '' ?>.<?= $billingMode === 'credit' ? ' Pemakaian API dibayar per token dari saldo prabayar.' : '' ?></p></details><?php endif ?>
-        <details class="reveal"><summary>Bisakah dipakai bersama tim?</summary><p>Bisa. Buat workspace, undang anggota lewat email, dan atur peran owner/admin/anggota. Kuota mengikuti paket workspace.</p></details>
-        <details class="reveal"><summary>Bagaimana cara pembayarannya?</summary><p>Melalui <?= esc($payText) ?>. Paket atau token aktif setelah pembayaran dikonfirmasi, dan kwitansi PDF bisa diunduh setelah lunas.</p></details>
-        <details class="reveal"><summary>Bisa dipasang di ponsel?</summary><p>Bisa. Buka aplikasi di browser ponsel lalu pilih “Tambahkan ke layar utama” / “Pasang aplikasi”.</p></details>
+        <details><summary>Apakah data dan file saya aman?</summary><p>Lampiran disimpan di luar folder publik, diperiksa terhadap makro, path traversal, zip bomb dan JavaScript PDF. Akses dibatasi per akun dan workspace, dan semua tindakan penting tercatat di audit log.</p></details>
+        <details><summary>Model AI apa yang dipakai?</summary><p><?= $models ? 'Saat ini tersedia ' . esc(implode(', ', array_column($models, 'name'))) . '. ' : '' ?><?= $choicePlans ? 'Paket ' . esc(implode(', ', $choicePlans)) . ' dapat memilih model untuk setiap percakapan; paket lain memakai model otomatis.' : 'Model dipilih otomatis.' ?></p></details>
+        <details><summary>Format file apa yang bisa dibuat?</summary><p>DOCX, XLSX, PPTX, PDF, TXT, HTML (untuk desain UI, dapat dipratinjau), dan gambar PNG dari skill Gambar.</p></details>
+        <details><summary>File apa yang bisa dilampirkan?</summary><p>PDF (termasuk hasil scan), Word, Excel, PowerPoint, dan gambar JPG/PNG/WebP/GIF/BMP/AVIF hingga 10 MB per file.</p></details>
+        <details><summary>Apa yang terjadi bila kuota token habis?</summary><p>Beli paket token tambahan di menu Toko (dipakai otomatis setelah kuota bulanan habis) atau tingkatkan paket. Kuota bulanan direset setiap awal bulan.</p></details>
+        <?php if ($apiEnabled): ?><details><summary>Apakah tersedia API untuk developer?</summary><p>Ya. Endpoint kompatibel OpenAI di <code><?= esc(rtrim(base_url('v1'), '/')) ?></code><?= $apiPlans ? ', tersedia di paket ' . esc(implode(', ', $apiPlans)) : '' ?>.<?= $billingMode === 'credit' ? ' Pemakaian API dibayar per token dari saldo prabayar.' : '' ?></p></details><?php endif ?>
+        <details><summary>Bisakah dipakai bersama tim?</summary><p>Bisa. Buat workspace, undang anggota lewat email, dan atur peran owner/admin/anggota. Kuota mengikuti paket workspace.</p></details>
+        <details><summary>Bagaimana cara pembayarannya?</summary><p>Melalui <?= esc($payText) ?>. Paket atau token aktif setelah pembayaran dikonfirmasi, dan kwitansi PDF bisa diunduh setelah lunas.</p></details>
+        <details><summary>Bisa dipasang di ponsel?</summary><p>Bisa. Buka aplikasi di browser ponsel lalu pilih “Tambahkan ke layar utama” atau “Pasang aplikasi”.</p></details>
       </div>
     </div>
   </section>
 
   <section class="final-cta">
-    <div class="wrap">
-      <h2>Siap mempercepat pekerjaan Anda?</h2>
-      <p>Buat akun dalam satu menit. Tidak perlu kartu kredit.</p>
+    <div class="wrap final-inner">
+      <div>
+        <h2>Siap mempercepat pekerjaan Anda?</h2>
+        <p>Buat akun dalam satu menit. Tidak perlu kartu kredit.</p>
+      </div>
       <a class="btn light lg" href="<?= $cta ?>"><?= $registrationOpen ? 'Daftar gratis' : 'Masuk' ?> <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
     </div>
   </section>
@@ -482,8 +484,8 @@ $landingData = [
 <footer class="footer">
   <div class="wrap footer-inner">
     <span class="brand small"><span class="mark"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><?= esc($appName) ?> <span class="ver">v<?= esc($version) ?></span></span>
-    <span>© <?= date('Y') ?> <?= esc($appName) ?><?php if ($supportEmail !== ''): ?> · <a href="mailto:<?= esc($supportEmail, 'attr') ?>"><?= esc($supportEmail) ?></a><?php endif ?></span>
     <nav aria-label="Tautan"><a href="/syarat">Syarat</a><a href="/privasi">Privasi</a><a href="/refund">Refund</a><a href="/status">Status</a><a href="/auth">Masuk</a><?php if ($registrationOpen): ?><a href="/auth/daftar">Daftar</a><?php endif ?></nav>
+    <span class="copy">© <?= date('Y') ?> <?= esc($appName) ?><?php if ($supportEmail !== ''): ?> · <a href="mailto:<?= esc($supportEmail, 'attr') ?>"><?= esc($supportEmail) ?></a><?php endif ?></span>
   </div>
 </footer>
 <button type="button" class="to-top" id="to-top" aria-label="Kembali ke atas" hidden><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>

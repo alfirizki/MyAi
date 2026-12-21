@@ -22,9 +22,11 @@ $fmtDate = static function (?string $utc): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#5b4ff5">
+<meta name="theme-color" content="#e7e4df" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171513" media="(prefers-color-scheme: dark)">
 <title><?= esc($title) ?> — <?= esc($appName) ?></title>
 <link rel="icon" href="/favicon.ico">
+<link rel="preload" href="/assets/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/fontawesome/css/fontawesome.min.css?v=6.7.2">
 <link rel="stylesheet" href="/assets/fontawesome/css/solid.min.css?v=6.7.2">
 <link rel="stylesheet" href="/landing.css?v=<?= $v('landing.css') ?>">
@@ -34,7 +36,7 @@ $fmtDate = static function (?string $utc): string {
   <div class="wrap nav-inner">
     <a class="brand" href="/"><span class="mark"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><?= esc($appName) ?></a>
     <div class="nav-cta">
-      <a class="btn ghost" href="/auth">Masuk</a>
+      <a class="btn line" href="/auth">Masuk</a>
       <?php if ($registrationOpen): ?><a class="btn primary" href="/auth/daftar">Daftar</a><?php endif ?>
     </div>
   </div>

@@ -4,6 +4,12 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.16.0] - 2026-12-24
+
+- **Desain baru halaman publik** (landing page, `/syarat`, `/privasi`, `/refund`, `/status`): gaya "kantor perencanaan" dengan dasar warna batu, tinta hitam, dan aksen bata; tata letak bergaris seperti tabel; huruf Schibsted Grotesk yang disimpan sendiri di `public/assets/fonts/` (lisensi OFL, tanpa CDN, aman untuk CSP).
+- Landing page: hero dengan jendela demo chat besar, baris angka (skill, model, format, harga mulai), fitur dalam daftar tab vertikal, skill dalam grid bergaris, **daftar model menjadi tabel** (bisa disaring, dicari, diurutkan termurah; di ponsel menjadi baris berlabel), kalkulator biaya, harga dengan paket unggulan berlatar gelap, FAQ dua kolom, CTA akhir dan footer penuh.
+- Semua konten langsung tampil saat dibuka (tanpa animasi muncul saat digulir); mode gelap mengikuti perangkat; mendukung `prefers-reduced-motion` dan mode kontras tinggi.
+
 ## [1.15.0] - 2026-12-23
 
 - **Nama model kustom**: admin bisa mengganti nama setiap model (ikon pensil di Dashboard → Model). Pelanggan hanya melihat nama ini di chat, riwayat, landing page, dan API `/v1` (sebagai ID model); ID asli provider disembunyikan dan hanya tampil untuk admin. Nama harus unik; kosongkan untuk kembali ke ID provider. Model baru dari sinkronisasi yang ID-nya bentrok dengan nama yang sudah ada diberi akhiran nama provider.

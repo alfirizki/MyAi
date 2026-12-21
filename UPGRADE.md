@@ -55,6 +55,8 @@ Catatan versi 1.13.0: jalankan `php spark migrate --all` (migrasi `000018`). Unt
 
 Catatan versi 1.14.0: jalankan `php spark migrate --all` (migrasi `000019`). Halaman `/syarat`, `/privasi`, `/refund`, dan `/status` langsung aktif; tinjau teks legalnya. Model embedding/gambar dari provider perlu diubah jenisnya di **Dashboard → Model** dan dicentang **Dapat dipilih** agar muncul di API. Opsional: Turnstile, referral, dan PPN di Pengaturan sistem (README → *Layanan pelanggan*). Bila memakai Cloudflare Turnstile, CSP otomatis mengizinkan `challenges.cloudflare.com`.
 
+Catatan versi 1.16.0: hanya tampilan (tanpa migrasi). Pastikan folder baru `public/assets/fonts/` ikut tersalin; bila memakai CDN/cache di depan server, bersihkan cache `landing.css`.
+
 Catatan versi 1.15.0: tidak ada migrasi. Halaman masuk kini `https://domain/auth` (daftar: `/auth/daftar`); `/masuk` & `/daftar` lama otomatis dialihkan, jadi bookmark dan tautan lama tetap jalan. Untuk menyembunyikan nama provider, buka **Dashboard → Model** dan klik ikon pensil di tiap model. Bila sudah ada pelanggan API, beri tahu mereka nama model baru (atau sarankan `"model": "auto"`), karena nama lama tidak berlaku lagi setelah diganti.
 
 ### Merilis versi baru
