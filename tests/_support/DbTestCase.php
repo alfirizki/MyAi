@@ -35,6 +35,7 @@ abstract class DbTestCase extends CIUnitTestCase
             self::$seeded[static::class] = true;
         }
         Settings::flush();
+        \App\Libraries\Entitlements::flush();
         Mailer::$outbox = null;
     }
 

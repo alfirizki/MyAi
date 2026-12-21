@@ -121,6 +121,7 @@ class ChatApi extends BaseApi
             $meta = $m['meta_json'] ? json_decode($m['meta_json'], true) : null;
             $m['sources'] = $meta['sources'] ?? [];
             $m['stopped'] = ! empty($meta['stopped']);
+            $m['research_error'] = self::researchNote($meta['research_error'] ?? null, $user);
             $m['feedback'] = $m['feedback'] === null ? 0 : (int) $m['feedback'];
             $m['skill'] = $m['skill_code'];
             unset($m['meta_json'], $m['skill_code']);
@@ -417,10 +418,12 @@ class ChatApi extends BaseApi
 
         // Skill & format otomatis dari isi pesan (formulir tidak lagi menampilkan pilihan skill/format).
         $autoSkill = false;
+        $researchBlocked = null;
         if (! $skill && ! array_key_exists('skill', $this->input) && ! ($reuse && ! $editId)) {
             $routed = \App\Libraries\SkillRouter::route($text, (bool) $attachments, $wsId);
             $skill = $routed['skill'];
             $autoSkill = $skill !== null;
+            $researchBlocked = $routed['research_blocked'] ?? null;
             if (! array_key_exists('document_format', $this->input) || $this->input['document_format'] === '') {
                 $format = $routed['format'];
             }
@@ -470,6 +473,9 @@ class ChatApi extends BaseApi
         $ctx['editText'] = $editId ? $text : null;
         $ctx['autoSkill'] = $autoSkill;
         $ctx['sources'] = [];
+        if ($researchBlocked !== null) {
+            $ctx['research_error'] = $researchBlocked;
+        }
         if ($capability === 'image') {
             $ctx['usageId'] = null;
 
@@ -522,6 +528,9 @@ class ChatApi extends BaseApi
             } catch (\Throwable $e) {
                 log_message('warning', '[research] {e}', ['e' => $e->getMessage()]);
                 $ctx['research_error'] = $e->getMessage();
+            }
+            if (! $ctx['sources'] && ! isset($ctx['research_error'])) {
+                $ctx['research_error'] = Research::configured() ? 'Tidak ada hasil pencarian web untuk pertanyaan ini.' : 'Mesin pencari belum diatur admin.';
             }
             $userText = ($ctx['sources'] ? Research::context($ctx['sources']) . "\n\n---\nPertanyaan: " : "(Pencarian web tidak tersedia saat ini.)\n\nPertanyaan: ") . $userText;
         }
@@ -719,8 +728,21 @@ class ChatApi extends BaseApi
         $fresh = $this->db->table('users')->where('id', $user['id'])->get()->getRowArray();
 
         return ['id' => (int) $conv['id'], 'uuid' => $conv['uuid'], 'message_id' => $assistantId, 'answer' => $content, 'document' => $document,
-            'skill' => $skill['code'] ?? null, 'sources' => $ctx['sources'], 'quota' => Quota::status($fresh, $wsId), 'stopped' => $stopped,
+            'skill' => $skill['code'] ?? null, 'sources' => $ctx['sources'], 'research_error' => self::researchNote($ctx['research_error'] ?? null, $user), 'quota' => Quota::status($fresh, $wsId), 'stopped' => $stopped,
             'model' => $model['name'], 'user_message_id' => $userMessageId, 'created_at' => Util::now()];
+    }
+
+    /** Catatan riset untuk tampilan: admin melihat penyebab teknis, pengguna biasa pesan umum. */
+    private static function researchNote(?string $error, array $user): ?string
+    {
+        if ($error === null || $error === '') {
+            return null;
+        }
+        if (($user['role'] ?? '') === 'admin' || str_starts_with($error, 'Tidak ada hasil') || str_starts_with($error, 'Kuota riset')) {
+            return $error;
+        }
+
+        return 'Pencarian web sedang tidak tersedia.';
     }
 
     private static function providerOf(array $model): array

@@ -4,6 +4,11 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.12.1] - 2026-12-21
+
+- Chat: bila pesan meminta pencarian web tetapi pencarian tidak bisa dipakai (mesin pencari belum diatur, gagal, kuota riset habis, atau tanpa hasil), jawaban kini diberi catatan "Jawaban dibuat tanpa sumber web terkini". Admin melihat penyebabnya, pengguna biasa melihat pesan umum.
+- Tes integrasi alur chat → pencarian web → sumber di jawaban, termasuk mesin cadangan.
+
 ## [1.12.0] - 2026-12-21
 
 - Mesin pencari skill Riset bertambah: **Google** (lewat Serper.dev atau SerpApi), **Bing** (lewat SerpApi), dan **Wikipedia** (gratis, tanpa API key), di samping SearXNG, Tavily, dan Brave.

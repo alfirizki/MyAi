@@ -430,6 +430,7 @@ async function mountChat() {
     }
     const sources = sourcesList(extra.sources);
     if (sources) body.append(sources);
+    else if (extra.research_error) body.append(h('div', { class: 'msg-research-note', role: 'note' }, icon('globe'), h('span', { text: extra.research_error + ' Jawaban dibuat tanpa sumber web terkini.' })));
     if (extra.stopped) body.append(h('div', { class: 'msg-stopped' }, icon('circle-stop'), 'Dihentikan oleh pengguna'));
     const article = h('article', { class: 'msg ' + (isUser ? 'user' : 'assistant') + (extra.stopped ? ' is-stopped' : '') }, h('div', { class: 'msg-avatar', 'aria-hidden': 'true' }, icon('wand-magic-sparkles')), body);
     if (extra.id) article.dataset.id = String(extra.id);
@@ -593,7 +594,7 @@ async function mountChat() {
       }
       const docs = new Map((result.documents || []).map((file) => [String(file.message_id), file]));
       messagesInner.replaceChildren(...(result.messages || []).map((m) => messageEl(m.role, m.content, byMessage.get(String(m.id)) || [], docs.get(String(m.id)),
-        { id: m.id, skill: m.skill, sources: m.sources, feedback: m.feedback, stopped: m.stopped, model: m.model, created_at: m.created_at })));
+        { id: m.id, skill: m.skill, sources: m.sources, research_error: m.research_error, feedback: m.feedback, stopped: m.stopped, model: m.model, created_at: m.created_at })));
       if (!result.messages?.length) messagesInner.replaceChildren(welcome());
       refreshActions();
       document.title = (conv?.title || 'Percakapan') + ' · ' + appName();
@@ -803,7 +804,7 @@ async function mountChat() {
   function finishAnswer(result, typing, skillCode) {
     if (result.quota) { ui.quota = normalizeQuota(result.quota); renderQuota(); }
     const finalEl = messageEl('assistant', result.answer, [], result.document, {
-      id: result.message_id, skill: result.skill || skillCode, sources: result.sources, stopped: result.stopped, model: result.model, created_at: result.created_at || new Date(),
+      id: result.message_id, skill: result.skill || skillCode, sources: result.sources, research_error: result.research_error, stopped: result.stopped, model: result.model, created_at: result.created_at || new Date(),
     });
     (result.live || typing).replaceWith(finalEl);
     if (typing.isConnected) typing.remove();

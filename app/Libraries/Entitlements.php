@@ -10,6 +10,12 @@ final class Entitlements
 {
     private static array $cache = [];
 
+    /** Kosongkan cache per-request (dipakai tes otomatis). */
+    public static function flush(): void
+    {
+        self::$cache = [];
+    }
+
     public static function subscription(int $workspaceId): ?array
     {
         return db_connect()->table('subscriptions s')

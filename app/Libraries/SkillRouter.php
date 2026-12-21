@@ -100,6 +100,7 @@ final class SkillRouter
         $skills = db_connect()->table('skills')->where('active', 1)->orderBy('sort_order')->get()->getResultArray();
         $best = null;
         $bestScore = 0;
+        $researchBlocked = null;
         foreach ($skills as $s) {
             $score = 0;
             foreach (array_filter(array_map('trim', explode(',', (string) ($s['keywords'] ?? '')))) as $phrase) {
@@ -107,9 +108,13 @@ final class SkillRouter
                     $score += 1 + substr_count(trim($phrase), ' '); // frasa lebih panjang = lebih spesifik
                 }
             }
-            if ($score > $bestScore && self::usable($s, $workspaceId)) {
-                $best = $s;
-                $bestScore = $score;
+            if ($score > $bestScore) {
+                if (self::usable($s, $workspaceId)) {
+                    $best = $s;
+                    $bestScore = $score;
+                } elseif ($s['capability'] === 'research' && $score >= $bestScore) {
+                    $researchBlocked = Research::configured() ? 'Kuota riset web paket Anda bulan ini sudah habis.' : 'Mesin pencari belum diatur admin.';
+                }
             }
         }
         if (! $best && $hasAttachments) {
@@ -141,7 +146,9 @@ final class SkillRouter
             }
         }
 
-        return ['skill' => $best, 'format' => $format, 'reason' => $best ? 'skor ' . $bestScore : 'tanpa skill'];
+        return ['skill' => $best, 'format' => $format, 'reason' => $best ? 'skor ' . $bestScore : 'tanpa skill',
+            // Pesan meminta pencarian web, tetapi riset tidak bisa dipakai: tampilkan catatan di jawaban.
+            'research_blocked' => $best === null || $best['capability'] !== 'research' ? $researchBlocked : null];
     }
 
     /** Skill berkapabilitas khusus hanya dipilih otomatis bila siap dipakai & masih dalam kuota. */
