@@ -15,7 +15,7 @@ final class Receipts
     /** Data kwitansi (dipakai PDF dan tes). */
     public static function data(array $inv): array
     {
-        if ($inv['status'] !== 'paid') {
+        if (! in_array($inv['status'], ['paid', 'refunded'], true)) {
             throw new ApiException('Kwitansi hanya tersedia untuk invoice yang sudah lunas.', 409);
         }
         $db = db_connect();
@@ -41,8 +41,14 @@ final class Receipts
             $lines[] = ['label' => $kind === 'topup' ? 'Kode unik (ikut menjadi saldo)' : 'Kode unik pembayaran', 'amount' => (int) $inv['unique_code']];
         }
 
+        $buyer = json_decode((string) ($inv['billing_snapshot'] ?? ''), true);
+        $buyer = is_array($buyer) ? $buyer : Tax::profile((int) $inv['workspace_id']);
+        $taxRate = (int) ($inv['tax_rate'] ?? 0);
+        $tax = $taxRate > 0 ? ['rate' => $taxRate, 'tax' => (int) $inv['tax_minor'], 'dpp' => (int) $inv['amount_minor'] - (int) $inv['tax_minor']] : null;
+
         return [
-            'issuer' => $issuer, 'issuer_address' => trim((string) Settings::get('billing.business_address')),
+            'issuer' => $issuer, 'issuer_npwp' => trim((string) Settings::get('billing.seller_npwp')), 'buyer' => $buyer, 'tax' => $tax,
+            'refund' => $inv['status'] === 'refunded' ? ['amount' => (int) $inv['refund_minor'], 'at' => $inv['refunded_at'], 'note' => (string) $inv['refund_note']] : null, 'issuer_address' => trim((string) Settings::get('billing.business_address')),
             'number' => 'KW-' . preg_replace('/^[A-Z]+-/', '', $inv['invoice_number']), 'invoice_number' => $inv['invoice_number'],
             'paid_at' => $inv['paid_at'], 'workspace' => $ws['name'] ?? '-', 'customer' => $customer['email'] ?? '-',
             'method' => $method, 'lines' => $lines, 'total' => (int) $inv['amount_minor'], 'currency' => $inv['currency'],
@@ -58,6 +64,22 @@ final class Receipts
         foreach ($d['lines'] as $l) {
             $rows .= '<tr><td>' . $e($l['label']) . '</td><td class="num">' . $rp($l['amount']) . '</td></tr>';
         }
+        if ($d['tax']) {
+            $rows .= '<tr class="sub"><td>Dasar Pengenaan Pajak (DPP)</td><td class="num">' . $rp($d['tax']['dpp']) . '</td></tr>'
+                . '<tr class="sub"><td>PPN ' . $d['tax']['rate'] . '% (sudah termasuk dalam total)</td><td class="num">' . $rp($d['tax']['tax']) . '</td></tr>';
+        }
+        $buyer = $d['buyer'];
+        $buyerRows = '';
+        if (($buyer['name'] ?? '') !== '' || ($buyer['npwp'] ?? '') !== '') {
+            $buyerRows .= '<tr><td class="k">Nama pembeli</td><td>' . $e((string) $buyer['name']) . '</td><td class="k">NPWP pembeli</td><td>' . $e((string) ($buyer['npwp'] ?: '-')) . '</td></tr>';
+        }
+        if (($buyer['address'] ?? '') !== '') {
+            $buyerRows .= '<tr><td class="k">Alamat</td><td colspan="3">' . $e((string) $buyer['address']) . '</td></tr>';
+        }
+        $title = $d['tax'] ? 'FAKTUR / KWITANSI' : 'KWITANSI';
+        $stamp = $d['refund'] ? '<span class="paid refund">REFUND</span>' : '<span class="paid">LUNAS</span>';
+        $refundNote = $d['refund'] ? '<p class="refund-note">Invoice ini telah direfund sebesar ' . $rp($d['refund']['amount']) . ' pada ' . $e(gmdate('d-m-Y H:i', strtotime($d['refund']['at'] . ' UTC'))) . ' UTC'
+            . ($d['refund']['note'] !== '' ? ' — ' . $e($d['refund']['note']) : '') . '.</p>' : '';
         $paid = gmdate('d-m-Y H:i', strtotime($d['paid_at'] . ' UTC')) . ' UTC';
         $css = 'body{font-family:"DejaVu Sans",sans-serif;font-size:10pt;color:#1f2433;margin:30px 34px}'
             . '.top{width:100%;border-bottom:2px solid #5b4ff5;padding-bottom:10px;margin-bottom:18px}.top td{vertical-align:top}'
@@ -66,17 +88,19 @@ final class Receipts
             . '.meta{width:100%;margin-bottom:16px}.meta td{padding:3px 0;font-size:9.5pt}.meta .k{color:#5a6180;width:120px}'
             . '.items{width:100%;border-collapse:collapse}.items th{background:#eef0f8;text-align:left;padding:7px 9px;font-size:9pt;color:#4a5272}'
             . '.items td{padding:8px 9px;border-bottom:1px solid #e3e6ef}.num{text-align:right;white-space:nowrap}'
-            . '.total td{font-weight:bold;font-size:12pt;border-bottom:none;border-top:2px solid #1f2433}.foot{margin-top:28px;color:#7a819c;font-size:8pt}';
+            . '.total td{font-weight:bold;font-size:12pt;border-bottom:none;border-top:2px solid #1f2433}.foot{margin-top:28px;color:#7a819c;font-size:8pt}'
+            . '.sub td{color:#5a6180;font-size:9pt}.refund{border-color:#b91c1c;color:#b91c1c}.refund-note{margin-top:14px;color:#b91c1c;font-size:9pt}.npwp{color:#5a6180;font-size:8.5pt}';
         $html = '<!doctype html><html><head><meta charset="utf-8"><style>' . $css . '</style></head><body>'
-            . '<table class="top"><tr><td><div class="issuer">' . $e($d['issuer']) . '</div>' . ($d['issuer_address'] !== '' ? '<div class="addr">' . $e($d['issuer_address']) . '</div>' : '') . '</td>'
-            . '<td class="title">KWITANSI<br><span class="paid">LUNAS</span></td></tr></table>'
+            . '<table class="top"><tr><td><div class="issuer">' . $e($d['issuer']) . '</div>' . ($d['issuer_address'] !== '' ? '<div class="addr">' . $e($d['issuer_address']) . '</div>' : '')
+            . ($d['issuer_npwp'] !== '' ? '<div class="npwp">NPWP ' . $e($d['issuer_npwp']) . '</div>' : '') . '</td>'
+            . '<td class="title">' . $title . '<br>' . $stamp . '</td></tr></table>'
             . '<table class="meta">'
             . '<tr><td class="k">No. kwitansi</td><td>' . $e($d['number']) . '</td><td class="k">Tanggal bayar</td><td>' . $e($paid) . '</td></tr>'
             . '<tr><td class="k">No. invoice</td><td>' . $e($d['invoice_number']) . '</td><td class="k">Metode</td><td>' . $e($d['method']) . '</td></tr>'
             . '<tr><td class="k">Diterima dari</td><td>' . $e($d['customer']) . '</td><td class="k">Workspace</td><td>' . $e($d['workspace']) . '</td></tr>'
-            . '</table>'
+            . $buyerRows . '</table>'
             . '<table class="items"><tr><th>Keterangan</th><th class="num">Jumlah</th></tr>' . $rows
-            . '<tr class="total"><td>Total dibayar</td><td class="num">' . $rp($d['total']) . '</td></tr></table>'
+            . '<tr class="total"><td>Total dibayar</td><td class="num">' . $rp($d['total']) . '</td></tr></table>' . $refundNote
             . '<p class="foot">Kwitansi ini dibuat otomatis oleh sistem dan sah tanpa tanda tangan. Dibuat ' . gmdate('d-m-Y H:i') . ' UTC.</p>'
             . '</body></html>';
         $options = new Options();

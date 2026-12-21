@@ -995,3 +995,18 @@ button.quota:focus-visible { outline: none; box-shadow: var(--focus); }
 .key-pem { margin: 0; padding: 10px 12px; max-height: 180px; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-all; background: var(--surface-2, rgba(127,127,127,.08)); border-radius: 8px; }
 .hp-field { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .captcha-box:empty { display: none; }
+
+/* ---------- bantuan / tiket */
+.support-grid { display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.ticket-list { display: grid; gap: 6px; }
+.ticket-item { display: grid; gap: 4px; text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.ticket-item:hover { background: var(--bg-soft); }
+.ticket-item.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.ticket-thread { display: grid; gap: 10px; max-height: 60vh; overflow-y: auto; }
+.ticket-msg { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-soft); }
+.ticket-msg.is-staff { border-color: var(--accent); background: var(--accent-soft); }
+.ticket-msg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.ticket-msg-head small { margin-left: auto; }
+.ticket-msg-body { white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
+.reply-box textarea { width: 100%; }
+@media (max-width: 820px) { .support-grid { grid-template-columns: 1fr; } }

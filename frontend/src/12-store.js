@@ -156,7 +156,7 @@ async function showStorePage() {
       { label: 'Pesanan', render: (r) => orderCell(r) },
       { label: 'Jumlah', num: true, render: (r) => fmtMoney(r.amount_minor, r.currency) },
       { label: 'Status', render: (r) => r.gateway === 'manual' ? badge(...PAY_STATE[invoiceState(r)]) : badge({ paid: 'Lunas', open: 'Menunggu bayar', void: 'Batal', refunded: 'Refund' }[r.status] || r.status, { paid: 'success', open: 'info' }[r.status] || '') },
-      { label: '', render: (r) => r.status === 'paid' ? receiptBtn(r.invoice_number) : r.gateway === 'manual' ? btn(r.status === 'open' && !r.proof_uploaded_at ? 'Bayar' : 'Detail', { icon: r.status === 'open' && !r.proof_uploaded_at ? 'qrcode' : 'receipt', class: 'sm ' + (r.status === 'open' && !r.proof_uploaded_at ? 'primary' : 'ghost'), onClick: () => openInvoice(r.invoice_number, reload) })
+      { label: '', render: (r) => ['paid', 'refunded'].includes(r.status) ? receiptBtn(r.invoice_number) : r.gateway === 'manual' ? btn(r.status === 'open' && !r.proof_uploaded_at ? 'Bayar' : 'Detail', { icon: r.status === 'open' && !r.proof_uploaded_at ? 'qrcode' : 'receipt', class: 'sm ' + (r.status === 'open' && !r.proof_uploaded_at ? 'primary' : 'ghost'), onClick: () => openInvoice(r.invoice_number, reload) })
         : r.status === 'open' && /^https:\/\//.test(r.checkout_url || '') ? h('a', { class: 'btn sm primary', href: r.checkout_url, rel: 'noopener' }, icon('credit-card'), h('span', { text: 'Lanjutkan bayar' })) : null },
     ], data.orders)) : null;
 

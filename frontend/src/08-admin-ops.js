@@ -235,6 +235,11 @@ async function adminSystem(ctx) {
       'moderation.enabled', 'moderation.provider_check',
       ['moderation.blocklist', { span: true, rows: 3, placeholder: 'satu kata/frasa per baris', hint: 'Dicocokkan sebagai kata utuh, tidak peka huruf besar/kecil.' }],
       ['moderation.model', { hint: 'Contoh OpenAI: omni-moderation-latest (gratis). Provider harus punya endpoint /moderations.' }], ['moderation.provider_id', { hint: '0 = provider model utama.' }]], moderationExtra),
+    section('Referral / afiliasi', 'Pengguna mendapat tautan ?ref=KODE (menu akun → Ajak teman). Komisi diberikan saat pembayaran teman yang diajak lunas, dan ditarik kembali bila invoice itu direfund.', [
+      'referral.enabled', ['referral.reward_type', { labels: { credit: 'Saldo API (persen dari pembayaran)', tokens: 'Token bonus (jumlah tetap, 90 hari)' } }],
+      'referral.percent', ['referral.max_reward', { hint: '0 = tanpa batas.' }], 'referral.tokens', 'referral.first_only']),
+    section('Pajak (PPN) & faktur', 'Bila aktif, kwitansi menjadi Faktur/Kwitansi berisi DPP dan PPN. Harga dianggap sudah termasuk PPN, jadi nominal yang dibayar tidak berubah. Pelanggan mengisi nama/NPWP/alamat di halaman Workspace.', [
+      'billing.tax_enabled', 'billing.tax_rate', ['billing.seller_npwp', { placeholder: '15 atau 16 digit', hint: 'Tampil di kepala faktur. Faktur Pajak resmi (e-Faktur/Coretax) tetap dibuat di sistem DJP.' }]]),
     section('Halaman legal', 'Tampil di /syarat, /privasi, dan /refund, ditautkan dari landing page dan formulir daftar. Kosongkan untuk memakai teks bawaan. Format: ## Judul, - daftar, **tebal**, [teks](/tautan). Placeholder: {app}, {usaha}, {email}, {alamat}, {situs}.', [
       ['legal.terms', { span: true, rows: 6, placeholder: 'Kosong = teks bawaan (lihat /syarat)' }],
       ['legal.privacy', { span: true, rows: 6, placeholder: 'Kosong = teks bawaan (lihat /privasi)' }],

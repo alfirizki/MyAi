@@ -38,6 +38,7 @@ Isi migrasi baru:
 - `000016`: tabel `vouchers` dan `reminders_sent`, kolom `invoices.voucher_id` & `discount_minor`. Seeder kini juga mengisi fitur paket `api_access` (sebelumnya hanya lewat migrasi 000013).
 - `000017`: fitur paket `model_choice` (**Pilih model AI**): Free nonaktif, Pro & Business aktif. Setelah update, anggota workspace Free memakai model otomatis pilihan admin. Ubah per paket di Dashboard → Billing.
 - `000018`: kolom QRIS DANA di `invoices` (`dana_partner_ref`, `dana_reference_no`, `dana_qr`, `dana_valid_until`, `dana_checked_at`). Tidak mengubah perilaku sampai QRIS otomatis DANA diaktifkan.
+- `000019`: layanan pelanggan: kolom `kind`, `price_request`, `cost_request` di `models` (semua model lama otomatis `chat`), tabel `support_tickets`, `support_messages`, `referral_rewards`, `moderation_events`, kolom refund & PPN di `invoices`, profil penagihan di `workspaces`, serta `referral_code`/`referred_by` di `users`. Tanpa pengaturan baru, perilaku lama tetap sama (referral dan PPN nonaktif; moderasi bawaan aktif).
 - `000010`: umpan balik jawaban, opsi model (dapat dipilih pengguna, urutan cadangan), dan kolom pembayaran manual di invoice (kode unik, bukti bayar, verifikasi).
 
 Seeder aman dijalankan ulang: ia hanya melengkapi data yang belum ada.
@@ -51,6 +52,8 @@ Catatan versi 1.11.0:
 Catatan versi 1.12.0: tidak ada migrasi. Pengaturan riset lama tetap berlaku (kunci Brave lama di "API key Tavily" tetap dipakai bila mesin utama Brave). Atur mesin cadangan, mis. Wikipedia, di **Pengaturan sistem → Riset web**, lalu klik **Uji pencarian**.
 
 Catatan versi 1.13.0: jalankan `php spark migrate --all` (migrasi `000018`). Untuk QRIS otomatis, ikuti [`docs/DANA.md`](docs/DANA.md); tanpa itu alur QRIS statis & transfer bank tetap sama. Cron `chatai:alert` (tiap 5 menit) kini juga mengecek status invoice QRIS DANA, jadi tidak perlu cron baru. Pastikan `POST /v1.0/debit/notify` tidak diblokir firewall/WAF.
+
+Catatan versi 1.14.0: jalankan `php spark migrate --all` (migrasi `000019`). Halaman `/syarat`, `/privasi`, `/refund`, dan `/status` langsung aktif; tinjau teks legalnya. Model embedding/gambar dari provider perlu diubah jenisnya di **Dashboard → Model** dan dicentang **Dapat dipilih** agar muncul di API. Opsional: Turnstile, referral, dan PPN di Pengaturan sistem (README → *Layanan pelanggan*). Bila memakai Cloudflare Turnstile, CSP otomatis mengizinkan `challenges.cloudflare.com`.
 
 ### Merilis versi baru
 
@@ -102,6 +105,9 @@ Buka **Dashboard → Pengaturan sistem**:
 | Pembuatan gambar | nama model gambar provider (mis. `gpt-image-1`) | Skill Gambar |
 | Alert | webhook Slack/Discord dan/atau email → **Kirim alert uji** | Observability |
 | Metrics | token untuk `/metrics` (Prometheus) | Observability |
+| Keamanan: anti-robot | site key & secret Cloudflare Turnstile, domain email yang ditolak | — |
+| Halaman legal / Status layanan | teks Syarat, Privasi, Refund; pengumuman gangguan | — |
+| Referral / Pajak (PPN) | bentuk komisi; tarif PPN & NPWP usaha | — |
 
 Buka **Dashboard → Model**: centang **Dapat dipilih** pada model yang boleh dipilih pengguna dan atur **Cadangan #1/#2** untuk failover otomatis.
 

@@ -192,6 +192,8 @@ async function mountChat() {
       { label: 'Toko · beli paket & token', icon: 'store', onClick: () => navigate('/?view=toko') },
       { label: 'Kelola workspace', icon: 'users', onClick: () => navigate('/?view=workspace') },
       { label: 'API & developer', icon: 'key', onClick: () => navigate('/?view=api') },
+      { label: 'Bantuan & tiket', icon: 'life-ring', onClick: () => navigate('/?view=bantuan') },
+      state.app?.referral ? { label: 'Ajak teman (referral)', icon: 'gift', onClick: () => navigate('/?view=referral') } : null,
       state.user.role === 'admin' ? { label: 'Dashboard admin', icon: 'gauge-high', onClick: () => navigate('/dashboard') } : null,
       { sep: true },
       { heading: 'Tema' },

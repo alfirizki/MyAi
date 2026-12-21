@@ -28,10 +28,13 @@ async function renderRoute() {
   if (view === 'api') { chatUI = null; return showApiPage(); }
   if (view === 'toko') { chatUI = null; return showStorePage(); }
   if (view === 'dasbor') { chatUI = null; return showDashboardPage(); }
+  if (view === 'bantuan') { chatUI = null; return showSupportPage(); }
+  if (view === 'referral') { chatUI = null; return showReferralPage(); }
   return showChat();
 }
 
 async function start() {
+  captureReferral();
   bootScreen();
   const session = await api('session');
   state.csrf = session.csrf;

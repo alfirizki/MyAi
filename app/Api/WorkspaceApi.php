@@ -228,4 +228,35 @@ class WorkspaceApi extends BaseApi
 
         return self::gateway() + ['workspace' => ['uuid' => $ws['uuid'], 'name' => $ws['name']], 'subscription' => $subscription, 'plans' => self::plans(), 'invoices' => $invoices];
     }
+
+    /** Profil penagihan untuk faktur/kwitansi (nama, NPWP, alamat, email). */
+    public function billingProfile(): array
+    {
+        $ws = $this->workspace();
+        $this->requireRole($ws, ['owner', 'admin']);
+
+        return ['profile' => \App\Libraries\Tax::profile((int) $ws['id']), 'tax' => ['enabled' => \App\Libraries\Tax::enabled(), 'rate' => \App\Libraries\Tax::rate()]];
+    }
+
+    public function billingProfileSave(): array
+    {
+        $user = $this->user();
+        $ws = $this->workspace();
+        $this->requireRole($ws, ['owner', 'admin']);
+        $clean = static fn (string $v, int $max): string => mb_substr(trim(preg_replace('/[\x00-\x09\x0B-\x1F\x7F<>]/u', '', $v) ?? ''), 0, $max);
+        $email = $clean($this->str('email', 190), 190);
+        if ($email !== '' && ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new ApiException('Email penagihan tidak valid.', 422, ['field' => 'email']);
+        }
+        $data = [
+            'billing_name' => $clean($this->str('name', 160), 160) ?: null,
+            'billing_npwp' => \App\Libraries\Tax::normalizeNpwp($this->str('npwp', 40)) ?: null,
+            'billing_address' => $clean($this->str('address', 500), 500) ?: null,
+            'billing_email' => $email ?: null,
+        ];
+        $this->db->table('workspaces')->where('id', $ws['id'])->update($data);
+        Audit::log((int) $user['id'], 'workspace.billing_profile', 'workspace', (int) $ws['id'], ['npwp' => $data['billing_npwp'] !== null]);
+
+        return ['ok' => true, 'profile' => \App\Libraries\Tax::profile((int) $ws['id'])];
+    }
 }

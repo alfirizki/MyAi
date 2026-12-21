@@ -141,7 +141,7 @@ function showAuth(mode = 'login') {
       if (mode === 'register') {
         if (pwWrap.input.value.length < MIN_PASSWORD) throw Error('Kata sandi minimal ' + MIN_PASSWORD + ' karakter.');
         if (!form.consent.checked) throw Error('Setujui ketentuan layanan untuk melanjutkan.');
-        try { await api('register', { email: email.value.trim(), password: pwWrap.input.value, ...guard.payload() }); } finally { guard.reset(); }
+        try { await api('register', { email: email.value.trim(), password: pwWrap.input.value, ref: storedReferral(), ...guard.payload() }); } finally { guard.reset(); }
         toast('Akun berhasil dibuat. Selamat datang!', 'success');
         return start();
       }

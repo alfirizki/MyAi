@@ -57,6 +57,7 @@ const ADMIN_ROUTES = Object.freeze({
   '/dashboard/api': 'api',
   '/dashboard/pembaruan': 'update',
   '/dashboard/toko': 'store',
+  '/dashboard/tiket': 'tickets',
   '/dashboard/pengaturan-akun': 'account',
 });
 
@@ -497,7 +498,7 @@ function adminPath(page) {
 }
 function viewFromUrl() {
   const view = new URL(location.href).searchParams.get('view');
-  return ['akun', 'workspace', 'api', 'toko', 'dasbor'].includes(view) ? view : null;
+  return ['akun', 'workspace', 'api', 'toko', 'dasbor', 'bantuan', 'referral'].includes(view) ? view : null;
 }
 function uuidFromUrl() {
   const value = new URL(location.href).searchParams.get('conversation');

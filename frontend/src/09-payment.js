@@ -40,6 +40,7 @@ const PAY_STATE = {
   awaiting_payment: ['Menunggu pembayaran', 'info'],
   review: ['Bukti sedang diverifikasi', 'warning'],
   paid: ['Lunas', 'success'],
+  refunded: ['Direfund', 'warning'],
   closed: ['Dibatalkan / kedaluwarsa', ''],
 };
 
@@ -49,6 +50,7 @@ function payMethodLabel(m) {
 
 function invoiceState(r) {
   if (r.status === 'paid') return 'paid';
+  if (r.status === 'refunded') return 'refunded';
   if (r.status !== 'open') return 'closed';
   return r.proof_uploaded_at ? 'review' : 'awaiting_payment';
 }
@@ -216,7 +218,7 @@ async function adminPayments(ctx) {
   let filter = 'review';
   const holder = h('div', { class: 'stack' });
   const seg = h('div', { class: 'seg' });
-  const labels = [['review', 'Perlu verifikasi'], ['open', 'Belum bayar'], ['paid', 'Lunas'], ['all', 'Semua']];
+  const labels = [['review', 'Perlu verifikasi'], ['open', 'Belum bayar'], ['paid', 'Lunas · refund'], ['refunded', 'Direfund'], ['all', 'Semua manual']];
   let data = await api('admin_payment_list', { filter });
 
   async function load() {
@@ -273,12 +275,13 @@ async function adminPayments(ctx) {
       { label: 'Workspace · paket', render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: r.workspace }), h('small', { class: 'muted', text: orderLabel(r) }), r.voucher ? h('small', { class: 'muted voucher-note' }, icon('ticket'), ' ' + r.voucher + ' · −' + fmtMoney(r.discount_minor || 0)) : null) },
       { label: 'Jumlah', num: true, render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: fmtMoney(r.amount_minor, r.currency) }), r.unique_code ? h('small', { class: 'muted', text: 'kode unik ' + r.unique_code }) : null) },
       { label: 'Metode', render: (r) => r.pay_method ? badge(payMethodLabel(r.pay_method), r.pay_method === 'qris_dana' ? 'success' : 'accent', true) : '—' },
-      { label: 'Status', render: (r) => { const [label, tone] = PAY_STATE[invoiceState(r)]; return h('div', { class: 'stack xs' }, badge(label, tone), r.proof_uploaded_at ? h('small', { class: 'muted', text: 'bukti ' + relTime(r.proof_uploaded_at) }) : r.review_note ? h('small', { class: 'muted', text: 'ditolak: ' + r.review_note }) : null); } },
+      { label: 'Status', render: (r) => { const [label, tone] = PAY_STATE[invoiceState(r)]; return h('div', { class: 'stack xs' }, badge(label, tone), r.status === 'refunded' ? h('small', { class: 'muted', text: fmtMoney(r.refund_minor || 0) + ' · ' + (r.refund_note || '') }) : r.gateway && r.gateway !== 'manual' ? h('small', { class: 'muted', text: r.gateway }) : r.proof_uploaded_at ? h('small', { class: 'muted', text: 'bukti ' + relTime(r.proof_uploaded_at) }) : r.review_note ? h('small', { class: 'muted', text: 'ditolak: ' + r.review_note }) : null); } },
       { label: '', render: (r) => h('div', { class: 'row end' },
         r.proof_mime ? btn('Bukti', { icon: 'eye', class: 'sm ghost', onClick: () => viewProof(r) }) : null,
         invoiceState(r) === 'review' ? btn('Tolak', { icon: 'xmark', class: 'sm ghost', onClick: () => rejectPay(r) }) : null,
         r.status === 'open' ? btn('Konfirmasi', { icon: 'check', class: 'sm primary', onClick: () => confirmPay(r) }) : null,
-        r.status === 'paid' ? receiptBtn(r.invoice_number, true) : null) },
+        r.status === 'paid' ? btn('Refund', { icon: 'rotate-left', class: 'sm ghost', onClick: () => refundDialog(r, load) }) : null,
+        ['paid', 'refunded'].includes(r.status) ? receiptBtn(r.invoice_number, true) : null) },
     ], data.invoices));
   }
   render();

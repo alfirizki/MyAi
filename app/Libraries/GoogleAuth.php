@@ -128,6 +128,7 @@ final class GoogleAuth
         $ws = Workspaces::create($uid, 'Workspace ' . ($id['name'] !== '' ? $id['name'] : explode('@', $id['email'])[0]));
         $db->table('users')->where('id', $uid)->update(['current_workspace_id' => $ws['id']]);
         $db->transComplete();
+        Referrals::attach($uid, (string) ($_COOKIE['chatai_ref'] ?? ''));
 
         return ['user' => $db->table('users')->where('id', $uid)->get()->getRowArray(), 'created' => true];
     }

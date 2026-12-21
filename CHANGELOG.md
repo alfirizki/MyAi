@@ -4,6 +4,19 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.14.0] - 2026-12-23
+
+- **Halaman legal**: Syarat & Ketentuan, Kebijakan Privasi, dan Kebijakan Refund (`/syarat`, `/privasi`, `/refund`) dengan teks bawaan yang bisa diganti dari Pengaturan sistem. Ditautkan dari landing page dan formulir daftar.
+- **Halaman status** publik `/status` (juga JSON): kondisi web, chat AI per provider, API, riset web, dan pembayaran, uptime 24 jam/7 hari, serta pengumuman gangguan dari admin.
+- **Tiket bantuan**: menu akun → Bantuan & tiket untuk pelanggan, `/dashboard/tiket` untuk admin, balasan lewat email.
+- **Refund invoice** oleh admin (penuh/sebagian, semua gateway): saldo, token, atau masa paket ditarik otomatis; kwitansi diberi cap REFUND.
+- **Referral**: tautan `/?ref=KODE` per pengguna, komisi saldo API (persen) atau token bonus saat pembayaran teman lunas, ditarik bila direfund.
+- **PPN & faktur**: profil penagihan workspace (nama, NPWP, alamat); kwitansi menampilkan DPP dan PPN bila diaktifkan.
+- **API**: function calling (`tools`), `/v1/embeddings`, `/v1/images/generations` (harga per gambar), dan jenis model chat/embedding/gambar di Dashboard → Model.
+- **Moderasi konten** untuk chat dan API (daftar bawaan, kata terlarang admin, opsional `/moderations` provider) dengan log penolakan.
+- **Anti-robot**: Cloudflare Turnstile opsional, honeypot, dan penolakan email sekali pakai pada login/daftar/lupa sandi.
+- Chat dengan pencarian web tidak lagi putus dengan "NetworkError": stream dimulai sebelum pencarian, ping keep-alive tiap 8 detik, dan percakapan dimuat ulang otomatis bila koneksi tetap terputus.
+
 ## [1.13.0] - 2026-12-22
 
 - **QRIS otomatis lewat API DANA**: setiap invoice mendapat QRIS dinamis dari DANA Payment Gateway, lalu lunas otomatis tanpa unggah bukti. Paket aktif, dan token atau saldo masuk seketika.

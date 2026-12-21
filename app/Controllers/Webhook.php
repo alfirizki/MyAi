@@ -123,6 +123,7 @@ class Webhook extends BaseController
                 default  => Billing::activate((int) $inv['workspace_id'], (int) $inv['plan_id'], (int) $inv['months']),
             };
             Audit::log(null, 'billing.paid', 'workspace', (int) $inv['workspace_id'], ['order_id' => $inv['invoice_number'], 'source' => $source] + $period);
+            $paidNow = true;
         } elseif ($new === 'void' && $inv['status'] === 'open') {
             $db->table('invoices')->where('id', $inv['id'])->update(['status' => 'void']);
         } elseif ($new === 'refunded') {
@@ -130,6 +131,9 @@ class Webhook extends BaseController
             Audit::log(null, 'billing.refunded', 'workspace', (int) $inv['workspace_id'], ['order_id' => $inv['invoice_number'], 'source' => $source]);
         }
         $db->transComplete();
+        if (! empty($paidNow) && $db->transStatus()) {
+            \App\Libraries\Tax::afterPaid($inv);
+        }
 
         return 'processed';
     }

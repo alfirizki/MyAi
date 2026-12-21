@@ -265,6 +265,7 @@ final class ManualPayment
             'received_at' => Util::now(),
         ]);
         $db->transComplete();
+        Tax::afterPaid($inv);
         Audit::log($actorId, $provider === 'manual' ? 'billing.manual_confirm' : 'billing.' . $provider . '_paid', 'workspace', (int) $inv['workspace_id'],
             ['invoice' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor']]);
         self::notifyCustomer($inv, 'Pembayaran diterima — ' . $inv['invoice_number'],

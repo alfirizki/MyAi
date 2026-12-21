@@ -19,7 +19,7 @@ class AuthApi extends BaseApi
     {
         return ['csrf' => Csrf::token(), 'user' => Auth::publicUser(Auth::user()),
             'app' => ['name' => \App\Libraries\Util::appName(), 'version' => \App\Libraries\Version::current(), 'registration_open' => (bool) \App\Libraries\Settings::get('app.registration_open'),
-                'google_login' => \App\Libraries\GoogleAuth::configured(), 'captcha_site_key' => \App\Libraries\Captcha::siteKey()]];
+                'google_login' => \App\Libraries\GoogleAuth::configured(), 'captcha_site_key' => \App\Libraries\Captcha::siteKey(), 'referral' => \App\Libraries\Referrals::enabled()]];
     }
 
     public function mailStatus(): array
@@ -110,6 +110,7 @@ class AuthApi extends BaseApi
         $ws = Workspaces::create($id, 'Workspace ' . explode('@', $email)[0]);
         $this->db->table('users')->where('id', $id)->update(['current_workspace_id' => $ws['id']]);
         $this->db->transComplete();
+        \App\Libraries\Referrals::attach($id, $this->str('ref', 16) ?: (string) ($_COOKIE['chatai_ref'] ?? ''));
         $user = $this->db->table('users')->where('id', $id)->get()->getRowArray();
         Auth::completeLogin($user, 'registered');
         if (Mailer::configured()) {

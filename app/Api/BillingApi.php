@@ -279,15 +279,17 @@ class BillingApi extends BaseApi
         $this->user();
         $filter = $this->str('filter', 20) ?: 'review';
         $b = $this->db->table('invoices i')->select('i.id, i.invoice_number, i.kind, i.credit_micros, i.tokens, tp.name AS pack, i.amount_minor, i.unique_code, i.currency, i.status, i.months, i.due_at, i.paid_at, i.created_at,
-                i.proof_uploaded_at, i.proof_mime, i.pay_method, i.payer_note, i.review_note, i.reviewed_at, w.name AS workspace, p.name AS plan, u.email AS customer, i.discount_minor, v.code AS voucher')
+                i.proof_uploaded_at, i.proof_mime, i.pay_method, i.payer_note, i.review_note, i.reviewed_at, i.gateway, i.refunded_at, i.refund_minor, i.refund_note, i.tax_minor, w.name AS workspace, p.name AS plan, u.email AS customer, i.discount_minor, v.code AS voucher')
             ->join('vouchers v', 'v.id = i.voucher_id', 'left')
             ->join('workspaces w', 'w.id = i.workspace_id')->join('plans p', 'p.id = i.plan_id', 'left')->join('users u', 'u.id = i.created_by', 'left')
-            ->join('token_packs tp', 'tp.id = i.token_pack_id', 'left')->where('i.gateway', 'manual');
+            ->join('token_packs tp', 'tp.id = i.token_pack_id', 'left');
+        // Antrian review/terbuka hanya invoice manual; daftar lunas & refund mencakup semua gateway (untuk refund).
         match ($filter) {
-            'review' => $b->where('i.status', 'open')->where('i.proof_uploaded_at IS NOT NULL'),
-            'open' => $b->where('i.status', 'open')->where('i.proof_uploaded_at IS NULL'),
+            'review' => $b->where('i.gateway', 'manual')->where('i.status', 'open')->where('i.proof_uploaded_at IS NOT NULL'),
+            'open' => $b->where('i.gateway', 'manual')->where('i.status', 'open')->where('i.proof_uploaded_at IS NULL'),
             'paid' => $b->where('i.status', 'paid'),
-            default => null,
+            'refunded' => $b->where('i.status', 'refunded'),
+            default => $b->where('i.gateway', 'manual'),
         };
         $rows = $b->orderBy('i.proof_uploaded_at IS NULL', 'ASC', false)->orderBy('i.id', 'DESC')->limit(100)->get()->getResultArray();
         foreach ($rows as &$r) {
@@ -295,6 +297,7 @@ class BillingApi extends BaseApi
             $r['amount_minor'] = (int) $r['amount_minor'];
             $r['unique_code'] = (int) $r['unique_code'];
             $r['tokens'] = $r['tokens'] === null ? null : (int) $r['tokens'];
+            $r['refund_minor'] = $r['refund_minor'] === null ? null : (int) $r['refund_minor'];
         }
         $count = $this->db->table('invoices')->where(['gateway' => 'manual', 'status' => 'open'])->where('proof_uploaded_at IS NOT NULL')->countAllResults();
 
@@ -324,6 +327,19 @@ class BillingApi extends BaseApi
         $period = ManualPayment::confirm($inv, $admin, mb_substr(trim($this->str('note', 255)), 0, 255));
 
         return ['ok' => true, 'current_period_end' => $period['current_period_end'] ?? null, 'balance_micros' => $period['balance_micros'] ?? null, 'tokens_balance' => $period['tokens_balance'] ?? null];
+    }
+
+    /** Refund invoice lunas (semua gateway). Uang dikembalikan manual oleh admin; sistem menarik manfaat yang dibeli. */
+    public function invoiceRefund(): array
+    {
+        $admin = $this->user();
+        $inv = $this->db->table('invoices')->where('id', (int) $this->int('id', 0))->get()->getRowArray();
+        if (! $inv) {
+            throw new ApiException('Invoice tidak ditemukan.', 404);
+        }
+        $amount = (int) $this->int('amount', (int) $inv['amount_minor']);
+
+        return ['ok' => true, 'effects' => \App\Libraries\Refunds::refund($inv, $admin, $amount, $this->str('note', 255), $this->bool('reverse') ?? true)];
     }
 
     public function paymentReject(): array

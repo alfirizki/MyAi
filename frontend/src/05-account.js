@@ -456,9 +456,10 @@ async function showWorkspacePage() {
         { label: 'Jumlah', num: true, render: (r) => fmtMoney(r.amount_minor, r.currency) },
         { label: 'Status', render: (r) => r.gateway === 'manual' ? badge(...PAY_STATE[invoiceState(r)]) : badge({ paid: 'Lunas', open: 'Menunggu bayar', void: 'Batal', refunded: 'Refund' }[r.status] || r.status, { paid: 'success', open: 'info', refunded: 'warning' }[r.status] || '') },
         { label: 'Dibuat', render: (r) => fmtDate(r.created_at, false) },
-        { label: '', render: (r) => r.status === 'paid' ? receiptBtn(r.invoice_number) : r.gateway === 'manual' ? btn(r.status === 'open' && !r.proof_uploaded_at ? 'Bayar' : 'Detail', { icon: r.status === 'open' && !r.proof_uploaded_at ? 'qrcode' : 'receipt', class: 'sm ' + (r.status === 'open' && !r.proof_uploaded_at ? 'primary' : 'ghost'), onClick: () => openInvoice(r.invoice_number, reloadPage) })
+        { label: '', render: (r) => ['paid', 'refunded'].includes(r.status) ? receiptBtn(r.invoice_number) : r.gateway === 'manual' ? btn(r.status === 'open' && !r.proof_uploaded_at ? 'Bayar' : 'Detail', { icon: r.status === 'open' && !r.proof_uploaded_at ? 'qrcode' : 'receipt', class: 'sm ' + (r.status === 'open' && !r.proof_uploaded_at ? 'primary' : 'ghost'), onClick: () => openInvoice(r.invoice_number, reloadPage) })
           : r.status === 'open' && /^https:\/\//.test(r.checkout_url || '') ? h('a', { class: 'btn sm primary', href: r.checkout_url, rel: 'noopener' }, icon('credit-card'), h('span', { text: 'Lanjutkan bayar' })) : null },
       ], billing.invoices) : null)) : null,
+    canManage ? billingProfileCard() : null,
     card('Anggota', 'Owner terakhir tidak dapat dikeluarkan.', membersTable),
     canManage ? card('Undang anggota', 'Buat token undangan untuk rekan tim.', inviteForm) : null,
     card('Gabung workspace lain', 'Punya token undangan? Tempel di sini.', acceptForm)));

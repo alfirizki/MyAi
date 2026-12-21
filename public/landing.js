@@ -6,6 +6,12 @@
     return false;
   };
   if (forward()) return;
+  // Kode referral (?ref=KODE) disimpan 30 hari agar ikut saat mendaftar (form email maupun Google).
+  const ref = (new URLSearchParams(location.search).get('ref') || '').toUpperCase();
+  if (/^[A-Z0-9]{4,16}$/.test(ref)) {
+    try { localStorage.setItem('chatai-ref', ref); } catch { /* mode privat */ }
+    document.cookie = 'chatai_ref=' + ref + '; Max-Age=2592000; Path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+  }
   window.addEventListener('hashchange', forward);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
