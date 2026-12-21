@@ -102,6 +102,7 @@ final class Dispatcher
         'model_active'                  => [AdminApi::class, 'modelActive', 'admin', 'POST'],
         'model_default'                 => [AdminApi::class, 'modelDefault', 'admin', 'POST'],
         'model_options'                 => [AdminApi::class, 'modelOptions', 'admin', 'POST'],
+        'models_reprice'                => [AdminApi::class, 'modelsReprice', 'admin', 'POST'],
         'token_report'                  => [AdminApi::class, 'tokenReport', 'admin', 'POST'],
         'admin_audit'                   => [AdminApi::class, 'audit', 'admin', 'POST'],
         'admin_health'                  => [AdminApi::class, 'health', 'admin', 'POST'],

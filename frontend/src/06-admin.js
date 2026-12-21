@@ -536,8 +536,41 @@ async function adminModels(ctx) {
   return [
     def ? callout('success', 'star', 'Model utama: ' + def.name, 'Dipakai bila pengguna memilih "Model otomatis". Centang "Dapat dipilih" agar model muncul di pemilih model pengguna, dan atur "Cadangan" untuk failover otomatis saat model gagal.')
       : callout('danger', 'triangle-exclamation', 'Belum ada model utama', 'Aktifkan satu model lalu klik ikon bintang untuk menjadikannya model utama.'),
-    h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg), holder),
+    h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg, h('div', { class: 'spacer' }),
+      btn('Markup ' + (data.markup_percent ?? 20) + '%', { icon: 'percent', class: 'sm', onClick: () => markupDialog(data) })), holder),
   ];
+}
+
+/* ---------- harga jual = modal + markup */
+function markupDialog(data) {
+  const pct = input('number', { min: 0, max: 1000, step: 1, value: String(data.markup_percent ?? 20), 'aria-label': 'Markup persen' });
+  const tariff = data.tariff_providers || [];
+  const pull = h('input', { type: 'checkbox', checked: tariff.length > 0, disabled: tariff.length === 0 });
+  const withCost = data.models.filter((m) => m.cost_input !== null || m.cost_output !== null || m.cost_request !== null).length;
+  const ex = h('small', { class: 'muted' });
+  const upd = () => { const p = Number(pct.value) || 0; ex.textContent = 'Contoh: modal Rp 500 / 1 jt token → jual ' + fmtPrice(Math.ceil(500 * (100 + p)) / 100) + '.'; };
+  pct.addEventListener('input', upd); upd();
+  openModal({
+    title: 'Harga jual dari modal', icon: 'percent',
+    desc: 'Harga jual setiap model = harga modal provider × (1 + markup). Model tanpa harga modal tidak diubah.',
+    body: h('div', { class: 'form-grid' },
+      field('Markup (%)', pct), ex,
+      h('label', { class: 'row small' }, pull, h('span', null, tariff.length
+        ? 'Ambil dulu modal terbaru dari katalog Tokenku (provider: ' + tariff.join(', ') + ')'
+        : 'Ambil modal otomatis: tambahkan provider dengan URL https://tokenku.cloud/v1')),
+      h('small', { class: 'muted', text: withCost + ' model sudah punya harga modal.' })),
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Terapkan', icon: 'check', class: 'primary', submit: true, onClick: async () => {
+        const r = await api('models_reprice', { percent: Number(pct.value) || 0, fetch: pull.checked });
+        state.adminData = null;
+        (r.warnings || []).forEach((w) => toast(w, 'warning'));
+        const got = Object.values(r.fetched || {}).reduce((n, f) => n + (f ? f.updated : 0), 0);
+        toast((got ? got + ' modal diperbarui dari Tokenku. ' : '') + r.repriced + ' model diberi harga jual (markup ' + r.percent + '%).', 'success');
+        if (adminUI) adminUI.show('models');
+      } },
+    ],
+  });
 }
 
 /* ---------- nama model kustom */

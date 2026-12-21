@@ -260,7 +260,9 @@ async function adminSystem(ctx) {
     section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size']),
     section('Layanan API', 'Endpoint OpenAI-compatible ' + location.origin + '/v1 untuk pelanggan. Akses per workspace diatur lewat fitur paket "Akses API".', [
       'api.enabled', ['api.billing_mode', { labels: { quota: 'Kuota paket (token termasuk langganan)', credit: 'Bayar per token (saldo prabayar)' }, hint: 'Bayar per token: atur harga tiap model di halaman Model, pelanggan top up saldo lewat QRIS/transfer.' }],
-      ['api.rpm', { hint: 'Pengguna dapat menurunkan per kunci, tidak menaikkan.' }], 'api.concurrency', 'api.max_keys', ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }], 'api.topup_min', 'api.topup_max']),
+      ['api.rpm', { hint: 'Pengguna dapat menurunkan per kunci, tidak menaikkan.' }], 'api.concurrency', 'api.max_keys',
+      ['billing.markup_percent', { hint: 'Harga jual = modal × (1 + markup). Contoh 20: modal Rp500 → jual Rp600 per 1 jt token. Terapkan ke semua model lewat tombol di halaman Model.' }],
+      ['billing.markup_auto', { hint: 'Modal provider Tokenku (tokenku.cloud) diambil otomatis saat sinkron provider.' }], ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }], 'api.topup_min', 'api.topup_max']),
     section('Pembaruan aplikasi', 'Notifikasi & update dari GitHub (Dashboard → Pembaruan). Repo dan branch diatur di .env (chatai.updateRepo, chatai.updateBranch).', [
       ['update.github_token', { span: true, hint: 'Wajib untuk repo privat. GitHub → Settings → Developer settings → Fine-grained token: pilih repo ini saja, izin Contents: Read-only.' }], 'update.auto_check']),
     h('div', { class: 'grid cols-2' },

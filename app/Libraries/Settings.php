@@ -96,6 +96,8 @@ final class Settings
         'api.max_keys'                => ['Maks API key aktif per pengguna', 'int', 10],
         'api.max_output_tokens'       => ['Maks token keluaran per request API', 'int', 4096],
         'api.billing_mode'            => ['Cara penagihan API', 'select', 'quota', ['quota', 'credit']],
+        'billing.markup_percent'      => ['Markup harga jual dari modal provider (%)', 'int', 20],
+        'billing.markup_auto'         => ['Hitung harga jual otomatis dari modal saat sinkron tarif provider', 'bool', true],
         'api.topup_min'               => ['Top up saldo minimum (Rp)', 'int', 10000],
         'api.topup_max'               => ['Top up saldo maksimum per invoice (Rp)', 'int', 10000000],
         'update.github_token'         => ['Token GitHub untuk pembaruan (fine-grained, Contents: Read-only)', 'secret', ''],

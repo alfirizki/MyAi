@@ -4,6 +4,12 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.17.0] - 2026-12-24
+
+- **Markup harga otomatis**: harga jual model = modal provider × (1 + markup). Bawaan **20%** (Pengaturan sistem → Layanan API → *Markup harga jual*). Tombol **Markup** di Dashboard → Model menerapkan markup ke semua model yang punya harga modal.
+- **Tarif Tokenku otomatis**: provider dengan URL `https://tokenku.cloud/v1` mengambil modal tiap model dari katalog publik Tokenku saat sinkron provider (atau lewat tombol Markup). Modal = tarif token saldo per 1 juta token × pengali model ÷ kurs isi saldo normal (3.000 token saldo per Rp1). Contoh pengali 2× → modal Rp666,67, jual Rp800 per 1 juta token. Model "Auto" memakai pengali tertinggi dari kisarannya.
+- Bila katalog tarif gagal dibaca, harga dihitung dari modal yang tersimpan dan admin mendapat peringatan.
+
 ## [1.16.1] - 2026-12-24
 
 - Halaman masuk & daftar (`/auth`, `/auth/daftar`, lupa sandi, 2FA, reset sandi) memakai gaya yang sama dengan halaman publik: panel kiri gelap dengan daftar fitur bergaris, form di atas dasar batu, tab bergaris, tombol bata, huruf Schibsted Grotesk; mode gelap ikut tombol tema. Tautan Syarat, Privasi, dan Status di kaki panel.

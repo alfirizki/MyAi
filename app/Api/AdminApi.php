@@ -8,6 +8,7 @@ use App\Libraries\Auth;
 use App\Libraries\Ops;
 use App\Libraries\ProviderClient;
 use App\Libraries\Quota;
+use App\Libraries\ProviderTariffs;
 use App\Libraries\RateLimiter;
 use App\Libraries\Secrets;
 use App\Libraries\Settings;
@@ -41,7 +42,8 @@ class AdminApi extends BaseApi
             $m['fallback_order'] = $m['fallback_order'] === null ? null : (int) $m['fallback_order'];
         }
 
-        return ['users' => $users, 'providers' => $providers, 'models' => $models];
+        return ['users' => $users, 'providers' => $providers, 'models' => $models, 'markup_percent' => ProviderTariffs::markupPercent(),
+            'tariff_providers' => array_values(array_map(static fn ($p) => $p['name'], array_filter($providers, static fn ($p) => ProviderTariffs::isTokenku($p))))];
     }
 
     private function target(int $id): array
@@ -137,6 +139,12 @@ class AdminApi extends BaseApi
         }
         $missing->update(['active' => 0]);
         $db->table('providers')->where('id', $provider['id'])->update(['last_status' => 'ok', 'last_error' => null, 'last_checked_at' => $now]);
+        // Modal (dan harga jual bila otomatis) dari katalog tarif provider, mis. Tokenku. Gagal = sinkron model tetap jalan.
+        try {
+            ProviderTariffs::syncProvider($provider);
+        } catch (\Throwable $e) {
+            log_message('warning', 'Tarif provider {id} gagal dibaca: {msg}', ['id' => $provider['id'], 'msg' => $e->getMessage()]);
+        }
 
         return count($ids);
     }
@@ -221,6 +229,40 @@ class AdminApi extends BaseApi
         Audit::log((int) $admin['id'], 'provider_sync', 'provider', (int) $provider['id'], ['models' => $n]);
 
         return ['ok' => true, 'synced' => $n];
+    }
+
+    /**
+     * Hitung ulang harga jual = modal × (1 + markup%). Opsional ambil dulu modal terbaru
+     * dari katalog tarif provider (Tokenku).
+     */
+    public function modelsReprice(): array
+    {
+        $admin = $this->user();
+        RateLimiter::hit('provider_sync', (string) $admin['id']);
+        $percent = $this->int('percent');
+        if ($percent !== null) {
+            if ($percent < 0 || $percent > 1000) {
+                throw new ApiException('Markup harus 0 – 1000%.', 422);
+            }
+            Settings::set('billing.markup_percent', $percent, (int) $admin['id']);
+        }
+        $fetched = [];
+        $warnings = [];
+        if ($this->bool('fetch')) {
+            foreach ($this->db->table('providers')->get()->getResultArray() as $p) {
+                if (ProviderTariffs::isTokenku($p)) {
+                    try {
+                        $fetched[$p['name']] = ProviderTariffs::syncProvider($p);
+                    } catch (\Throwable $e) {
+                        $warnings[] = 'Tarif ' . $p['name'] . ' gagal diambil: ' . $e->getMessage() . ' Harga dihitung dari modal yang tersimpan.';
+                    }
+                }
+            }
+        }
+        $n = ProviderTariffs::repriceAll();
+        Audit::log((int) $admin['id'], 'models_reprice', 'model', null, ['percent' => ProviderTariffs::markupPercent(), 'models' => $n, 'fetched' => $fetched]);
+
+        return ['ok' => true, 'repriced' => $n, 'percent' => ProviderTariffs::markupPercent(), 'fetched' => $fetched, 'warnings' => $warnings];
     }
 
     private function model(): array

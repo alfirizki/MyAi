@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-21T12:31:04Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-21T12:52:03Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -3029,8 +3029,41 @@ async function adminModels(ctx) {
   return [
     def ? callout('success', 'star', 'Model utama: ' + def.name, 'Dipakai bila pengguna memilih "Model otomatis". Centang "Dapat dipilih" agar model muncul di pemilih model pengguna, dan atur "Cadangan" untuk failover otomatis saat model gagal.')
       : callout('danger', 'triangle-exclamation', 'Belum ada model utama', 'Aktifkan satu model lalu klik ikon bintang untuk menjadikannya model utama.'),
-    h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg), holder),
+    h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg, h('div', { class: 'spacer' }),
+      btn('Markup ' + (data.markup_percent ?? 20) + '%', { icon: 'percent', class: 'sm', onClick: () => markupDialog(data) })), holder),
   ];
+}
+
+/* ---------- harga jual = modal + markup */
+function markupDialog(data) {
+  const pct = input('number', { min: 0, max: 1000, step: 1, value: String(data.markup_percent ?? 20), 'aria-label': 'Markup persen' });
+  const tariff = data.tariff_providers || [];
+  const pull = h('input', { type: 'checkbox', checked: tariff.length > 0, disabled: tariff.length === 0 });
+  const withCost = data.models.filter((m) => m.cost_input !== null || m.cost_output !== null || m.cost_request !== null).length;
+  const ex = h('small', { class: 'muted' });
+  const upd = () => { const p = Number(pct.value) || 0; ex.textContent = 'Contoh: modal Rp 500 / 1 jt token → jual ' + fmtPrice(Math.ceil(500 * (100 + p)) / 100) + '.'; };
+  pct.addEventListener('input', upd); upd();
+  openModal({
+    title: 'Harga jual dari modal', icon: 'percent',
+    desc: 'Harga jual setiap model = harga modal provider × (1 + markup). Model tanpa harga modal tidak diubah.',
+    body: h('div', { class: 'form-grid' },
+      field('Markup (%)', pct), ex,
+      h('label', { class: 'row small' }, pull, h('span', null, tariff.length
+        ? 'Ambil dulu modal terbaru dari katalog Tokenku (provider: ' + tariff.join(', ') + ')'
+        : 'Ambil modal otomatis: tambahkan provider dengan URL https://tokenku.cloud/v1')),
+      h('small', { class: 'muted', text: withCost + ' model sudah punya harga modal.' })),
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Terapkan', icon: 'check', class: 'primary', submit: true, onClick: async () => {
+        const r = await api('models_reprice', { percent: Number(pct.value) || 0, fetch: pull.checked });
+        state.adminData = null;
+        (r.warnings || []).forEach((w) => toast(w, 'warning'));
+        const got = Object.values(r.fetched || {}).reduce((n, f) => n + (f ? f.updated : 0), 0);
+        toast((got ? got + ' modal diperbarui dari Tokenku. ' : '') + r.repriced + ' model diberi harga jual (markup ' + r.percent + '%).', 'success');
+        if (adminUI) adminUI.show('models');
+      } },
+    ],
+  });
 }
 
 /* ---------- nama model kustom */
@@ -3813,7 +3846,9 @@ async function adminSystem(ctx) {
     section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size']),
     section('Layanan API', 'Endpoint OpenAI-compatible ' + location.origin + '/v1 untuk pelanggan. Akses per workspace diatur lewat fitur paket "Akses API".', [
       'api.enabled', ['api.billing_mode', { labels: { quota: 'Kuota paket (token termasuk langganan)', credit: 'Bayar per token (saldo prabayar)' }, hint: 'Bayar per token: atur harga tiap model di halaman Model, pelanggan top up saldo lewat QRIS/transfer.' }],
-      ['api.rpm', { hint: 'Pengguna dapat menurunkan per kunci, tidak menaikkan.' }], 'api.concurrency', 'api.max_keys', ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }], 'api.topup_min', 'api.topup_max']),
+      ['api.rpm', { hint: 'Pengguna dapat menurunkan per kunci, tidak menaikkan.' }], 'api.concurrency', 'api.max_keys',
+      ['billing.markup_percent', { hint: 'Harga jual = modal × (1 + markup). Contoh 20: modal Rp500 → jual Rp600 per 1 jt token. Terapkan ke semua model lewat tombol di halaman Model.' }],
+      ['billing.markup_auto', { hint: 'Modal provider Tokenku (tokenku.cloud) diambil otomatis saat sinkron provider.' }], ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }], 'api.topup_min', 'api.topup_max']),
     section('Pembaruan aplikasi', 'Notifikasi & update dari GitHub (Dashboard → Pembaruan). Repo dan branch diatur di .env (chatai.updateRepo, chatai.updateBranch).', [
       ['update.github_token', { span: true, hint: 'Wajib untuk repo privat. GitHub → Settings → Developer settings → Fine-grained token: pilih repo ini saja, izin Contents: Read-only.' }], 'update.auto_check']),
     h('div', { class: 'grid cols-2' },
