@@ -47,8 +47,14 @@ final class SafeHttp
      * @param callable(string):void|null $onChunk  bila diisi, body dialirkan ke callback (streaming) dan tidak dikembalikan
      * @return array{status:int, body:string}
      */
+    /** Khusus tes otomatis (ENVIRONMENT=testing): fn(method, url, headers, body) => ['status'=>int,'body'=>string]. */
+    public static ?\Closure $fake = null;
+
     public static function send(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 30, bool $allowPrivate = false, ?callable $onChunk = null, string $span = 'http'): array
     {
+        if (self::$fake !== null && ENVIRONMENT === 'testing') {
+            return (self::$fake)($method, $url, $headers, $body) + ['headers' => []];
+        }
         [$host, $port, $ip] = self::assertUrl($url, $allowPrivate);
         $received = '';
         $abort = null;

@@ -26,6 +26,19 @@ class OpsApi extends BaseApi
             'notify_url_midtrans' => rtrim(base_url(), '/') . '/webhooks/midtrans', 'google_redirect_uri' => \App\Libraries\GoogleAuth::redirectUri(), 'restore_test_database' => config(ChatAI::class)->restoreTestDatabase];
     }
 
+    /** Uji mesin pencari dari Pengaturan sistem (satu mesin, tanpa cadangan). */
+    public function researchTest(): array
+    {
+        $this->user();
+        $provider = $this->str('provider', 30);
+        $query = trim($this->str('query', 200)) ?: 'berita teknologi terbaru';
+        $start = microtime(true);
+        $sources = \App\Libraries\Research::searchWith($provider, $query);
+
+        return ['provider' => $provider, 'label' => \App\Libraries\Research::LABELS[$provider] ?? $provider, 'query' => $query,
+            'count' => count($sources), 'ms' => (int) round((microtime(true) - $start) * 1000), 'sources' => array_slice($sources, 0, 5)];
+    }
+
     public function settingsSave(): array
     {
         $admin = $this->user();
@@ -45,6 +58,9 @@ class OpsApi extends BaseApi
             }
             if (in_array($key, ['research.url', 'alerts.webhook_url'], true) && (string) $value !== '' && ! str_starts_with((string) $value, 'https://')) {
                 throw new ApiException(Settings::SCHEMA[$key][0] . ' harus https://', 422);
+            }
+            if ($key === 'research.country' && ! preg_match('/^[a-zA-Z]{2}$/', trim((string) $value))) {
+                throw new ApiException('Negara hasil pencarian harus kode 2 huruf (mis. id, us).', 422);
             }
             if ($key === 'billing.qris_payload' && trim((string) $value) !== '') {
                 $info = \App\Libraries\Qris::validate((string) $value);
@@ -172,7 +188,7 @@ class OpsApi extends BaseApi
         $migBad = count(array_filter(Ops::migrationStatus(), static fn ($m) => $m['state'] !== 'applied'));
         $pwa = is_file(FCPATH . 'sw.js');
         $skills = $db->table('skills')->where('active', 1)->countAllResults();
-        $research = Settings::get('research.provider') !== 'none';
+        $research = \App\Libraries\Research::configured();
         $image = Settings::get('image.model') !== '';
 
         $cols = [

@@ -47,6 +47,8 @@ Catatan versi 1.11.0:
 - Nama aplikasi dan slogan diatur di **Pengaturan sistem → Aplikasi**. Kosong = memakai `appName` di `app/Config/ChatAI.php` seperti sebelumnya.
 - Paket tanpa **Akses API** kini juga tidak bisa membuat API key pada mode bayar per token.
 
+Catatan versi 1.12.0: tidak ada migrasi. Pengaturan riset lama tetap berlaku (kunci Brave lama di "API key Tavily" tetap dipakai bila mesin utama Brave). Atur mesin cadangan, mis. Wikipedia, di **Pengaturan sistem → Riset web**, lalu klik **Uji pencarian**.
+
 ### Merilis versi baru
 
 1. Naikkan nomor di `VERSION` (semver: MAYOR.MINOR.PATCH).
@@ -93,7 +95,7 @@ Buka **Dashboard → Pengaturan sistem**:
 | Login Google | Client ID & Secret dari Google Cloud Console; daftarkan redirect URI yang tampil di halaman (lihat README) | — |
 | Email (SMTP) | host, port, user, password, pengirim → **Kirim email uji** | Verifikasi email, reset via email |
 | Pembayaran | Metode *Manual*: **Unggah gambar QRIS DANA**, rekening bank (`Bank \| Nomor \| Atas nama`). Midtrans opsional. | Billing |
-| Riset web | SearXNG / Tavily / Brave | Skill Riset dengan sumber |
+| Riset web | SearXNG (Google+Bing+DuckDuckGo) / Wikipedia / Google via Serper atau SerpApi / Bing via SerpApi / Tavily / Brave, plus mesin cadangan | Skill Riset dengan sumber |
 | Pembuatan gambar | nama model gambar provider (mis. `gpt-image-1`) | Skill Gambar |
 | Alert | webhook Slack/Discord dan/atau email → **Kirim alert uji** | Observability |
 | Metrics | token untuk `/metrics` (Prometheus) | Observability |

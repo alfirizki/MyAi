@@ -10,6 +10,10 @@ function checkList(checks) {
 }
 
 /* ---------- pengaturan sistem */
+const RESEARCH_LABELS = {
+  none: 'Nonaktif', searxng: 'SearXNG (Google + Bing + DuckDuckGo, gratis)', wikipedia: 'Wikipedia (gratis, tanpa API key)',
+  serper: 'Google — Serper.dev', serpapi_google: 'Google — SerpApi', serpapi_bing: 'Bing — SerpApi', tavily: 'Tavily', brave: 'Brave Search',
+};
 async function adminSystem(ctx) {
   const data = await api('admin_settings');
   const byKey = new Map(data.settings.map((s) => [s.key, s]));
@@ -127,6 +131,28 @@ async function adminSystem(ctx) {
   const alertExtra = h('div', { class: 'stack' }, callout('info', 'bell', 'Alert otomatis', 'Cron "php spark chatai:alert" tiap 5 menit mengirim alert saat health menurun, error rate ≥ 5%, provider gagal, atau uji restore > 35 hari.'));
   alertExtra.actions = [alertBtn];
 
+  const testProvider = selectEl(Object.entries(RESEARCH_LABELS).filter(([k]) => k !== 'none'), byKey.get('research.provider')?.value !== 'none' ? byKey.get('research.provider')?.value : 'wikipedia');
+  const testQuery = input('text', { value: 'berita teknologi terbaru', 'aria-label': 'Kata kunci uji' });
+  const testOut = h('div', { class: 'stack' });
+  const testBtn = btn('Uji pencarian', { icon: 'magnifying-glass', onClick: async () => {
+    testOut.replaceChildren(h('small', { class: 'muted', text: 'Mencari…' }));
+    try {
+      const r = await api('admin_research_test', { provider: testProvider.value, query: testQuery.value });
+      testOut.replaceChildren(
+        callout(r.count ? 'success' : 'warning', r.count ? 'circle-check' : 'triangle-exclamation', r.label + ': ' + r.count + ' hasil · ' + r.ms + ' ms', r.count ? 'Mesin pencari berfungsi. Simpan pengaturan bila belum.' : 'Tidak ada hasil untuk kata kunci ini.'),
+        h('ol', { class: 'research-results' }, r.sources.map((src) => h('li', null,
+          h('a', { href: src.url, target: '_blank', rel: 'noopener noreferrer', text: src.title }),
+          h('small', { class: 'muted', text: src.snippet || src.url })))));
+    } catch (error) {
+      testOut.replaceChildren(callout('danger', 'circle-xmark', 'Uji gagal', error.message));
+    }
+  } });
+  const researchExtra = h('div', { class: 'stack' },
+    callout('info', 'circle-info', 'Pilihan mesin pencari',
+      'Gratis tanpa API key: SearXNG self-host (mengambil hasil Google, Bing, DuckDuckGo) dan Wikipedia. Hasil Google: Serper.dev atau SerpApi. Hasil Bing: SerpApi. API resmi Bing sudah ditutup Microsoft dan Google Custom Search tidak menerima pengguna baru, jadi keduanya tidak tersedia langsung. Simpan dulu, lalu uji di bawah.'),
+    h('div', { class: 'row wrap research-test' }, testProvider, testQuery, testBtn),
+    testOut);
+
   const metricsExtra = h('div', { class: 'stack' }, callout('info', 'chart-line', 'Endpoint Prometheus', 'GET ' + location.origin + '/metrics dengan header "Authorization: Bearer <token>". Kosong = endpoint nonaktif (404).'));
 
   return [
@@ -147,9 +173,14 @@ async function adminSystem(ctx) {
       ['billing.business_address', { span: true, rows: 2, placeholder: 'Jl. Contoh No. 1, Jakarta · 0812-xxxx · halo@contoh.id' }],
       ['billing.reminders', { span: true, hint: 'Paket langganan & token Toko akan berakhir, paket masuk masa tenggang/berakhir, dan kuota token bulanan 90%.' }]]),
     section('Midtrans (opsional)', 'Checkout otomatis via Midtrans Snap — dipakai bila metode pembayaran = Midtrans.', ['billing.midtrans_production', 'billing.midtrans_server_key', 'billing.midtrans_client_key'], midtransExtra),
-    h('div', { class: 'grid cols-2' },
-      section('Riset web', 'Dipakai skill Riset untuk sumber terkini.', [['research.provider', { labels: { none: 'Nonaktif', searxng: 'SearXNG (self-host)', tavily: 'Tavily', brave: 'Brave Search' } }], ['research.url', { span: true, placeholder: 'https://search.contoh.id' }], 'research.key', 'research.max_results']),
-      section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size'])),
+    section('Riset web', 'Mesin pencari untuk skill Riset (sumber terkini dengan sitasi). Bila mesin utama gagal atau tidak memberi hasil, mesin cadangan dipakai otomatis.', [
+      ['research.provider', { labels: RESEARCH_LABELS }], ['research.fallback', { labels: RESEARCH_LABELS, hint: 'Saran: Wikipedia (gratis, tanpa API key) sebagai cadangan.' }],
+      ['research.url', { placeholder: 'https://search.contoh.id', hint: 'Instance SearXNG milik sendiri dengan format JSON aktif.' }],
+      ['research.searxng_engines', { placeholder: 'google,bing,duckduckgo', hint: 'Engine yang dipakai SearXNG untuk setiap pencarian.' }],
+      ['research.key_serper', { hint: 'serper.dev → API key. Kuota gratis saat daftar.' }], ['research.key_serpapi', { hint: 'serpapi.com → API key. Satu kunci untuk Google & Bing; paket gratis bulanan.' }],
+      ['research.key', { hint: 'app.tavily.com → API key. Kredit gratis bulanan.' }], ['research.key_brave', { hint: 'api-dashboard.search.brave.com' }],
+      ['research.country', { placeholder: 'id', hint: 'Kode negara 2 huruf untuk hasil lokal (id = Indonesia).' }], 'research.max_results'], researchExtra),
+    section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size']),
     section('Layanan API', 'Endpoint OpenAI-compatible ' + location.origin + '/v1 untuk pelanggan. Akses per workspace diatur lewat fitur paket "Akses API".', [
       'api.enabled', ['api.billing_mode', { labels: { quota: 'Kuota paket (token termasuk langganan)', credit: 'Bayar per token (saldo prabayar)' }, hint: 'Bayar per token: atur harga tiap model di halaman Model, pelanggan top up saldo lewat QRIS/transfer.' }],
       ['api.rpm', { hint: 'Pengguna dapat menurunkan per kunci, tidak menaikkan.' }], 'api.concurrency', 'api.max_keys', ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }], 'api.topup_min', 'api.topup_max']),

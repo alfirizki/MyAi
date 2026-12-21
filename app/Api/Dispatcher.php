@@ -98,6 +98,7 @@ final class Dispatcher
 
         'admin_settings'                => [OpsApi::class, 'settingsGet', 'admin', 'POST'],
         'admin_settings_save'           => [OpsApi::class, 'settingsSave', 'admin', 'POST'],
+        'admin_research_test'           => [OpsApi::class, 'researchTest', 'admin', 'POST'],
         'admin_test_email'              => [OpsApi::class, 'testEmail', 'admin', 'POST'],
         'admin_metrics'                 => [OpsApi::class, 'metrics', 'admin', 'POST'],
         'admin_backup_create'           => [OpsApi::class, 'backupCreate', 'admin', 'POST'],

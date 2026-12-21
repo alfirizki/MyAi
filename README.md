@@ -20,7 +20,7 @@ Semua API dipanggil lewat satu pintu, `?action=<nama>`. Kontraknya sama dengan a
 | **Versi aplikasi** | Nomor versi semver di file `VERSION`, riwayat di `CHANGELOG.md`. Versi tampil di menu pengguna, sidebar admin, landing page, dan halaman **Pembaruan** (versi terpasang vs versi baru di GitHub beserta **catatan rilis** dari CHANGELOG). |
 | **Nama aplikasi** | Diubah dari **Pengaturan sistem → Aplikasi** (maks. 40 karakter) bersama slogan. Dipakai di judul halaman, logo, landing page, manifest PWA (`/manifest.webmanifest` dibuat dinamis), email, dokumen, dan kwitansi. Kosong = nama bawaan dari `app/Config/ChatAI.php`. |
 | **Batasan paket** | Fitur paket **Pilih model AI** (`model_choice`): paket Free memakai model otomatis pilihan admin (tombol model terkunci + ajakan upgrade; server menolak `model_id` dengan 403). Fitur **Akses API**: paket tanpa fitur ini tidak bisa membuat API key atau memakai `/v1`, baik mode kuota maupun bayar per token. Keduanya bisa diubah per paket di Dashboard → Billing. |
-| **Skill AI** | 7 skill bawaan: **UI Frontend** (HTML siap pratinjau), **Presentasi** (PPTX), **Office** (DOCX/XLSX), **Riset** (pencarian web + sitasi), **Gambar** (`/images/generations`), **Backend**, **Analisis File**. **Dipilih otomatis** dari isi pesan (tanpa tombol skill/format di form): kata kunci pemicu per skill (mis. "presentasi" → PPTX, "Excel" → XLSX, "landing page" → HTML, "buatkan logo" → gambar), format file eksplisit ("jadikan PDF"), dan lampiran → Analisis File. Admin dapat mengubah instruksi, format default, kata kunci pemicu, menonaktifkan, atau membuat skill baru di `/dashboard/skill`. |
+| **Skill AI** | 7 skill bawaan: **UI Frontend** (HTML siap pratinjau), **Presentasi** (PPTX), **Office** (DOCX/XLSX), **Riset** (pencarian web + sitasi: SearXNG gratis dengan engine Google/Bing/DuckDuckGo, Wikipedia gratis, Google via Serper/SerpApi, Bing via SerpApi, Tavily, Brave, dengan mesin cadangan otomatis), **Gambar** (`/images/generations`), **Backend**, **Analisis File**. **Dipilih otomatis** dari isi pesan (tanpa tombol skill/format di form): kata kunci pemicu per skill (mis. "presentasi" → PPTX, "Excel" → XLSX, "landing page" → HTML, "buatkan logo" → gambar), format file eksplisit ("jadikan PDF"), dan lampiran → Analisis File. Admin dapat mengubah instruksi, format default, kata kunci pemicu, menonaktifkan, atau membuat skill baru di `/dashboard/skill`. |
 | **Streaming** | Jawaban dikirim token demi token lewat SSE (`chat_stream`), dengan fallback otomatis ke `chat` biasa bila proxy memblokir stream. |
 | **Chat** | Tombol **Stop** (atau Esc) dengan jawaban parsial tetap tersimpan; **buat ulang** jawaban terakhir; **edit** pesan lalu kirim ulang (jawaban lama baru diganti setelah jawaban baru berhasil); **pilih model** di composer (paket dengan fitur Pilih model AI); **failover** otomatis ke model cadangan bila provider gagal sebelum teks pertama; 👍/👎 per jawaban; pencarian judul **dan isi** percakapan; ekspor Markdown; nama model dan waktu di setiap jawaban. |
 | **Layanan API AI** | Endpoint **OpenAI-compatible** `/v1/models` dan `/v1/chat/completions` (stream SSE & non-stream, input gambar untuk model vision, `temperature`/`top_p`/`stop`/`seed`/`response_format`). Pelanggan membuat **API key** (`mai-…`, hanya hash SHA-256 yang disimpan, ditampilkan sekali) di menu **API & developer**: masa berlaku, batas request/menit, batas token/bulan, dan pembatasan model per kunci. Kuota token akun & paket berlaku sama seperti chat; fitur paket **Akses API** (jumlah request/bulan). RPM & batas paralel per kunci, failover ke model cadangan, error berformat OpenAI, CORS untuk Bearer. Admin melihat dan mencabut semua kunci di `/dashboard/api`. |
@@ -353,3 +353,18 @@ Belum bisa diuji dari lingkungan pengembangan: pembayaran QRIS sungguhan dari ap
 ## Belum termasuk
 
 Endpoint API `/v1/embeddings`, `/v1/images/generations`, function calling, faktur pajak/e-Faktur untuk top up, dan potongan harga bertingkat per volume; SSO SAML, deteksi login mencurigakan berbasis lokasi, aplikasi mobile native (PWA sudah bisa dipasang di Android/iOS), dan tracing terdistribusi (OpenTelemetry). Correlation id sudah diteruskan ke provider untuk penelusuran.
+
+### Mesin pencari (skill Riset)
+
+Atur di **Pengaturan sistem → Riset web**, lalu klik **Uji pencarian**.
+
+| Pilihan | Biaya | Cara |
+|---|---|---|
+| **SearXNG** | Gratis, self-host | Pasang SearXNG (Docker `searxng/searxng`), aktifkan format `json` di `settings.yml` (`search.formats: [html, json]`), isi URL https-nya. Engine bawaan `google,bing,duckduckgo`. |
+| **Wikipedia** | Gratis, tanpa API key | Pilih saja. Cocok sebagai mesin cadangan (hanya artikel ensiklopedia). |
+| **Google — Serper.dev** | Kuota gratis saat daftar, lalu berbayar | Daftar di serper.dev, salin API key. |
+| **Google / Bing — SerpApi** | Paket gratis bulanan, lalu berbayar | Daftar di serpapi.com; satu API key untuk Google dan Bing. |
+| **Tavily** | Kredit gratis bulanan | Daftar di tavily.com. |
+| **Brave Search** | Berbayar (ada kredit bulanan) | api-dashboard.search.brave.com. |
+
+API resmi Bing Search sudah ditutup Microsoft (Agustus 2025), dan Google Custom Search JSON API tidak menerima pengguna baru serta berhenti 1 Januari 2027. Karena itu, hasil Google/Bing diambil lewat SearXNG, Serper, atau SerpApi. Kuota gratis tiap layanan bisa berubah, jadi cek halaman harga masing-masing.

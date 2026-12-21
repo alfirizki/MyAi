@@ -130,6 +130,13 @@ def main():
         'billing.bank_accounts': 'BCA | 1234567890 | PT Uji', 'billing.business_name': 'PT Uji Otomatis'}})
     check(code == 200, 'simpan pengaturan pembayaran', j)
 
+    code, j = A.call('admin_settings_save', {'values': {'research.country': 'indonesia'}})
+    check(code == 422, 'kode negara riset tidak valid ditolak', j)
+    code, j = A.call('admin_research_test', {'provider': 'serper', 'query': 'uji'})
+    check(code == 422 and 'belum diatur' in j.get('error', ''), 'uji mesin pencari tanpa API key ditolak jelas', j)
+    code, j = A.call('admin_settings', get=False)
+    keys = {x['key']: x for x in j.get('settings', [])}
+    check('serpapi_bing' in (keys.get('research.provider') or {}).get('options', []) and 'research.fallback' in keys, 'pilihan mesin pencari Google/Bing/cadangan', list(keys)[:5])
     code, j = A.call('admin_settings_save', {'values': {'app.name': '<b>x</b>'}})
     check(code == 422, 'nama aplikasi dengan tanda < > ditolak', j)
 

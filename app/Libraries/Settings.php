@@ -10,7 +10,7 @@ namespace App\Libraries;
 final class Settings
 {
     /** Batas panjang khusus untuk teks yang tampil di judul, header, dan email. */
-    public const MAX_LENGTH = ['app.name' => 40, 'app.tagline' => 160];
+    public const MAX_LENGTH = ['app.name' => 40, 'app.tagline' => 160, 'research.country' => 2, 'research.searxng_engines' => 200];
 
     /** key => [label, type(text|secret|bool|int|select), default, options?] */
     public const SCHEMA = [
@@ -41,9 +41,15 @@ final class Settings
         'billing.business_address'    => ['Alamat / kontak usaha (di kwitansi)', 'textarea', ''],
         'billing.reminders'           => ['Kirim email pengingat (paket & token hampir habis, paket berakhir)', 'bool', true],
         'billing.reminder_days'       => ['Kirim pengingat berapa hari sebelum berakhir', 'int', 3],
-        'research.provider'           => ['Mesin pencari untuk skill Research', 'select', 'none', ['none', 'searxng', 'tavily', 'brave']],
+        'research.provider'           => ['Mesin pencari utama', 'select', 'none', Research::PROVIDERS],
+        'research.fallback'           => ['Mesin pencari cadangan (dipakai bila yang utama gagal atau kosong)', 'select', 'none', Research::PROVIDERS],
         'research.url'                => ['URL SearXNG (mis. https://search.contoh.id)', 'text', ''],
-        'research.key'                => ['API key Tavily/Brave', 'secret', ''],
+        'research.searxng_engines'    => ['Engine SearXNG (dipisah koma; kosong = bawaan instance)', 'text', 'google,bing,duckduckgo'],
+        'research.key'                => ['API key Tavily', 'secret', ''],
+        'research.key_serper'         => ['API key Serper.dev (hasil Google)', 'secret', ''],
+        'research.key_serpapi'        => ['API key SerpApi (hasil Google & Bing)', 'secret', ''],
+        'research.key_brave'          => ['API key Brave Search', 'secret', ''],
+        'research.country'            => ['Negara hasil pencarian (kode 2 huruf)', 'text', 'id'],
         'research.max_results'        => ['Jumlah sumber per riset', 'int', 6],
         'image.model'                 => ['Model gambar (upstream, mis. gpt-image-1 / dall-e-3)', 'text', ''],
         'image.provider_id'           => ['Provider untuk gambar (ID; kosong = provider model utama)', 'int', 0],

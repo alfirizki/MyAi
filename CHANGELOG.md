@@ -4,6 +4,13 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.12.0] - 2026-12-21
+
+- Mesin pencari skill Riset bertambah: **Google** (lewat Serper.dev atau SerpApi), **Bing** (lewat SerpApi), dan **Wikipedia** (gratis, tanpa API key), di samping SearXNG, Tavily, dan Brave.
+- SearXNG kini bisa diatur engine-nya (bawaan `google,bing,duckduckgo`): pilihan gratis tanpa API key untuk hasil Google & Bing.
+- **Mesin pencari cadangan**: dipakai otomatis bila mesin utama gagal (kunci salah, kuota habis) atau tidak memberi hasil.
+- API key terpisah per mesin pencari, pengaturan negara hasil pencarian, dan tombol **Uji pencarian** di Pengaturan sistem → Riset web.
+
 ## [1.11.0] - 2026-12-18
 
 - Versi aplikasi: file `VERSION` dan catatan rilis ini, ditampilkan di Dashboard → Pembaruan (versi terpasang → versi baru), menu pengguna, dan footer.
