@@ -50,6 +50,22 @@ final class SafeHttp
     /** Khusus tes otomatis (ENVIRONMENT=testing): fn(method, url, headers, body) => ['status'=>int,'body'=>string]. */
     public static ?\Closure $fake = null;
 
+    /**
+     * Dipanggil paling sering tiap HEARTBEAT_EVERY detik selama menunggu respons HTTP (mis. chat streaming
+     * mengirim komentar SSE agar proxy/browser tidak memutus koneksi yang diam saat pencarian web / model berpikir).
+     */
+    public static ?\Closure $heartbeat = null;
+    public const HEARTBEAT_EVERY = 8;
+    private static float $lastBeat = 0;
+
+    public static function beat(): void
+    {
+        if (self::$heartbeat !== null && microtime(true) - self::$lastBeat >= self::HEARTBEAT_EVERY) {
+            self::$lastBeat = microtime(true);
+            (self::$heartbeat)();
+        }
+    }
+
     public static function send(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 30, bool $allowPrivate = false, ?callable $onChunk = null, string $span = 'http'): array
     {
         if (self::$fake !== null && ENVIRONMENT === 'testing') {
@@ -71,6 +87,12 @@ final class SafeHttp
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_USERAGENT      => 'ChatAI/1.0',
+            CURLOPT_NOPROGRESS     => self::$heartbeat === null,
+            CURLOPT_XFERINFOFUNCTION => static function (): int {
+                self::beat();
+
+                return 0;
+            },
             CURLOPT_WRITEFUNCTION  => static function ($ch, string $chunk) use (&$received, $onChunk, &$abort): int {
                 if (strlen($received) + strlen($chunk) > self::MAX_RESPONSE) {
                     return 0;

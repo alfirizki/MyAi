@@ -10,6 +10,7 @@ use App\Libraries\Entitlements;
 use App\Libraries\ProviderClient;
 use App\Libraries\Quota;
 use App\Libraries\Research;
+use App\Libraries\SafeHttp;
 use App\Libraries\Settings;
 use App\Libraries\StreamStopped;
 use App\Libraries\Skills;
@@ -307,7 +308,7 @@ class ChatApi extends BaseApi
      */
     public function chatStream(): ResponseInterface
     {
-        $ctx = $this->prepare();
+        $this->user(); // 401 tetap dikembalikan sebagai JSON biasa
         session_write_close(); // jangan kunci sesi selama stream berlangsung
         ignore_user_abort(true); // tombol Stop: tetap simpan jawaban parsial lalu berhenti
         @set_time_limit(0);
@@ -327,26 +328,37 @@ class ChatApi extends BaseApi
         };
         echo ': ' . str_repeat(' ', 2048) . "\n\n"; // dorong buffer proxy
         @flush();
+        // Stream dimulai sebelum pencarian web / menunggu model, dengan komentar SSE berkala:
+        // koneksi yang diam terlalu lama diputus proxy (Cloudflare, Nginx) atau browser → "NetworkError".
+        SafeHttp::$heartbeat = static function (): void {
+            if (! connection_aborted()) {
+                echo ": ping\n\n";
+                @flush();
+            }
+        };
+        $emit = static function (string $type, $payload) use ($send): void {
+            if (connection_aborted()) {
+                return;
+            }
+            $type === 'delta' ? $send('delta', ['t' => $payload]) : $send($type, is_array($payload) ? $payload : ['text' => (string) $payload]);
+        };
         try {
-            $result = $this->execute($ctx, static function (string $type, $payload) use ($send): void {
-                if (connection_aborted()) {
-                    return;
-                }
-                $type === 'delta' ? $send('delta', ['t' => $payload]) : $send($type, is_array($payload) ? $payload : ['text' => (string) $payload]);
-            });
-            $send('done', $result);
+            $ctx = $this->prepare($emit);
+            $send('done', $this->execute($ctx, $emit));
         } catch (ApiException $e) {
             $send('error', ['error' => $e->getMessage(), 'status' => $e->status()] + $e->extra());
         } catch (\Throwable $e) {
             log_message('error', '[chat_stream] {cid}: {msg}', ['cid' => Util::correlationId(), 'msg' => $e->getMessage()]);
             $send('error', ['error' => 'Terjadi kesalahan pada server. Kode referensi: ' . Util::correlationId(), 'status' => 500]);
+        } finally {
+            SafeHttp::$heartbeat = null;
         }
 
         return service('response')->setStatusCode(200)->setBody('');
     }
 
     /** Validasi, entitlement, skill, susun prompt, reservasi kuota. */
-    private function prepare(): array
+    private function prepare(?callable $emit = null): array
     {
         $cfg = config(ChatAI::class);
         $user = $this->user();
@@ -523,6 +535,9 @@ class ChatApi extends BaseApi
         }
         if ($capability === 'research') {
             RateLimiter::hit('research', (string) $user['id']);
+            if ($emit) {
+                $emit('status', 'Mencari sumber web…');
+            }
             try {
                 $ctx['sources'] = Research::search($text !== '' ? $text : ($attachments[0]['original_name'] ?? ''));
             } catch (\Throwable $e) {

@@ -46,6 +46,9 @@ if ($path === '/v1/chat/completions') {
     if (str_contains($text, 'LAMBAT')) {
         sleep(3);
     }
+    if (str_contains($text, 'DIAM20')) { // uji heartbeat SSE: model lama sebelum token pertama
+        sleep(20);
+    }
     if (str_contains($system, 'PPTX')) {
         $answer = "# Rencana Proyek\n\n## Latar Belakang\n- Kebutuhan pelanggan meningkat\n- Proses manual lambat\n\n## Solusi\n- Otomasi alur kerja\n- Dasbor terpusat\n\n## Jadwal\n- Q1: desain\n- Q2: implementasi";
     } elseif (str_contains($system, 'XLSX')) {

@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-21T09:42:38Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-21T09:50:09Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -1824,8 +1824,11 @@ async function mountChat() {
   }
   function markBroken(live, error) {
     live.classList.remove('is-streaming');
-    live.querySelector('.msg-body').append(h('div', { class: 'msg-error' }, icon('circle-exclamation'), 'Jawaban terputus. Muat ulang percakapan untuk melihat versi tersimpan.'));
-    setStatus('error', error.message);
+    live.querySelector('.msg-body').append(h('div', { class: 'msg-error' }, icon('circle-exclamation'), 'Koneksi terputus. Memuat versi tersimpan…'));
+    setStatus('warn', 'Koneksi terputus saat menerima jawaban (' + error.message + '). Server tetap menyelesaikan dan menyimpan jawaban; percakapan dimuat ulang otomatis.');
+    // Server tetap berjalan (ignore_user_abort) dan menyimpan jawaban; ambil versi tersimpan beberapa kali.
+    const uuid = ui.currentUuid;
+    [4000, 15000, 40000].forEach((ms) => setTimeout(() => { if (!ui.pending && uuid && ui.currentUuid === uuid) openFromUrl().catch(() => {}); }, ms));
   }
 
   /** Buat ulang jawaban terakhir (newText = null) atau edit pesan pengguna lalu kirim ulang. */
