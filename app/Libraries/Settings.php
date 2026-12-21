@@ -10,6 +10,9 @@ namespace App\Libraries;
 final class Settings
 {
     /** Batas panjang khusus untuk teks yang tampil di judul, header, dan email. */
+    /** Teks panjang multi-baris (Markdown halaman legal). */
+    public const LONG_TEXT = ['legal.terms' => 30000, 'legal.privacy' => 30000, 'legal.refund' => 30000];
+
     public const MAX_LENGTH = ['app.name' => 40, 'app.tagline' => 160, 'research.country' => 2, 'research.searxng_engines' => 200];
 
     /** key => [label, type(text|secret|bool|int|select), default, options?] */
@@ -39,6 +42,19 @@ final class Settings
         'billing.dana_merchant_public_key' => ['Kunci publik merchant (unggah ke dashboard DANA)', 'textarea', ''],
         'billing.dana_public_key'     => ['Kunci publik DANA (dari dashboard DANA, untuk verifikasi notifikasi)', 'textarea', ''],
         'billing.dana_qr_minutes'     => ['Masa berlaku QRIS DANA (menit)', 'int', 60],
+        'security.turnstile_site_key' => ['Cloudflare Turnstile — Site key', 'text', ''],
+        'security.turnstile_secret'   => ['Cloudflare Turnstile — Secret key', 'secret', ''],
+        'security.blocked_email_domains' => ['Domain email yang ditolak saat daftar (selain daftar email sekali pakai bawaan)', 'textarea', ''],
+        'moderation.enabled'          => ['Moderasi konten aktif (chat & API)', 'bool', true],
+        'moderation.blocklist'        => ['Kata/frasa terlarang tambahan (satu per baris)', 'textarea', ''],
+        'moderation.provider_check'   => ['Cek juga lewat endpoint /moderations provider', 'bool', false],
+        'moderation.model'            => ['Model moderasi provider', 'text', 'omni-moderation-latest'],
+        'moderation.provider_id'      => ['Provider moderasi (ID; 0 = provider model default)', 'int', 0],
+        'legal.terms'                 => ['Syarat & Ketentuan (Markdown; kosong = teks bawaan)', 'textarea', ''],
+        'legal.privacy'               => ['Kebijakan Privasi (Markdown; kosong = teks bawaan)', 'textarea', ''],
+        'legal.refund'                => ['Kebijakan Refund (Markdown; kosong = teks bawaan)', 'textarea', ''],
+        'status.level'                => ['Status layanan saat ini', 'select', 'none', ['none', 'minor', 'major', 'maintenance']],
+        'status.notice'               => ['Pengumuman di halaman status (insiden / pemeliharaan)', 'textarea', ''],
         'billing.bank_accounts'       => ['Rekening transfer — satu per baris: Bank | Nomor | Atas nama', 'textarea', ''],
         'billing.unique_code'         => ['Tambahkan kode unik 3 digit pada nominal (mudah dicocokkan)', 'bool', true],
         'billing.payment_hours'       => ['Batas waktu pembayaran manual (jam)', 'int', 48],
@@ -129,8 +145,9 @@ final class Settings
             }
         } else {
             $value = trim((string) $value);
-            if (mb_strlen($value) > (self::MAX_LENGTH[$key] ?? 2000)) {
-                throw new ApiException($schema[0] . ' maksimal ' . (self::MAX_LENGTH[$key] ?? 2000) . ' karakter.', 422);
+            $max = self::LONG_TEXT[$key] ?? self::MAX_LENGTH[$key] ?? 2000;
+            if (mb_strlen($value) > $max) {
+                throw new ApiException($schema[0] . ' maksimal ' . $max . ' karakter.', 422);
             }
             if (isset(self::MAX_LENGTH[$key]) && preg_match('/[\x00-\x1f\x7f<>]/u', $value)) {
                 throw new ApiException($schema[0] . ' tidak boleh berisi baris baru atau tanda < >.', 422);

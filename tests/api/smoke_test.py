@@ -98,8 +98,8 @@ def png(w=48, h=48):
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
 
 
-def v1(key, body):
-    req = urllib.request.Request(BASE + 'v1/chat/completions', data=json.dumps(body).encode(), method='POST',
+def v1(key, body, path='v1/chat/completions'):
+    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method='POST',
                                  headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
     try:
         r = urllib.request.urlopen(req, timeout=60)
@@ -269,6 +269,39 @@ def main():
     check(code == 200 and key.startswith('mai-'), 'buat API key (workspace admin)', j)
     code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo api'}]})
     check(code == 200 and 'halo api' in json.dumps(j) and j.get('usage', {}).get('total_tokens', 0) > 0, '/v1/chat/completions dijawab + usage', j)
+    # function calling: model meminta tool → klien mengirim hasil tool → model menjawab
+    tools = [{'type': 'function', 'function': {'name': 'cuaca', 'description': 'Cuaca kota', 'parameters': {'type': 'object', 'properties': {'kota': {'type': 'string'}}}}}]
+    code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'cuaca pekanbaru?'}], 'tools': tools})
+    call = ((j.get('choices') or [{}])[0].get('message') or {}).get('tool_calls') or []
+    check(code == 200 and call and call[0]['function']['name'] == 'cuaca' and j['choices'][0]['finish_reason'] == 'tool_calls', 'function calling: tool_calls dikembalikan', j)
+    if call:
+        code, j = v1(key, {'model': 'auto', 'tools': tools, 'messages': [{'role': 'user', 'content': 'cuaca pekanbaru?'},
+                     {'role': 'assistant', 'content': None, 'tool_calls': call}, {'role': 'tool', 'tool_call_id': call[0]['id'], 'content': 'cerah 31C'}]})
+        check(code == 200 and 'cerah 31C' in json.dumps(j), 'function calling: hasil tool dijawab model', j)
+    code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'x'}], 'tools': [{'type': 'function', 'function': {'name': 'nama salah!'}}]})
+    check(code == 400 and 'tools[0]' in json.dumps(j), 'tool dengan nama tidak valid ditolak', j)
+    # embeddings & gambar: tandai model mock-embed / mock-image dari provider tiruan
+    code, j = A.call('admin_list')
+    pid = next((m.get('provider_id') for m in j.get('models', []) if m.get('upstream') == 'mock-chat'), 0)
+    A.call('provider_sync', {'provider_id': pid})
+    code, j = A.call('admin_list')
+    by_up = {m.get('upstream'): m for m in j.get('models', [])}
+    for up, kind in (('mock-embed', 'embedding'), ('mock-image', 'image')):
+        if up in by_up:
+            A.call('model_active', {'id': by_up[up]['id'], 'active': 1})
+            A.call('model_options', {'id': by_up[up]['id'], 'kind': kind, 'user_selectable': 1, 'price_input': 100, 'price_request': 500})
+    code, j = v1(key, {'model': 'mock-embed', 'input': ['halo dunia', 'apa kabar']}, 'v1/embeddings')
+    check(code == 200 and len(j.get('data', [])) == 2 and j['data'][0]['embedding'] and j.get('usage', {}).get('prompt_tokens', 0) > 0, '/v1/embeddings', j)
+    code, j = v1(key, {'model': 'mock-embed', 'messages': [{'role': 'user', 'content': 'x'}]})
+    check(code == 400 and j.get('error', {}).get('code') == 'model_wrong_type', 'model embedding ditolak di chat/completions', j)
+    code, j = v1(key, {'model': 'mock-image', 'prompt': 'kucing oranye', 'n': 1}, 'v1/images/generations')
+    check(code == 200 and len(j.get('data', [])) == 1 and len(j['data'][0].get('b64_json', '')) > 100 and j.get('usage', {}).get('cost_idr') == 500, '/v1/images/generations (ditagih per gambar)', {k: v for k, v in j.items() if k != 'data'})
+    code, j = A.call('admin_settings_save', {'values': {'moderation.enabled': True, 'moderation.blocklist': 'kata-uji-terlarang'}})
+    code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'tolong bahas kata-uji-terlarang ini'}]})
+    check(code == 400 and j.get('error', {}).get('code') == 'content_policy', 'moderasi menolak kata terlarang (API)', j)
+    code, j = A.call('chat', {'text': 'ini KATA-UJI-TERLARANG di chat', 'attachment_ids': []})
+    check(code == 400 and 'kebijakan' in j.get('error', ''), 'moderasi menolak kata terlarang (chat)', j)
+    A.call('admin_settings_save', {'values': {'moderation.blocklist': ''}})
     code, j = A.call('api_key_revoke', {'id': kid})
     check(code == 200, 'cabut API key', j)
     code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo'}]})

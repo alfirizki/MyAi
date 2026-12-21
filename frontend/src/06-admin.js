@@ -510,11 +510,20 @@ async function adminModels(ctx) {
             const prev = m.fallback_order;
             try { await api('model_options', { id: m.id, fallback_order: order.value ? Number(order.value) : null }); m.fallback_order = order.value ? Number(order.value) : null; toast('Urutan cadangan disimpan.', 'success'); } catch (error) { order.value = prev ? String(prev) : ''; reportError(error); }
           });
+          const kind = h('select', { class: 'm-fallback', 'aria-label': 'Jenis model ' + m.name, title: 'Chat dipakai di chat & /v1/chat/completions; Embedding untuk /v1/embeddings; Gambar untuk /v1/images/generations' },
+            [['chat', 'Chat'], ['embedding', 'Embedding'], ['image', 'Gambar']].map(([v, t]) => h('option', { value: v, text: t })));
+          kind.value = m.kind || 'chat';
+          kind.addEventListener('change', async () => {
+            const prev = m.kind || 'chat';
+            try { await api('model_options', { id: m.id, kind: kind.value }); m.kind = kind.value; if (kind.value !== 'chat') m.fallback_order = null; toast('Jenis model disimpan.', 'success'); render(); } catch (error) { kind.value = prev; reportError(error); }
+          });
+          if ((m.kind || 'chat') !== 'chat') { order.hidden = true; star.disabled = true; }
           return h('div', { class: 'model-row' + (isDefault ? ' is-default' : '') },
-            h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null),
+            h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null,
+              m.kind === 'embedding' ? badge('Embedding', 'info', true) : m.kind === 'image' ? badge('Gambar', 'info', true) : null),
               h('code', { text: m.upstream + (m.synced_at ? ' · sinkron ' + relTime(m.synced_at) : '') })),
             Number(m.active) ? badge('Aktif', 'success') : badge('Nonaktif', ''),
-            h('div', { class: 'row m-opts' }, priceBtn(m), pick, order, star, toggle));
+            h('div', { class: 'row m-opts' }, kind, priceBtn(m), pick, order, star, toggle));
         }));
     }));
   }
@@ -530,9 +539,33 @@ async function adminModels(ctx) {
 
 /* ---------- harga per token per model */
 function priceBtn(m) {
+  if (m.kind === 'image') {
+    const has = Number(m.price_request) > 0;
+    return btn(has ? fmtPrice(Number(m.price_request)) + ' / gambar' : 'Harga', { icon: 'tag', class: 'sm ' + (has ? 'ghost' : 'ghost muted'), onClick: () => imagePriceDialog(m) });
+  }
   const set = Number(m.price_input) > 0 || Number(m.price_output) > 0;
   return btn(set ? fmtPrice(Number(m.price_input)) + ' / ' + fmtPrice(Number(m.price_output)) : 'Harga', {
     icon: 'tag', class: 'sm ' + (set ? 'ghost' : 'ghost muted'), onClick: () => priceDialog(m) });
+}
+function imagePriceDialog(m) {
+  const val = (v) => (v === null || v === undefined ? '' : String(Number(v)));
+  const sell = input('number', { min: 0, step: 'any', value: val(m.price_request), placeholder: 'kosong', 'aria-label': 'Harga jual per gambar' });
+  const cost = input('number', { min: 0, step: 'any', value: val(m.cost_request), placeholder: 'kosong', 'aria-label': 'Harga modal per gambar' });
+  openModal({
+    title: 'Harga gambar · ' + m.name, icon: 'image',
+    desc: 'Rupiah per gambar untuk /v1/images/generations. Harga jual memotong saldo API pelanggan; harga modal untuk laporan margin.',
+    body: h('div', { class: 'settings-grid' }, field('Jual per gambar', sell), field('Modal per gambar', cost, 'Mis. $0,04 × Rp 16.500 = Rp 660.')),
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Simpan harga', icon: 'floppy-disk', class: 'primary', submit: true, onClick: async () => {
+        await api('model_options', { id: m.id, price_request: sell.value, cost_request: cost.value });
+        Object.assign(m, { price_request: sell.value || null, cost_request: cost.value || null });
+        state.adminData = null;
+        toast('Harga ' + m.name + ' disimpan.', 'success');
+        if (adminUI) adminUI.show('models');
+      } },
+    ],
+  });
 }
 function priceDialog(m) {
   const val = (v) => (v === null || v === undefined ? '' : String(Number(v)));

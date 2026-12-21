@@ -99,6 +99,7 @@ final class Dispatcher
         'admin_settings'                => [OpsApi::class, 'settingsGet', 'admin', 'POST'],
         'admin_settings_save'           => [OpsApi::class, 'settingsSave', 'admin', 'POST'],
         'admin_research_test'           => [OpsApi::class, 'researchTest', 'admin', 'POST'],
+        'admin_moderation_events'       => [OpsApi::class, 'moderationEvents', 'admin', 'POST'],
         'admin_dana_keygen'             => [OpsApi::class, 'danaKeygen', 'admin', 'POST'],
         'admin_dana_test'               => [OpsApi::class, 'danaTest', 'admin', 'POST'],
         'admin_test_email'              => [OpsApi::class, 'testEmail', 'admin', 'POST'],

@@ -41,7 +41,7 @@ final class ApiKeyApi extends BaseApi
             'workspace' => ['uuid' => $ws['uuid'], 'name' => $ws['name']],
             'limits'    => ['rpm' => (int) Settings::get('api.rpm'), 'concurrency' => (int) Settings::get('api.concurrency'),
                 'max_keys' => (int) Settings::get('api.max_keys'), 'max_output_tokens' => (int) Settings::get('api.max_output_tokens')],
-            'models'    => array_map(static fn ($m) => ['id' => (int) $m['id'], 'name' => $m['name'], 'vision' => (bool) $m['vision_enabled'], 'is_default' => (bool) $m['is_default']] + Credit::priceView($m), ApiKeys::models()),
+            'models'    => array_map(static fn ($m) => ['id' => (int) $m['id'], 'name' => $m['name'], 'vision' => (bool) $m['vision_enabled'], 'is_default' => (bool) $m['is_default']] + Credit::priceView($m), ApiKeys::allModels()),
         ];
     }
 
@@ -72,7 +72,7 @@ final class ApiKeyApi extends BaseApi
         if (! is_array($models)) {
             throw new ApiException('Daftar model tidak valid.', 422);
         }
-        $valid = array_map(static fn ($m) => (int) $m['id'], ApiKeys::models());
+        $valid = array_map(static fn ($m) => (int) $m['id'], ApiKeys::allModels());
         $picked = array_values(array_unique(array_filter(array_map('intval', $models), static fn ($id) => in_array($id, $valid, true))));
         $opts['allowed_models'] = $picked ? implode(',', $picked) : null;
 

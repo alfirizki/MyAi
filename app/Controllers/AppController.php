@@ -44,7 +44,7 @@ class AppController extends BaseController
                 'name' => $m['name'], 'vision' => (bool) $m['vision_enabled'], 'is_default' => (bool) $m['is_default'],
                 'input' => $m['price_input'] === null ? null : (float) $m['price_input'], 'output' => $m['price_output'] === null ? null : (float) $m['price_output'],
             ], db_connect()->table('models m')->select('m.name, m.vision_enabled, m.is_default, m.price_input, m.price_output')
-                ->join('providers p', 'p.id = m.provider_id')->where(['m.active' => 1, 'p.active' => 1])
+                ->join('providers p', 'p.id = m.provider_id')->where(['m.active' => 1, 'p.active' => 1, 'm.kind' => 'chat'])
                 ->groupStart()->where('m.user_selectable', 1)->orWhere('m.is_default', 1)->groupEnd()
                 ->orderBy('m.is_default', 'DESC')->orderBy('m.name')->get()->getResultArray());
             $packs = \App\Libraries\TokenWallet::packs();

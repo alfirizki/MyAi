@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-21T09:50:09Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-21T09:59:23Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -864,6 +864,49 @@ function authCardBase(title, subtitle) {
     h('h2', { text: title }), h('p', { text: subtitle }));
 }
 
+/**
+ * Anti-robot: honeypot tersembunyi + Cloudflare Turnstile (bila admin mengisi Site key).
+ * Mengembalikan { node, payload(), reset() } untuk ditempel di form.
+ */
+let turnstileLoading = null;
+function loadTurnstile() {
+  if (window.turnstile) return Promise.resolve(window.turnstile);
+  if (!turnstileLoading) {
+    turnstileLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      s.async = true;
+      s.onload = () => resolve(window.turnstile);
+      s.onerror = () => { turnstileLoading = null; reject(Error('Verifikasi anti-robot gagal dimuat. Periksa koneksi lalu muat ulang halaman.')); };
+      document.head.append(s);
+    });
+  }
+  return turnstileLoading;
+}
+function botGuard(action) {
+  const trap = h('input', { type: 'text', name: 'website', tabIndex: -1, autocomplete: 'off', 'aria-hidden': 'true' });
+  const box = h('div', { class: 'captcha-box' });
+  const node = h('div', { class: 'stack xs' }, h('div', { class: 'hp-field', 'aria-hidden': 'true' }, trap), box);
+  let token = '';
+  let widget = null;
+  const key = state.app?.captcha_site_key;
+  if (key) {
+    box.append(h('small', { class: 'muted', text: 'Memuat verifikasi anti-robot…' }));
+    loadTurnstile().then((ts) => {
+      box.replaceChildren();
+      widget = ts.render(box, { sitekey: key, action, language: 'id', callback: (t) => { token = t; }, 'expired-callback': () => { token = ''; }, 'error-callback': () => { token = ''; } });
+    }).catch((error) => box.replaceChildren(callout('warning', 'robot', 'Verifikasi anti-robot', error.message)));
+  }
+  return {
+    node,
+    payload: () => {
+      if (key && !token) throw Error('Selesaikan verifikasi anti-robot terlebih dahulu.');
+      return { website: trap.value, ...(key ? { captcha: token } : {}) };
+    },
+    reset: () => { token = ''; if (widget !== null && window.turnstile) window.turnstile.reset(widget); },
+  };
+}
+
 function showAuth(mode = 'login') {
   const registrationOpen = state.app?.registration_open !== false;
   if (mode === 'register' && !registrationOpen) mode = 'login';
@@ -884,7 +927,8 @@ function showAuth(mode = 'login') {
   if (mode === 'forgot') {
     const submit = btn('Kirim tautan reset', { icon: 'paper-plane', class: 'primary lg block', type: 'submit' });
     const note = h('div');
-    form.append(field('Email', email), note, submit,
+    const guard = botGuard('password_reset');
+    form.append(field('Email', email), guard.node, note, submit,
       h('button', { type: 'button', class: 'link-btn', onclick: () => showAuth('login') }, '← Kembali ke halaman masuk'));
     mailStatus().then((status) => {
       if (status.status !== 'configured') {
@@ -896,7 +940,8 @@ function showAuth(mode = 'login') {
       event.preventDefault();
       runBusy(submit, async () => {
         if (!email.value.trim()) throw Error('Masukkan email Anda.');
-        const result = await api('password_reset_request', { email: email.value.trim() });
+        let result;
+        try { result = await api('password_reset_request', { email: email.value.trim(), ...guard.payload() }); } finally { guard.reset(); }
         note.replaceChildren(callout('success', 'circle-check', 'Permintaan diterima', result.message || 'Jika email terdaftar, tautan reset telah dikirim.'));
       });
     });
@@ -910,13 +955,17 @@ function showAuth(mode = 'login') {
   if (mode === 'register') {
     form.append(field('Kata sandi', pwWrap, 'Gunakan minimal ' + MIN_PASSWORD + ' karakter; kombinasi huruf besar, angka, dan simbol lebih kuat.'), pwMeter(pwWrap.input));
     const consent = h('input', { type: 'checkbox', required: true });
-    form.append(h('label', { class: 'row small muted' }, consent, h('span', { text: 'Saya menyetujui ketentuan layanan dan kebijakan privasi.' })));
+    form.append(h('label', { class: 'row small muted' }, consent, h('span', null, 'Saya menyetujui ',
+      h('a', { href: '/syarat', target: '_blank', rel: 'noopener' }, 'Syarat & Ketentuan'), ', ',
+      h('a', { href: '/privasi', target: '_blank', rel: 'noopener' }, 'Kebijakan Privasi'), ', dan ',
+      h('a', { href: '/refund', target: '_blank', rel: 'noopener' }, 'Kebijakan Refund'), '.')));
     form.consent = consent;
   } else {
     const forgot = h('button', { type: 'button', class: 'link-btn', onclick: () => showAuth('forgot') }, 'Lupa kata sandi?');
     form.append(field('Kata sandi', pwWrap), h('div', { class: 'auth-meta' }, h('span'), forgot));
   }
-  form.append(submit);
+  const guard = botGuard(mode === 'register' ? 'register' : 'login');
+  form.append(guard.node, submit);
   if (state.app?.google_login && (mode === 'login' || registrationOpen)) {
     form.append(h('div', { class: 'auth-divider' }, h('span', { text: 'atau' })),
       h('a', { class: 'btn lg block google-btn', href: '/auth/google' },
@@ -930,11 +979,12 @@ function showAuth(mode = 'login') {
       if (mode === 'register') {
         if (pwWrap.input.value.length < MIN_PASSWORD) throw Error('Kata sandi minimal ' + MIN_PASSWORD + ' karakter.');
         if (!form.consent.checked) throw Error('Setujui ketentuan layanan untuk melanjutkan.');
-        await api('register', { email: email.value.trim(), password: pwWrap.input.value });
+        try { await api('register', { email: email.value.trim(), password: pwWrap.input.value, ...guard.payload() }); } finally { guard.reset(); }
         toast('Akun berhasil dibuat. Selamat datang!', 'success');
         return start();
       }
-      const result = await api('login', { email: email.value.trim(), password: pwWrap.input.value });
+      let result;
+      try { result = await api('login', { email: email.value.trim(), password: pwWrap.input.value, ...guard.payload() }); } finally { guard.reset(); }
       if (result.two_factor_required) return showTwoFactor();
       await start();
     });
@@ -2937,11 +2987,20 @@ async function adminModels(ctx) {
             const prev = m.fallback_order;
             try { await api('model_options', { id: m.id, fallback_order: order.value ? Number(order.value) : null }); m.fallback_order = order.value ? Number(order.value) : null; toast('Urutan cadangan disimpan.', 'success'); } catch (error) { order.value = prev ? String(prev) : ''; reportError(error); }
           });
+          const kind = h('select', { class: 'm-fallback', 'aria-label': 'Jenis model ' + m.name, title: 'Chat dipakai di chat & /v1/chat/completions; Embedding untuk /v1/embeddings; Gambar untuk /v1/images/generations' },
+            [['chat', 'Chat'], ['embedding', 'Embedding'], ['image', 'Gambar']].map(([v, t]) => h('option', { value: v, text: t })));
+          kind.value = m.kind || 'chat';
+          kind.addEventListener('change', async () => {
+            const prev = m.kind || 'chat';
+            try { await api('model_options', { id: m.id, kind: kind.value }); m.kind = kind.value; if (kind.value !== 'chat') m.fallback_order = null; toast('Jenis model disimpan.', 'success'); render(); } catch (error) { kind.value = prev; reportError(error); }
+          });
+          if ((m.kind || 'chat') !== 'chat') { order.hidden = true; star.disabled = true; }
           return h('div', { class: 'model-row' + (isDefault ? ' is-default' : '') },
-            h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null),
+            h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null,
+              m.kind === 'embedding' ? badge('Embedding', 'info', true) : m.kind === 'image' ? badge('Gambar', 'info', true) : null),
               h('code', { text: m.upstream + (m.synced_at ? ' · sinkron ' + relTime(m.synced_at) : '') })),
             Number(m.active) ? badge('Aktif', 'success') : badge('Nonaktif', ''),
-            h('div', { class: 'row m-opts' }, priceBtn(m), pick, order, star, toggle));
+            h('div', { class: 'row m-opts' }, kind, priceBtn(m), pick, order, star, toggle));
         }));
     }));
   }
@@ -2957,9 +3016,33 @@ async function adminModels(ctx) {
 
 /* ---------- harga per token per model */
 function priceBtn(m) {
+  if (m.kind === 'image') {
+    const has = Number(m.price_request) > 0;
+    return btn(has ? fmtPrice(Number(m.price_request)) + ' / gambar' : 'Harga', { icon: 'tag', class: 'sm ' + (has ? 'ghost' : 'ghost muted'), onClick: () => imagePriceDialog(m) });
+  }
   const set = Number(m.price_input) > 0 || Number(m.price_output) > 0;
   return btn(set ? fmtPrice(Number(m.price_input)) + ' / ' + fmtPrice(Number(m.price_output)) : 'Harga', {
     icon: 'tag', class: 'sm ' + (set ? 'ghost' : 'ghost muted'), onClick: () => priceDialog(m) });
+}
+function imagePriceDialog(m) {
+  const val = (v) => (v === null || v === undefined ? '' : String(Number(v)));
+  const sell = input('number', { min: 0, step: 'any', value: val(m.price_request), placeholder: 'kosong', 'aria-label': 'Harga jual per gambar' });
+  const cost = input('number', { min: 0, step: 'any', value: val(m.cost_request), placeholder: 'kosong', 'aria-label': 'Harga modal per gambar' });
+  openModal({
+    title: 'Harga gambar · ' + m.name, icon: 'image',
+    desc: 'Rupiah per gambar untuk /v1/images/generations. Harga jual memotong saldo API pelanggan; harga modal untuk laporan margin.',
+    body: h('div', { class: 'settings-grid' }, field('Jual per gambar', sell), field('Modal per gambar', cost, 'Mis. $0,04 × Rp 16.500 = Rp 660.')),
+    actions: [
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Simpan harga', icon: 'floppy-disk', class: 'primary', submit: true, onClick: async () => {
+        await api('model_options', { id: m.id, price_request: sell.value, cost_request: cost.value });
+        Object.assign(m, { price_request: sell.value || null, cost_request: cost.value || null });
+        state.adminData = null;
+        toast('Harga ' + m.name + ' disimpan.', 'success');
+        if (adminUI) adminUI.show('models');
+      } },
+    ],
+  });
 }
 function priceDialog(m) {
   const val = (v) => (v === null || v === undefined ? '' : String(Number(v)));
@@ -3575,6 +3658,19 @@ async function adminSystem(ctx) {
     h('div', { class: 'row wrap' }, keygenBtn, danaTestBtn, danaPub ? btn('Lihat kunci publik', { icon: 'eye', class: 'ghost', onClick: () => showPublic(danaPub) }) : null),
     danaOut);
 
+  const modOut = h('div');
+  const moderationExtra = h('div', { class: 'stack' }, modOut);
+  moderationExtra.actions = [btn('Lihat permintaan yang ditolak', { icon: 'shield-halved', onClick: async () => {
+    const { events } = await api('admin_moderation_events');
+    modOut.replaceChildren(events.length ? table([
+      { label: 'Waktu', render: (r) => h('small', { text: fmtDate(r.created_at) }) },
+      { label: 'Pengguna', render: (r) => h('small', { text: r.email || '—' }) },
+      { label: 'Sumber', render: (r) => badge(r.source === 'api' ? 'API' : 'Chat', '', true) },
+      { label: 'Kategori', render: (r) => h('small', { text: r.category }) },
+      { label: 'Cuplikan', render: (r) => h('small', { class: 'muted', text: r.excerpt || '' }) },
+    ], events) : h('p', { class: 'muted', text: 'Belum ada permintaan yang ditolak.' }));
+  } })];
+
   const googleUri = data.google_redirect_uri;
   const googleExtra = h('div', { class: 'stack' },
     callout('info', 'circle-info', 'Cara mengaktifkan', 'Google Cloud Console → APIs & Services → Credentials → Create credentials → OAuth client ID (Web application). Tambahkan Authorized redirect URI di bawah, lalu salin Client ID & Secret ke sini. Isi juga OAuth consent screen (nama aplikasi, email dukungan, domain).'),
@@ -3642,6 +3738,22 @@ async function adminSystem(ctx) {
       ['billing.business_address', { span: true, rows: 2, placeholder: 'Jl. Contoh No. 1, Jakarta · 0812-xxxx · halo@contoh.id' }],
       ['billing.reminders', { span: true, hint: 'Paket langganan & token Toko akan berakhir, paket masuk masa tenggang/berakhir, dan kuota token bulanan 90%.' }]]),
     section('Midtrans (opsional)', 'Checkout otomatis via Midtrans Snap — dipakai bila metode pembayaran = Midtrans.', ['billing.midtrans_production', 'billing.midtrans_server_key', 'billing.midtrans_client_key'], midtransExtra),
+    section('Keamanan: anti-robot', 'Formulir daftar, masuk, dan lupa kata sandi selalu memakai honeypot dan menolak email sekali pakai. Tambahkan Cloudflare Turnstile (gratis) untuk perlindungan lebih kuat: dash.cloudflare.com → Turnstile → Add widget (domain situs Anda), lalu salin Site key & Secret key.', [
+      ['security.turnstile_site_key', { span: true, placeholder: '0x4AAAAAAA…' }], ['security.turnstile_secret', { span: true }],
+      ['security.blocked_email_domains', { span: true, rows: 2, placeholder: 'contoh-spam.com, domain-lain.net', hint: 'Pisahkan dengan koma atau baris baru.' }]]),
+    section('Moderasi konten', 'Pesan chat dan permintaan API diperiksa sebelum dikirim ke model. Daftar bawaan selalu menolak konten seksual anak; tambahkan kata/frasa lain di bawah. Permintaan yang ditolak dicatat.', [
+      'moderation.enabled', 'moderation.provider_check',
+      ['moderation.blocklist', { span: true, rows: 3, placeholder: 'satu kata/frasa per baris', hint: 'Dicocokkan sebagai kata utuh, tidak peka huruf besar/kecil.' }],
+      ['moderation.model', { hint: 'Contoh OpenAI: omni-moderation-latest (gratis). Provider harus punya endpoint /moderations.' }], ['moderation.provider_id', { hint: '0 = provider model utama.' }]], moderationExtra),
+    section('Halaman legal', 'Tampil di /syarat, /privasi, dan /refund, ditautkan dari landing page dan formulir daftar. Kosongkan untuk memakai teks bawaan. Format: ## Judul, - daftar, **tebal**, [teks](/tautan). Placeholder: {app}, {usaha}, {email}, {alamat}, {situs}.', [
+      ['legal.terms', { span: true, rows: 6, placeholder: 'Kosong = teks bawaan (lihat /syarat)' }],
+      ['legal.privacy', { span: true, rows: 6, placeholder: 'Kosong = teks bawaan (lihat /privasi)' }],
+      ['legal.refund', { span: true, rows: 6, placeholder: 'Kosong = teks bawaan (lihat /refund)' }]],
+      h('div', { class: 'row wrap' }, ...[['syarat', 'Syarat'], ['privasi', 'Privasi'], ['refund', 'Refund']].map(([slug, label]) => h('a', { class: 'btn sm ghost', href: '/' + slug, target: '_blank', rel: 'noopener' }, icon('arrow-up-right-from-square'), ' Lihat ' + label)))),
+    section('Status layanan', 'Halaman publik /status menampilkan kondisi layanan. Kondisi komponen dihitung otomatis; pengumuman di bawah tampil selama status tidak "Normal".', [
+      ['status.level', { labels: { none: 'Normal (otomatis)', minor: 'Gangguan sebagian', major: 'Gangguan besar', maintenance: 'Pemeliharaan' } }],
+      ['status.notice', { span: true, rows: 3, placeholder: 'mis. Pemeliharaan server 23.00–23.30 WIB; chat mungkin lambat.' }]],
+      h('div', { class: 'row wrap' }, h('a', { class: 'btn sm ghost', href: '/status', target: '_blank', rel: 'noopener' }, icon('arrow-up-right-from-square'), ' Lihat halaman status'))),
     section('Riset web', 'Mesin pencari untuk skill Riset (sumber terkini dengan sitasi). Bila mesin utama gagal atau tidak memberi hasil, mesin cadangan dipakai otomatis.', [
       ['research.provider', { labels: RESEARCH_LABELS }], ['research.fallback', { labels: RESEARCH_LABELS, hint: 'Saran: Wikipedia (gratis, tanpa API key) sebagai cadangan.' }],
       ['research.url', { placeholder: 'https://search.contoh.id', hint: 'Instance SearXNG milik sendiri dengan format JSON aktif.' }],

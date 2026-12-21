@@ -10,6 +10,7 @@ use App\Libraries\Entitlements;
 use App\Libraries\ProviderClient;
 use App\Libraries\Quota;
 use App\Libraries\Research;
+use App\Libraries\Moderation;
 use App\Libraries\SafeHttp;
 use App\Libraries\Settings;
 use App\Libraries\StreamStopped;
@@ -271,7 +272,7 @@ class ChatApi extends BaseApi
     public static function selectableModels(): array
     {
         $rows = db_connect()->table('models m')->select('m.id, m.name, m.vision_enabled, m.is_default')->join('providers p', 'p.id = m.provider_id')
-            ->where(['m.active' => 1, 'p.active' => 1])->groupStart()->where('m.user_selectable', 1)->orWhere('m.is_default', 1)->groupEnd()
+            ->where(['m.active' => 1, 'p.active' => 1, 'm.kind' => 'chat'])->groupStart()->where('m.user_selectable', 1)->orWhere('m.is_default', 1)->groupEnd()
             ->orderBy('m.is_default', 'DESC')->orderBy('m.name')->get()->getResultArray();
 
         return array_map(static fn ($m) => ['id' => (int) $m['id'], 'name' => $m['name'], 'vision' => (bool) $m['vision_enabled'], 'is_default' => (bool) $m['is_default']], $rows);
@@ -442,7 +443,7 @@ class ChatApi extends BaseApi
         }
 
         $models = static fn () => db_connect()->table('models m')->select('m.*, p.name AS provider_name, p.url, p.api_key_enc, p.id AS pid')
-            ->join('providers p', 'p.id = m.provider_id')->where(['m.active' => 1, 'p.active' => 1]);
+            ->join('providers p', 'p.id = m.provider_id')->where(['m.active' => 1, 'p.active' => 1, 'm.kind' => 'chat']);
         $modelId = (int) $this->int('model_id', 0);
         $model = null;
         if ($modelId > 0 && ! Entitlements::feature($wsId, 'model_choice')['enabled']) {
@@ -460,6 +461,7 @@ class ChatApi extends BaseApi
         }
         $fallbacks = $models()->where('m.fallback_order IS NOT NULL', null, false)->where('m.id !=', $model['id'])->orderBy('m.fallback_order')->limit(3)->get()->getResultArray();
         Entitlements::assert($wsId, 'chat', 0, 0, 'Chat');
+        Moderation::assert($text, 'chat', $user, $wsId);
         if ($skill && $skill['plan_feature']) {
             Entitlements::assert($wsId, $skill['plan_feature'], Skills::usedThisMonth($wsId, $skill['code']), 1, 'Skill ' . $skill['name']);
         }

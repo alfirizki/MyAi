@@ -36,7 +36,7 @@ class V1 extends Controller
         return $this->run('v1.models', function (): ResponseInterface {
             $ctx = $this->auth();
 
-            return $this->json(['object' => 'list', 'data' => array_map([$this, 'modelView'], ApiKeys::models($ctx['key']))]);
+            return $this->json(['object' => 'list', 'data' => array_map([$this, 'modelView'], ApiKeys::allModels($ctx['key']))]);
         });
     }
 
@@ -44,7 +44,7 @@ class V1 extends Controller
     {
         return $this->run('v1.model', function () use ($id): ResponseInterface {
             $ctx = $this->auth();
-            $model = $this->findModel($ctx['key'], urldecode($id));
+            $model = $this->findModel($ctx['key'], urldecode($id), null);
 
             return $this->json($this->modelView($model));
         });
@@ -58,7 +58,7 @@ class V1 extends Controller
     public function notFound(): ResponseInterface
     {
         return $this->run('v1.unknown', static function (): never {
-            throw new ApiException('Endpoint tidak ditemukan. Endpoint yang tersedia: GET /v1/models, POST /v1/chat/completions.', 404, ['code' => 'unknown_url']);
+            throw new ApiException('Endpoint tidak ditemukan. Endpoint yang tersedia: GET /v1/models, POST /v1/chat/completions, POST /v1/embeddings, POST /v1/images/generations.', 404, ['code' => 'unknown_url']);
         });
     }
 
@@ -68,6 +68,7 @@ class V1 extends Controller
             $ctx = $this->auth();
             $req = $this->parseBody();
             [$model, $body, $hasImages, $promptChars] = $this->validateRequest($ctx['key'], $req);
+            \App\Libraries\Moderation::assert(\App\Libraries\Moderation::lastUserText($body['messages']), 'api', $ctx['user'], (int) $ctx['workspace_id']);
             $stream = ($req['stream'] ?? false) === true;
             $includeUsage = $stream && (($req['stream_options']['include_usage'] ?? false) === true);
             $fallbacks = $this->fallbacksFor($ctx['key'], $model, $hasImages, $req['model']);
@@ -85,6 +86,115 @@ class V1 extends Controller
         });
     }
 
+    /** POST /v1/embeddings (OpenAI-compatible). Ditagih per token input model embedding. */
+    public function embeddings(): ResponseInterface
+    {
+        return $this->run('v1.embeddings', function (): ResponseInterface {
+            $ctx = $this->auth();
+            $req = $this->parseBody();
+            $model = $this->findModel($ctx['key'], is_string($req['model'] ?? null) && trim($req['model']) !== '' ? trim($req['model']) : 'auto', 'embedding');
+            $input = $req['input'] ?? null;
+            $list = is_string($input) ? [$input] : $input;
+            if (! is_array($list) || $list === [] || ! array_is_list($list) || count($list) > 2048) {
+                throw new ApiException('Parameter "input" harus string atau array berisi 1–2048 string.', 400, ['param' => 'input']);
+            }
+            $chars = 0;
+            foreach ($list as $i => $text) {
+                if (! is_string($text) || $text === '') {
+                    throw new ApiException('input[' . $i . '] harus string yang tidak kosong (array token tidak didukung).', 400, ['param' => 'input']);
+                }
+                $chars += mb_strlen($text);
+            }
+            if ($chars > 2_000_000) {
+                throw new ApiException('Total input terlalu panjang (maks. 2 juta karakter).', 400, ['param' => 'input']);
+            }
+            $body = ['model' => $model['upstream'], 'input' => $input];
+            if (isset($req['dimensions'])) {
+                if (! is_int($req['dimensions']) || $req['dimensions'] < 1 || $req['dimensions'] > 8192) {
+                    throw new ApiException('Parameter "dimensions" harus bilangan bulat 1–8192.', 400, ['param' => 'dimensions']);
+                }
+                $body['dimensions'] = $req['dimensions'];
+            }
+            if (isset($req['encoding_format'])) {
+                if (! in_array($req['encoding_format'], ['float', 'base64'], true)) {
+                    throw new ApiException('encoding_format harus float atau base64.', 400, ['param' => 'encoding_format']);
+                }
+                $body['encoding_format'] = $req['encoding_format'];
+            }
+            $estimate = (int) ceil($chars / 3.5);
+            $usageId = ApiKeys::reserve($ctx, $model, $estimate, (int) ceil($estimate * 1.2 * (float) ($model['price_input'] ?? 0)));
+            try {
+                $res = ProviderClient::embeddings(self::providerOf($model), $body);
+            } catch (\Throwable $e) {
+                $this->cancel($usageId);
+                if ($e instanceof ApiException && ($e->extra()['upstream_status'] ?? 500) < 500) {
+                    throw new ApiException('Permintaan ditolak model: ' . ($e->extra()['upstream_message'] ?? $e->getMessage()), 400, ['code' => 'upstream_invalid_request']);
+                }
+                throw new ApiException('Model embedding sedang tidak tersedia. Coba lagi beberapa saat.', 502, ['code' => 'upstream_unavailable']);
+            }
+            $prompt = isset($res['usage']['prompt_tokens']) ? (int) $res['usage']['prompt_tokens'] : $estimate;
+            $usage = $this->settle($usageId, $model, ['prompt_tokens' => $prompt, 'completion_tokens' => 0, 'total_tokens' => $prompt]);
+            $data = array_map(static fn ($d, $i) => ['object' => 'embedding', 'index' => (int) ($d['index'] ?? $i), 'embedding' => $d['embedding'] ?? []], $res['data'], array_keys($res['data']));
+
+            return $this->json(['object' => 'list', 'data' => $data, 'model' => $model['name'],
+                'usage' => ['prompt_tokens' => $usage['prompt_tokens'], 'total_tokens' => $usage['total_tokens'], 'cost_idr' => $usage['cost_idr']]]);
+        });
+    }
+
+    /** POST /v1/images/generations (OpenAI-compatible, response b64_json). Ditagih per gambar (harga model gambar). */
+    public function imagesGenerations(): ResponseInterface
+    {
+        return $this->run('v1.images', function (): ResponseInterface {
+            $ctx = $this->auth();
+            $req = $this->parseBody();
+            $model = $this->findModel($ctx['key'], is_string($req['model'] ?? null) && trim($req['model']) !== '' ? trim($req['model']) : 'auto', 'image');
+            $prompt = $req['prompt'] ?? null;
+            if (! is_string($prompt) || trim($prompt) === '' || mb_strlen($prompt) > 4000) {
+                throw new ApiException('Parameter "prompt" wajib berupa teks 1–4000 karakter.', 400, ['param' => 'prompt']);
+            }
+            $n = $req['n'] ?? 1;
+            if (! is_int($n) || $n < 1 || $n > 4) {
+                throw new ApiException('Parameter "n" harus 1–4.', 400, ['param' => 'n']);
+            }
+            $size = $req['size'] ?? '1024x1024';
+            if (! in_array($size, ['256x256', '512x512', '1024x1024', '1792x1024', '1024x1792', '1536x1024', '1024x1536', 'auto'], true)) {
+                throw new ApiException('Ukuran gambar tidak didukung.', 400, ['param' => 'size']);
+            }
+            if (($req['response_format'] ?? 'b64_json') !== 'b64_json') {
+                throw new ApiException('Hanya response_format "b64_json" yang didukung.', 400, ['param' => 'response_format', 'code' => 'unsupported_value']);
+            }
+            if (! \App\Libraries\Entitlements::feature((int) $ctx['workspace_id'], 'image_generation')['enabled']) {
+                throw new ApiException('Paket workspace tidak mencakup pembuatan gambar.', 403, ['code' => 'plan_no_image']);
+            }
+            \App\Libraries\Moderation::assert($prompt, 'api', $ctx['user'], (int) $ctx['workspace_id']);
+            $perImage = (int) round((float) ($model['price_request'] ?? 0) * Credit::MICRO);
+            $promptTokens = (int) ceil(mb_strlen($prompt) / 3.5);
+            $usageId = ApiKeys::reserve($ctx, $model, $promptTokens, $perImage * $n);
+            $images = [];
+            try {
+                for ($i = 0; $i < $n; $i++) {
+                    $images[] = ProviderClient::image(self::providerOf($model), $model['upstream'], $prompt, $size === 'auto' ? '1024x1024' : $size);
+                }
+            } catch (\Throwable $e) {
+                if (! $images) {
+                    $this->cancel($usageId);
+                    throw $e instanceof ApiException && $e->status() < 500 ? $e : new ApiException('Model gambar sedang tidak tersedia. Coba lagi beberapa saat.', 502, ['code' => 'upstream_unavailable']);
+                }
+            }
+            $count = count($images);
+            db_connect()->table('token_usage')->where('id', $usageId)->update(['provider_id' => $model['pid'], 'model_id' => $model['id']]);
+            Quota::complete($usageId, ['prompt_tokens' => $promptTokens, 'completion_tokens' => 0, 'total_tokens' => $promptTokens]);
+            $upstream = $model['cost_request'] !== null ? (int) round((float) $model['cost_request'] * Credit::MICRO * $count) : null;
+            db_connect()->table('token_usage')->where('id', $usageId)->update(['cost_micros' => $perImage * $count, 'upstream_cost_micros' => $upstream]);
+            Credit::settle($usageId);
+            $this->response->setHeader('X-MyAI-Cost-IDR', (string) round($perImage * $count / Credit::MICRO, 6));
+
+            return $this->json(['created' => time(), 'model' => $model['name'],
+                'data' => array_map(static fn ($img) => ['b64_json' => base64_encode($img['bytes'])] + ($img['revised_prompt'] ? ['revised_prompt' => $img['revised_prompt']] : []), $images),
+                'usage' => ['images' => $count, 'cost_idr' => round($perImage * $count / Credit::MICRO, 6)]]);
+        });
+    }
+
     /* ------------------------------------------------------------------ completions */
 
     private function plainCompletion(int $usageId, array $model, array $fallbacks, array $body, int $promptChars): ResponseInterface
@@ -99,7 +209,8 @@ class V1 extends Controller
 
         return $this->json([
             'id' => 'chatcmpl-' . bin2hex(random_bytes(12)), 'object' => 'chat.completion', 'created' => time(), 'model' => $model['name'],
-            'choices' => [['index' => 0, 'message' => ['role' => 'assistant', 'content' => $result['content']], 'finish_reason' => $result['finish_reason'] ?? 'stop']],
+            'choices' => [['index' => 0, 'message' => ['role' => 'assistant', 'content' => ($result['content'] === '' && ! empty($result['tool_calls'])) ? null : $result['content']]
+                + (! empty($result['tool_calls']) ? ['tool_calls' => $result['tool_calls']] : []), 'finish_reason' => $result['finish_reason'] ?? (! empty($result['tool_calls']) ? 'tool_calls' : 'stop')]],
             'usage' => $usage,
         ]);
     }
@@ -149,6 +260,12 @@ class V1 extends Controller
                 if (connection_aborted()) {
                     throw new StreamStopped('Klien memutus koneksi.');
                 }
+            }, function (array $toolCalls, array $candidate) use ($begin, $chunk, &$partial, &$name): void {
+                $name = $candidate['name'];
+                $begin();
+                $partial .= json_encode($toolCalls);
+                echo $chunk(['tool_calls' => $toolCalls]);
+                @flush();
             });
         } catch (StreamStopped) {
             $stopped = true;
@@ -188,7 +305,7 @@ class V1 extends Controller
      * (jaringan, HTTP 5xx / 429 upstream). Galat validasi upstream (4xx) diteruskan sebagai 400.
      * @return array{0:array, 1:array} [hasil, model yang dipakai]
      */
-    private function callWithFailover(array $model, array $fallbacks, array $body, ?callable $onDelta): array
+    private function callWithFailover(array $model, array $fallbacks, array $body, ?callable $onDelta, ?callable $onToolDelta = null): array
     {
         $candidates = array_merge([$model], $fallbacks);
         foreach ($candidates as $i => $candidate) {
@@ -198,6 +315,10 @@ class V1 extends Controller
                     $onDelta ? static function (string $d) use ($onDelta, $candidate, &$sent): void {
                         $sent = true;
                         $onDelta($d, $candidate);
+                    } : null,
+                    $onToolDelta ? static function (array $tc) use ($onToolDelta, $candidate, &$sent): void {
+                        $sent = true;
+                        $onToolDelta($tc, $candidate);
                     } : null);
                 db_connect()->table('providers')->where('id', $candidate['pid'])->update(['last_status' => 'ok', 'last_error' => null, 'last_checked_at' => Util::now()]);
 
@@ -224,7 +345,7 @@ class V1 extends Controller
     {
         $allowed = ApiKeys::allowedIds($key);
         $rows = db_connect()->table('models m')->select('m.*, p.name AS provider_name, p.url, p.api_key_enc, p.id AS pid')
-            ->join('providers p', 'p.id = m.provider_id')->where(['m.active' => 1, 'p.active' => 1])
+            ->join('providers p', 'p.id = m.provider_id')->where(['m.active' => 1, 'p.active' => 1, 'm.kind' => $model['kind'] ?? 'chat'])
             ->where('m.fallback_order IS NOT NULL', null, false)->where('m.id !=', $model['id'])->orderBy('m.fallback_order')->limit(3)->get()->getResultArray();
 
         $credit = Credit::mode() === 'credit';
@@ -238,7 +359,8 @@ class V1 extends Controller
     {
         $u = is_array($result['usage'] ?? null) ? $result['usage'] : [];
         $prompt = isset($u['prompt_tokens']) ? (int) $u['prompt_tokens'] : (int) ceil($promptChars / 3.5);
-        $completion = isset($u['completion_tokens']) ? (int) $u['completion_tokens'] : (int) ceil(mb_strlen((string) ($result['content'] ?? '')) / 3.5);
+        $completion = isset($u['completion_tokens']) ? (int) $u['completion_tokens']
+            : (int) ceil((mb_strlen((string) ($result['content'] ?? '')) + (empty($result['tool_calls']) ? 0 : mb_strlen((string) json_encode($result['tool_calls'])))) / 3.5);
 
         return ['prompt_tokens' => $prompt, 'completion_tokens' => $completion, 'total_tokens' => isset($u['total_tokens']) ? (int) $u['total_tokens'] : $prompt + $completion];
     }
@@ -286,11 +408,7 @@ class V1 extends Controller
             throw new ApiException('Parameter "model" wajib diisi (lihat GET /v1/models).', 400, ['param' => 'model', 'code' => 'missing_model']);
         }
         $model = $this->findModel($key, trim($req['model']));
-        foreach (['tools', 'functions', 'tool_choice', 'function_call'] as $p) {
-            if (! empty($req[$p])) {
-                throw new ApiException('Parameter "' . $p . '" (function calling) belum didukung.', 400, ['param' => $p, 'code' => 'unsupported_parameter']);
-            }
-        }
+        [$tools, $toolChars] = $this->validateTools($req);
         if (isset($req['n']) && (int) $req['n'] !== 1) {
             throw new ApiException('Parameter "n" hanya mendukung nilai 1.', 400, ['param' => 'n', 'code' => 'unsupported_value']);
         }
@@ -314,10 +432,25 @@ class V1 extends Controller
             }
             $role = $m['role'] ?? null;
             $role = $role === 'developer' ? 'system' : $role;
-            if (! in_array($role, ['system', 'user', 'assistant'], true)) {
-                throw new ApiException($param . '.role harus system, developer, user, atau assistant.', 400, ['param' => $param . '.role']);
+            if (! in_array($role, ['system', 'user', 'assistant', 'tool'], true)) {
+                throw new ApiException($param . '.role harus system, developer, user, assistant, atau tool.', 400, ['param' => $param . '.role']);
             }
             $content = $m['content'] ?? null;
+            $extra = [];
+            if ($role === 'tool') {
+                if (! is_string($m['tool_call_id'] ?? null) || $m['tool_call_id'] === '' || strlen($m['tool_call_id']) > 128) {
+                    throw new ApiException($param . '.tool_call_id wajib diisi untuk role tool.', 400, ['param' => $param . '.tool_call_id']);
+                }
+                $extra['tool_call_id'] = $m['tool_call_id'];
+            }
+            if ($role === 'assistant' && ! empty($m['tool_calls'])) {
+                $extra['tool_calls'] = $this->validateToolCalls($m['tool_calls'], $param);
+                $chars += mb_strlen(json_encode($extra['tool_calls']));
+                if ($content === null || $content === '') {
+                    $clean[] = ['role' => 'assistant', 'content' => null] + $extra;
+                    continue;
+                }
+            }
             if (is_string($content)) {
                 $chars += mb_strlen($content);
             } elseif (is_array($content) && array_is_list($content) && $content !== []) {
@@ -344,7 +477,7 @@ class V1 extends Controller
             } else {
                 throw new ApiException($param . '.content harus string atau array bagian konten.', 400, ['param' => $param . '.content']);
             }
-            $clean[] = ['role' => $role, 'content' => $content];
+            $clean[] = ['role' => $role, 'content' => $content] + $extra;
         }
         if ($hasImages && empty($model['vision_enabled'])) {
             throw new ApiException('Model "' . $model['name'] . '" tidak mendukung input gambar.', 400, ['param' => 'messages', 'code' => 'model_not_vision']);
@@ -355,7 +488,8 @@ class V1 extends Controller
         if ($max !== null && (! is_int($max) || $max < 1)) {
             throw new ApiException('max_tokens harus bilangan bulat positif.', 400, ['param' => 'max_tokens']);
         }
-        $body = ['messages' => $clean, 'max_tokens' => $max === null ? min($cap, config(ChatAI::class)->chatMaxOutputTokens) : min($max, $cap)];
+        $body = ['messages' => $clean, 'max_tokens' => $max === null ? min($cap, config(ChatAI::class)->chatMaxOutputTokens) : min($max, $cap)] + $tools;
+        $chars += $toolChars;
         $ranges = ['temperature' => [0, 2], 'top_p' => [0, 1], 'presence_penalty' => [-2, 2], 'frequency_penalty' => [-2, 2]];
         foreach ($ranges as $p => [$lo, $hi]) {
             if (array_key_exists($p, $req) && $req[$p] !== null) {
@@ -389,9 +523,80 @@ class V1 extends Controller
         return [$model, $body, $hasImages, $chars];
     }
 
-    private function findModel(array $key, string $id): array
+    /**
+     * Function calling (OpenAI-compatible): tools, tool_choice, parallel_tool_calls; juga bentuk lama functions/function_call.
+     * @return array{0:array, 1:int} [parameter untuk upstream, jumlah karakter definisi tool]
+     */
+    private function validateTools(array $req): array
     {
-        $models = ApiKeys::models($key);
+        $tools = $req['tools'] ?? null;
+        $choice = $req['tool_choice'] ?? null;
+        if ($tools === null && ! empty($req['functions'])) {
+            if (! is_array($req['functions']) || ! array_is_list($req['functions'])) {
+                throw new ApiException('Parameter "functions" harus array.', 400, ['param' => 'functions']);
+            }
+            $tools = array_map(static fn ($f) => ['type' => 'function', 'function' => $f], $req['functions']);
+            $fc = $req['function_call'] ?? null;
+            $choice = is_array($fc) ? ['type' => 'function', 'function' => ['name' => (string) ($fc['name'] ?? '')]] : $fc;
+        }
+        if ($tools === null || $tools === []) {
+            return [[], 0];
+        }
+        if (! is_array($tools) || ! array_is_list($tools) || count($tools) > 128) {
+            throw new ApiException('Parameter "tools" harus array berisi maksimal 128 tool.', 400, ['param' => 'tools']);
+        }
+        $names = [];
+        foreach ($tools as $i => $t) {
+            $fn = is_array($t) ? ($t['function'] ?? null) : null;
+            if (($t['type'] ?? null) !== 'function' || ! is_array($fn)) {
+                throw new ApiException('tools[' . $i . '] harus {"type":"function","function":{...}}.', 400, ['param' => 'tools[' . $i . ']']);
+            }
+            if (! is_string($fn['name'] ?? null) || ! preg_match('/^[A-Za-z0-9_-]{1,64}$/', $fn['name'])) {
+                throw new ApiException('tools[' . $i . '].function.name wajib: huruf, angka, _ atau -, maks. 64 karakter.', 400, ['param' => 'tools[' . $i . '].function.name']);
+            }
+            if (isset($fn['parameters']) && ! is_array($fn['parameters'])) {
+                throw new ApiException('tools[' . $i . '].function.parameters harus JSON Schema object.', 400, ['param' => 'tools[' . $i . '].function.parameters']);
+            }
+            $names[] = $fn['name'];
+        }
+        $out = ['tools' => $tools];
+        if ($choice !== null) {
+            $named = is_array($choice) ? ($choice['function']['name'] ?? null) : null;
+            if (! (is_string($choice) && in_array($choice, ['none', 'auto', 'required'], true)) && ! (is_array($choice) && ($choice['type'] ?? null) === 'function' && in_array($named, $names, true))) {
+                throw new ApiException('tool_choice harus none, auto, required, atau {"type":"function","function":{"name":...}} dengan nama tool yang ada.', 400, ['param' => 'tool_choice']);
+            }
+            $out['tool_choice'] = $choice;
+        }
+        if (isset($req['parallel_tool_calls'])) {
+            if (! is_bool($req['parallel_tool_calls'])) {
+                throw new ApiException('parallel_tool_calls harus boolean.', 400, ['param' => 'parallel_tool_calls']);
+            }
+            $out['parallel_tool_calls'] = $req['parallel_tool_calls'];
+        }
+
+        return [$out, mb_strlen((string) json_encode($tools))];
+    }
+
+    private function validateToolCalls(mixed $calls, string $param): array
+    {
+        if (! is_array($calls) || ! array_is_list($calls) || count($calls) > 128) {
+            throw new ApiException($param . '.tool_calls harus array.', 400, ['param' => $param . '.tool_calls']);
+        }
+        $out = [];
+        foreach ($calls as $j => $c) {
+            $fn = is_array($c) ? ($c['function'] ?? null) : null;
+            if (! is_string($c['id'] ?? null) || ! is_array($fn) || ! is_string($fn['name'] ?? null) || ! is_string($fn['arguments'] ?? '')) {
+                throw new ApiException($param . '.tool_calls[' . $j . '] harus berisi id, function.name, dan function.arguments (string JSON).', 400, ['param' => $param . '.tool_calls']);
+            }
+            $out[] = ['id' => $c['id'], 'type' => 'function', 'function' => ['name' => $fn['name'], 'arguments' => (string) ($fn['arguments'] ?? '')]];
+        }
+
+        return $out;
+    }
+
+    private function findModel(array $key, string $id, ?string $kind = 'chat'): array
+    {
+        $models = ApiKeys::models($key, $kind);
         if (in_array(strtolower($id), ['auto', 'default'], true)) {
             foreach ($models as $m) {
                 if ((int) $m['is_default'] === 1) {
@@ -407,13 +612,22 @@ class V1 extends Controller
                 return $m;
             }
         }
+        if ($kind !== null) {
+            foreach (ApiKeys::models($key, null) as $m) {
+                if (strcasecmp($m['name'], $id) === 0) {
+                    $where = ['chat' => 'POST /v1/chat/completions', 'embedding' => 'POST /v1/embeddings', 'image' => 'POST /v1/images/generations'][$m['kind']] ?? '';
+                    throw new ApiException('Model "' . $m['name'] . '" berjenis ' . $m['kind'] . '; pakai ' . $where . '.', 400, ['param' => 'model', 'code' => 'model_wrong_type']);
+                }
+            }
+        }
         throw new ApiException('Model "' . mb_substr($id, 0, 100) . '" tidak ditemukan atau tidak diizinkan untuk API key ini.', 404, ['param' => 'model', 'code' => 'model_not_found']);
     }
 
     private function modelView(array $m): array
     {
         return ['id' => $m['name'], 'object' => 'model', 'created' => $m['synced_at'] ? strtotime($m['synced_at'] . ' UTC') : 0, 'owned_by' => 'myai',
-            'capabilities' => ['vision' => (bool) $m['vision_enabled']], 'default' => (bool) $m['is_default'], 'pricing' => Credit::priceView($m)];
+            'type' => $m['kind'] ?? 'chat', 'capabilities' => ['vision' => (bool) $m['vision_enabled'], 'tools' => ($m['kind'] ?? 'chat') === 'chat'],
+            'default' => (bool) $m['is_default'], 'pricing' => Credit::priceView($m)];
     }
 
     private static function providerOf(array $model): array

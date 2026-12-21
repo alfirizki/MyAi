@@ -19,7 +19,7 @@ class AuthApi extends BaseApi
     {
         return ['csrf' => Csrf::token(), 'user' => Auth::publicUser(Auth::user()),
             'app' => ['name' => \App\Libraries\Util::appName(), 'version' => \App\Libraries\Version::current(), 'registration_open' => (bool) \App\Libraries\Settings::get('app.registration_open'),
-                'google_login' => \App\Libraries\GoogleAuth::configured()]];
+                'google_login' => \App\Libraries\GoogleAuth::configured(), 'captcha_site_key' => \App\Libraries\Captcha::siteKey()]];
     }
 
     public function mailStatus(): array
@@ -32,6 +32,7 @@ class AuthApi extends BaseApi
         $email = Util::normalizeEmail($this->str('email', 190));
         $password = $this->str('password', 1024);
         RateLimiter::hit('login', Util::clientIp() . '|' . $email);
+        \App\Libraries\Captcha::check($this->input, 'login');
         $user = Auth::findByEmail($email);
         if (! $user || ! password_verify($password, $user['password_hash'])) {
             if (! $user) {
@@ -89,8 +90,12 @@ class AuthApi extends BaseApi
         if (! \App\Libraries\Settings::get('app.registration_open')) {
             throw new ApiException('Pendaftaran publik sedang ditutup. Hubungi admin untuk undangan.', 403);
         }
+        \App\Libraries\Captcha::check($this->input, 'register');
         if (! Util::validEmail($email)) {
             throw new ApiException('Format email tidak valid.', 422);
+        }
+        if (\App\Libraries\Captcha::disposable($email)) {
+            throw new ApiException('Gunakan alamat email tetap, bukan email sekali pakai.', 422);
         }
         Auth::assertPasswordPolicy($password, $email);
         if (Auth::findByEmail($email)) {
@@ -146,6 +151,7 @@ class AuthApi extends BaseApi
     {
         $email = Util::normalizeEmail($this->str('email', 190));
         RateLimiter::hit('password_reset', Util::clientIp());
+        \App\Libraries\Captcha::check($this->input, 'password_reset');
         if (! Mailer::configured()) {
             throw new ApiException('Layanan email belum dikonfigurasi.', 503);
         }

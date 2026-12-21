@@ -24,7 +24,30 @@ if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer mock-key') {
     return;
 }
 if ($path === '/v1/models') {
-    echo json_encode(['object' => 'list', 'data' => [['id' => 'mock-chat'], ['id' => 'mock-vision'], ['id' => 'mock-down']]]);
+    echo json_encode(['object' => 'list', 'data' => [['id' => 'mock-chat'], ['id' => 'mock-vision'], ['id' => 'mock-down'], ['id' => 'mock-embed'], ['id' => 'mock-image']]]);
+    return;
+}
+if ($path === '/v1/embeddings') {
+    $req = json_decode(file_get_contents('php://input'), true);
+    $inputs = is_array($req['input']) ? $req['input'] : [$req['input']];
+    $data = [];
+    $tokens = 0;
+    foreach ($inputs as $i => $t) {
+        $h = hash('sha256', (string) $t, true);
+        $vec = [];
+        for ($k = 0; $k < ($req['dimensions'] ?? 8); $k++) {
+            $vec[] = round((ord($h[$k % 32]) - 128) / 128, 4);
+        }
+        $data[] = ['object' => 'embedding', 'index' => $i, 'embedding' => $vec];
+        $tokens += (int) ceil(strlen((string) $t) / 4);
+    }
+    echo json_encode(['object' => 'list', 'data' => $data, 'model' => $req['model'], 'usage' => ['prompt_tokens' => $tokens, 'total_tokens' => $tokens]]);
+    return;
+}
+if ($path === '/v1/moderations') {
+    $req = json_decode(file_get_contents('php://input'), true);
+    $bad = str_contains(strtolower((string) $req['input']), 'bom rakitan');
+    echo json_encode(['results' => [['flagged' => $bad, 'categories' => ['violence' => $bad, 'hate' => false]]]]);
     return;
 }
 if ($path === '/v1/chat/completions') {
@@ -33,6 +56,34 @@ if ($path === '/v1/chat/completions') {
     $system = is_string($system) ? $system : '';
     $last = end($req['messages'])['content'];
     $text = is_array($last) ? ($last[0]['text'] ?? '') : $last;
+    if (! empty($req['tools'])) { // uji function calling: panggil tool pertama, lalu jawab setelah hasil tool dikirim
+        $lastMsg = end($req['messages']);
+        if (($lastMsg['role'] ?? '') === 'tool') {
+            $answer = 'Hasil tool: ' . $lastMsg['content'];
+            $call = null;
+        } else {
+            $answer = '';
+            $call = ['id' => 'call_mock1', 'type' => 'function', 'function' => ['name' => $req['tools'][0]['function']['name'], 'arguments' => '{"kota":"Pekanbaru"}']];
+        }
+        $usage = ['prompt_tokens' => 50, 'completion_tokens' => 12, 'total_tokens' => 62];
+        if (! empty($req['stream'])) {
+            header('Content-Type: text/event-stream');
+            $c = static fn ($delta, $finish = null) => 'data: ' . json_encode(['choices' => [['index' => 0, 'delta' => $delta, 'finish_reason' => $finish]]]) . "\n\n";
+            if ($call) {
+                echo $c(['tool_calls' => [['index' => 0, 'id' => $call['id'], 'type' => 'function', 'function' => ['name' => $call['function']['name'], 'arguments' => '']]]]);
+                echo $c(['tool_calls' => [['index' => 0, 'function' => ['arguments' => $call['function']['arguments']]]]]);
+                echo $c([], 'tool_calls');
+            } else {
+                echo $c(['content' => $answer]);
+                echo $c([], 'stop');
+            }
+            echo 'data: ' . json_encode(['choices' => [], 'usage' => $usage]) . "\n\ndata: [DONE]\n\n";
+            return;
+        }
+        echo json_encode(['choices' => [['index' => 0, 'message' => ['role' => 'assistant', 'content' => $call ? null : $answer] + ($call ? ['tool_calls' => [$call]] : []),
+            'finish_reason' => $call ? 'tool_calls' : 'stop']], 'usage' => $usage]);
+        return;
+    }
     if (($req['model'] ?? '') === 'mock-down') { // uji failover
         http_response_code(503);
         echo json_encode(['error' => ['message' => 'upstream overloaded']]);

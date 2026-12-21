@@ -76,6 +76,16 @@ class OpsApi extends BaseApi
             'env' => Settings::get('billing.dana_env'), 'ms' => (int) round((microtime(true) - $start) * 1000)];
     }
 
+    /** 100 permintaan terakhir yang ditolak moderasi. */
+    public function moderationEvents(): array
+    {
+        $this->user();
+        $rows = $this->db->table('moderation_events e')->select('e.created_at, e.source, e.category, e.excerpt, u.email')
+            ->join('users u', 'u.id = e.user_id', 'left')->orderBy('e.id', 'DESC')->limit(100)->get()->getResultArray();
+
+        return ['events' => $rows];
+    }
+
     public function settingsSave(): array
     {
         $admin = $this->user();
@@ -133,6 +143,7 @@ class OpsApi extends BaseApi
             }
         }
         Audit::log((int) $admin['id'], 'settings_save', 'settings', null, ['keys' => $changed]);
+        cache()->delete('status_page');
 
         return ['ok' => true, 'changed' => $changed, 'settings' => Settings::forAdmin()];
     }

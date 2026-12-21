@@ -26,6 +26,49 @@ function authCardBase(title, subtitle) {
     h('h2', { text: title }), h('p', { text: subtitle }));
 }
 
+/**
+ * Anti-robot: honeypot tersembunyi + Cloudflare Turnstile (bila admin mengisi Site key).
+ * Mengembalikan { node, payload(), reset() } untuk ditempel di form.
+ */
+let turnstileLoading = null;
+function loadTurnstile() {
+  if (window.turnstile) return Promise.resolve(window.turnstile);
+  if (!turnstileLoading) {
+    turnstileLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      s.async = true;
+      s.onload = () => resolve(window.turnstile);
+      s.onerror = () => { turnstileLoading = null; reject(Error('Verifikasi anti-robot gagal dimuat. Periksa koneksi lalu muat ulang halaman.')); };
+      document.head.append(s);
+    });
+  }
+  return turnstileLoading;
+}
+function botGuard(action) {
+  const trap = h('input', { type: 'text', name: 'website', tabIndex: -1, autocomplete: 'off', 'aria-hidden': 'true' });
+  const box = h('div', { class: 'captcha-box' });
+  const node = h('div', { class: 'stack xs' }, h('div', { class: 'hp-field', 'aria-hidden': 'true' }, trap), box);
+  let token = '';
+  let widget = null;
+  const key = state.app?.captcha_site_key;
+  if (key) {
+    box.append(h('small', { class: 'muted', text: 'Memuat verifikasi anti-robot…' }));
+    loadTurnstile().then((ts) => {
+      box.replaceChildren();
+      widget = ts.render(box, { sitekey: key, action, language: 'id', callback: (t) => { token = t; }, 'expired-callback': () => { token = ''; }, 'error-callback': () => { token = ''; } });
+    }).catch((error) => box.replaceChildren(callout('warning', 'robot', 'Verifikasi anti-robot', error.message)));
+  }
+  return {
+    node,
+    payload: () => {
+      if (key && !token) throw Error('Selesaikan verifikasi anti-robot terlebih dahulu.');
+      return { website: trap.value, ...(key ? { captcha: token } : {}) };
+    },
+    reset: () => { token = ''; if (widget !== null && window.turnstile) window.turnstile.reset(widget); },
+  };
+}
+
 function showAuth(mode = 'login') {
   const registrationOpen = state.app?.registration_open !== false;
   if (mode === 'register' && !registrationOpen) mode = 'login';
@@ -46,7 +89,8 @@ function showAuth(mode = 'login') {
   if (mode === 'forgot') {
     const submit = btn('Kirim tautan reset', { icon: 'paper-plane', class: 'primary lg block', type: 'submit' });
     const note = h('div');
-    form.append(field('Email', email), note, submit,
+    const guard = botGuard('password_reset');
+    form.append(field('Email', email), guard.node, note, submit,
       h('button', { type: 'button', class: 'link-btn', onclick: () => showAuth('login') }, '← Kembali ke halaman masuk'));
     mailStatus().then((status) => {
       if (status.status !== 'configured') {
@@ -58,7 +102,8 @@ function showAuth(mode = 'login') {
       event.preventDefault();
       runBusy(submit, async () => {
         if (!email.value.trim()) throw Error('Masukkan email Anda.');
-        const result = await api('password_reset_request', { email: email.value.trim() });
+        let result;
+        try { result = await api('password_reset_request', { email: email.value.trim(), ...guard.payload() }); } finally { guard.reset(); }
         note.replaceChildren(callout('success', 'circle-check', 'Permintaan diterima', result.message || 'Jika email terdaftar, tautan reset telah dikirim.'));
       });
     });
@@ -72,13 +117,17 @@ function showAuth(mode = 'login') {
   if (mode === 'register') {
     form.append(field('Kata sandi', pwWrap, 'Gunakan minimal ' + MIN_PASSWORD + ' karakter; kombinasi huruf besar, angka, dan simbol lebih kuat.'), pwMeter(pwWrap.input));
     const consent = h('input', { type: 'checkbox', required: true });
-    form.append(h('label', { class: 'row small muted' }, consent, h('span', { text: 'Saya menyetujui ketentuan layanan dan kebijakan privasi.' })));
+    form.append(h('label', { class: 'row small muted' }, consent, h('span', null, 'Saya menyetujui ',
+      h('a', { href: '/syarat', target: '_blank', rel: 'noopener' }, 'Syarat & Ketentuan'), ', ',
+      h('a', { href: '/privasi', target: '_blank', rel: 'noopener' }, 'Kebijakan Privasi'), ', dan ',
+      h('a', { href: '/refund', target: '_blank', rel: 'noopener' }, 'Kebijakan Refund'), '.')));
     form.consent = consent;
   } else {
     const forgot = h('button', { type: 'button', class: 'link-btn', onclick: () => showAuth('forgot') }, 'Lupa kata sandi?');
     form.append(field('Kata sandi', pwWrap), h('div', { class: 'auth-meta' }, h('span'), forgot));
   }
-  form.append(submit);
+  const guard = botGuard(mode === 'register' ? 'register' : 'login');
+  form.append(guard.node, submit);
   if (state.app?.google_login && (mode === 'login' || registrationOpen)) {
     form.append(h('div', { class: 'auth-divider' }, h('span', { text: 'atau' })),
       h('a', { class: 'btn lg block google-btn', href: '/auth/google' },
@@ -92,11 +141,12 @@ function showAuth(mode = 'login') {
       if (mode === 'register') {
         if (pwWrap.input.value.length < MIN_PASSWORD) throw Error('Kata sandi minimal ' + MIN_PASSWORD + ' karakter.');
         if (!form.consent.checked) throw Error('Setujui ketentuan layanan untuk melanjutkan.');
-        await api('register', { email: email.value.trim(), password: pwWrap.input.value });
+        try { await api('register', { email: email.value.trim(), password: pwWrap.input.value, ...guard.payload() }); } finally { guard.reset(); }
         toast('Akun berhasil dibuat. Selamat datang!', 'success');
         return start();
       }
-      const result = await api('login', { email: email.value.trim(), password: pwWrap.input.value });
+      let result;
+      try { result = await api('login', { email: email.value.trim(), password: pwWrap.input.value, ...guard.payload() }); } finally { guard.reset(); }
       if (result.two_factor_required) return showTwoFactor();
       await start();
     });

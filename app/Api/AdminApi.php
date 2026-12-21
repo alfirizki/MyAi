@@ -32,7 +32,7 @@ class AdminApi extends BaseApi
             $p['active'] = (int) $p['active'];
             $p['has_key'] = (int) $p['has_key'];
         }
-        $models = $this->db->table('models m')->select('m.id, m.name, m.upstream, m.provider_id, m.active, m.is_default, m.vision_enabled, m.user_selectable, m.fallback_order, m.price_input, m.price_output, m.cost_input, m.cost_output, m.synced_at, p.name AS provider_name, p.active AS provider_active')
+        $models = $this->db->table('models m')->select('m.id, m.name, m.upstream, m.provider_id, m.active, m.is_default, m.vision_enabled, m.user_selectable, m.fallback_order, m.kind, m.price_input, m.price_output, m.cost_input, m.cost_output, m.price_request, m.cost_request, m.synced_at, p.name AS provider_name, p.active AS provider_active')
             ->join('providers p', 'p.id = m.provider_id')->orderBy('p.name')->orderBy('m.upstream')->get()->getResultArray();
         foreach ($models as &$m) {
             foreach (['id', 'provider_id', 'active', 'is_default', 'vision_enabled', 'provider_active', 'user_selectable'] as $k) {
@@ -246,6 +246,9 @@ class AdminApi extends BaseApi
     {
         $admin = $this->user();
         $m = $this->model();
+        if (($m['kind'] ?? 'chat') !== 'chat') {
+            throw new ApiException('Model default chat harus berjenis Chat.', 422);
+        }
         $this->db->transStart();
         $this->db->table('models')->where('is_default', 1)->update(['is_default' => 0]);
         $this->db->table('models')->where('id', $m['id'])->update(['is_default' => 1, 'active' => 1]);
@@ -277,8 +280,21 @@ class AdminApi extends BaseApi
                 throw new ApiException('Urutan cadangan harus 1–9 atau kosong.', 422);
             }
         }
-        // Harga per 1 juta token (Rupiah). Kosong = belum diberi harga.
-        foreach (['price_input', 'price_output', 'cost_input', 'cost_output'] as $f) {
+        if (array_key_exists('kind', $this->input)) {
+            $kind = (string) $this->input['kind'];
+            if (! in_array($kind, ['chat', 'embedding', 'image'], true)) {
+                throw new ApiException('Jenis model harus chat, embedding, atau image.', 422);
+            }
+            if ($kind !== 'chat' && (int) $m['is_default'] === 1) {
+                throw new ApiException('Model default chat tidak dapat diubah jenisnya. Pilih model default lain dulu.', 409);
+            }
+            $data['kind'] = $kind;
+            if ($kind !== 'chat') {
+                $data['fallback_order'] = null;
+            }
+        }
+        // Harga per 1 juta token (Rupiah), atau per gambar untuk model gambar. Kosong = belum diberi harga.
+        foreach (['price_input', 'price_output', 'cost_input', 'cost_output', 'price_request', 'cost_request'] as $f) {
             if (array_key_exists($f, $this->input)) {
                 $v = $this->input[$f];
                 if ($v === null || $v === '') {

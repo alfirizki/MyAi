@@ -129,24 +129,27 @@ final class ProviderClient
      * Bila $onDelta diberikan, memakai streaming SSE upstream dan memanggil $onDelta per potongan teks.
      * @return array{content:string, usage:?array, finish_reason:?string}
      */
-    public static function completion(array $provider, array $body, ?callable $onDelta = null): array
+    public static function completion(array $provider, array $body, ?callable $onDelta = null, ?callable $onToolDelta = null): array
     {
         $cfg = config(ChatAI::class);
         if ($onDelta === null) {
             $json = self::request($provider, 'POST', '/chat/completions', ['stream' => false] + $body, null, 'provider.api');
-            $content = $json['choices'][0]['message']['content'] ?? '';
+            $message = $json['choices'][0]['message'] ?? [];
+            $content = $message['content'] ?? '';
             if (is_array($content)) {
                 $content = implode('', array_map(static fn ($p) => is_array($p) ? ($p['text'] ?? '') : (string) $p, $content));
             }
+            $toolCalls = is_array($message['tool_calls'] ?? null) && $message['tool_calls'] !== [] ? array_values($message['tool_calls']) : null;
 
-            return ['content' => (string) $content, 'usage' => is_array($json['usage'] ?? null) ? $json['usage'] : null,
+            return ['content' => (string) $content, 'usage' => is_array($json['usage'] ?? null) ? $json['usage'] : null, 'tool_calls' => $toolCalls,
                 'finish_reason' => is_string($json['choices'][0]['finish_reason'] ?? null) ? $json['choices'][0]['finish_reason'] : null];
         }
         $buffer = '';
         $content = '';
         $usage = null;
         $finish = null;
-        $parse = static function (string $chunk) use (&$buffer, &$content, &$usage, &$finish, $onDelta): void {
+        $tools = [];
+        $parse = static function (string $chunk) use (&$buffer, &$content, &$usage, &$finish, &$tools, $onDelta, $onToolDelta): void {
             $buffer .= $chunk;
             while (($pos = strpos($buffer, "\n")) !== false) {
                 $line = trim(substr($buffer, 0, $pos));
@@ -169,6 +172,19 @@ final class ProviderClient
                     $content .= $delta;
                     $onDelta($delta);
                 }
+                $tc = $json['choices'][0]['delta']['tool_calls'] ?? null;
+                if (is_array($tc) && $tc !== []) {
+                    foreach ($tc as $part) {
+                        $i = (int) ($part['index'] ?? 0);
+                        $tools[$i] ??= ['id' => null, 'type' => 'function', 'function' => ['name' => '', 'arguments' => '']];
+                        $tools[$i]['id'] = $part['id'] ?? $tools[$i]['id'];
+                        $tools[$i]['function']['name'] .= (string) ($part['function']['name'] ?? '');
+                        $tools[$i]['function']['arguments'] .= (string) ($part['function']['arguments'] ?? '');
+                    }
+                    if ($onToolDelta) {
+                        $onToolDelta(array_values($tc));
+                    }
+                }
             }
         };
         $res = SafeHttp::send('POST', self::normalizeUrl($provider['url']) . '/chat/completions',
@@ -179,21 +195,52 @@ final class ProviderClient
             self::decode($res);
         }
         $parse("\n");
-        if ($content === '' && $finish === null) {
+        if ($content === '' && $finish === null && ! $tools) {
             // Provider tidak mendukung stream: respons JSON biasa.
             $json = json_decode($res['body'], true);
-            $text = is_array($json) ? ($json['choices'][0]['message']['content'] ?? null) : null;
-            if (! is_string($text)) {
+            $message = is_array($json) ? ($json['choices'][0]['message'] ?? null) : null;
+            $text = is_array($message) ? ($message['content'] ?? null) : null;
+            $toolCalls = is_array($message['tool_calls'] ?? null) && $message['tool_calls'] !== [] ? array_values($message['tool_calls']) : null;
+            if (! is_string($text) && ! $toolCalls) {
                 throw new ApiException('Provider mengembalikan respons yang tidak dikenali.', 502);
             }
-            if ($text !== '') {
+            if (is_string($text) && $text !== '') {
                 $onDelta($text);
             }
+            if ($toolCalls && $onToolDelta) {
+                $onToolDelta(array_map(static fn ($t, $i) => ['index' => $i] + $t, $toolCalls, array_keys($toolCalls)));
+            }
 
-            return ['content' => $text, 'usage' => $json['usage'] ?? null, 'finish_reason' => $json['choices'][0]['finish_reason'] ?? 'stop'];
+            return ['content' => (string) $text, 'usage' => $json['usage'] ?? null, 'tool_calls' => $toolCalls, 'finish_reason' => $json['choices'][0]['finish_reason'] ?? 'stop'];
         }
 
-        return ['content' => $content, 'usage' => $usage, 'finish_reason' => $finish];
+        return ['content' => $content, 'usage' => $usage, 'tool_calls' => $tools ? array_values($tools) : null, 'finish_reason' => $finish];
+    }
+
+    /** Embeddings via /embeddings (OpenAI-compatible). @return array{data:list<array>, usage:?array} */
+    public static function embeddings(array $provider, array $body): array
+    {
+        $json = self::request($provider, 'POST', '/embeddings', $body, 120, 'provider.embeddings');
+        if (! is_array($json['data'] ?? null)) {
+            throw new ApiException('Provider tidak mengembalikan embedding.', 502);
+        }
+
+        return ['data' => $json['data'], 'usage' => is_array($json['usage'] ?? null) ? $json['usage'] : null];
+    }
+
+    /** Moderasi via /moderations (OpenAI-compatible). @return array{flagged:bool, categories:list<string>} */
+    public static function moderate(array $provider, string $model, string $input): array
+    {
+        $json = self::request($provider, 'POST', '/moderations', ['model' => $model, 'input' => $input], 20, 'provider.moderation');
+        $r = $json['results'][0] ?? [];
+        $cats = [];
+        foreach ((array) ($r['categories'] ?? []) as $k => $v) {
+            if ($v === true) {
+                $cats[] = (string) $k;
+            }
+        }
+
+        return ['flagged' => (bool) ($r['flagged'] ?? false), 'categories' => $cats];
     }
 
     /** Generate gambar via /images/generations. @return array{bytes:string, mime:string, revised_prompt:?string} */

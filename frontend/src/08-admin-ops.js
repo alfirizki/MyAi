@@ -148,6 +148,19 @@ async function adminSystem(ctx) {
     h('div', { class: 'row wrap' }, keygenBtn, danaTestBtn, danaPub ? btn('Lihat kunci publik', { icon: 'eye', class: 'ghost', onClick: () => showPublic(danaPub) }) : null),
     danaOut);
 
+  const modOut = h('div');
+  const moderationExtra = h('div', { class: 'stack' }, modOut);
+  moderationExtra.actions = [btn('Lihat permintaan yang ditolak', { icon: 'shield-halved', onClick: async () => {
+    const { events } = await api('admin_moderation_events');
+    modOut.replaceChildren(events.length ? table([
+      { label: 'Waktu', render: (r) => h('small', { text: fmtDate(r.created_at) }) },
+      { label: 'Pengguna', render: (r) => h('small', { text: r.email || '—' }) },
+      { label: 'Sumber', render: (r) => badge(r.source === 'api' ? 'API' : 'Chat', '', true) },
+      { label: 'Kategori', render: (r) => h('small', { text: r.category }) },
+      { label: 'Cuplikan', render: (r) => h('small', { class: 'muted', text: r.excerpt || '' }) },
+    ], events) : h('p', { class: 'muted', text: 'Belum ada permintaan yang ditolak.' }));
+  } })];
+
   const googleUri = data.google_redirect_uri;
   const googleExtra = h('div', { class: 'stack' },
     callout('info', 'circle-info', 'Cara mengaktifkan', 'Google Cloud Console → APIs & Services → Credentials → Create credentials → OAuth client ID (Web application). Tambahkan Authorized redirect URI di bawah, lalu salin Client ID & Secret ke sini. Isi juga OAuth consent screen (nama aplikasi, email dukungan, domain).'),
@@ -215,6 +228,22 @@ async function adminSystem(ctx) {
       ['billing.business_address', { span: true, rows: 2, placeholder: 'Jl. Contoh No. 1, Jakarta · 0812-xxxx · halo@contoh.id' }],
       ['billing.reminders', { span: true, hint: 'Paket langganan & token Toko akan berakhir, paket masuk masa tenggang/berakhir, dan kuota token bulanan 90%.' }]]),
     section('Midtrans (opsional)', 'Checkout otomatis via Midtrans Snap — dipakai bila metode pembayaran = Midtrans.', ['billing.midtrans_production', 'billing.midtrans_server_key', 'billing.midtrans_client_key'], midtransExtra),
+    section('Keamanan: anti-robot', 'Formulir daftar, masuk, dan lupa kata sandi selalu memakai honeypot dan menolak email sekali pakai. Tambahkan Cloudflare Turnstile (gratis) untuk perlindungan lebih kuat: dash.cloudflare.com → Turnstile → Add widget (domain situs Anda), lalu salin Site key & Secret key.', [
+      ['security.turnstile_site_key', { span: true, placeholder: '0x4AAAAAAA…' }], ['security.turnstile_secret', { span: true }],
+      ['security.blocked_email_domains', { span: true, rows: 2, placeholder: 'contoh-spam.com, domain-lain.net', hint: 'Pisahkan dengan koma atau baris baru.' }]]),
+    section('Moderasi konten', 'Pesan chat dan permintaan API diperiksa sebelum dikirim ke model. Daftar bawaan selalu menolak konten seksual anak; tambahkan kata/frasa lain di bawah. Permintaan yang ditolak dicatat.', [
+      'moderation.enabled', 'moderation.provider_check',
+      ['moderation.blocklist', { span: true, rows: 3, placeholder: 'satu kata/frasa per baris', hint: 'Dicocokkan sebagai kata utuh, tidak peka huruf besar/kecil.' }],
+      ['moderation.model', { hint: 'Contoh OpenAI: omni-moderation-latest (gratis). Provider harus punya endpoint /moderations.' }], ['moderation.provider_id', { hint: '0 = provider model utama.' }]], moderationExtra),
+    section('Halaman legal', 'Tampil di /syarat, /privasi, dan /refund, ditautkan dari landing page dan formulir daftar. Kosongkan untuk memakai teks bawaan. Format: ## Judul, - daftar, **tebal**, [teks](/tautan). Placeholder: {app}, {usaha}, {email}, {alamat}, {situs}.', [
+      ['legal.terms', { span: true, rows: 6, placeholder: 'Kosong = teks bawaan (lihat /syarat)' }],
+      ['legal.privacy', { span: true, rows: 6, placeholder: 'Kosong = teks bawaan (lihat /privasi)' }],
+      ['legal.refund', { span: true, rows: 6, placeholder: 'Kosong = teks bawaan (lihat /refund)' }]],
+      h('div', { class: 'row wrap' }, ...[['syarat', 'Syarat'], ['privasi', 'Privasi'], ['refund', 'Refund']].map(([slug, label]) => h('a', { class: 'btn sm ghost', href: '/' + slug, target: '_blank', rel: 'noopener' }, icon('arrow-up-right-from-square'), ' Lihat ' + label)))),
+    section('Status layanan', 'Halaman publik /status menampilkan kondisi layanan. Kondisi komponen dihitung otomatis; pengumuman di bawah tampil selama status tidak "Normal".', [
+      ['status.level', { labels: { none: 'Normal (otomatis)', minor: 'Gangguan sebagian', major: 'Gangguan besar', maintenance: 'Pemeliharaan' } }],
+      ['status.notice', { span: true, rows: 3, placeholder: 'mis. Pemeliharaan server 23.00–23.30 WIB; chat mungkin lambat.' }]],
+      h('div', { class: 'row wrap' }, h('a', { class: 'btn sm ghost', href: '/status', target: '_blank', rel: 'noopener' }, icon('arrow-up-right-from-square'), ' Lihat halaman status'))),
     section('Riset web', 'Mesin pencari untuk skill Riset (sumber terkini dengan sitasi). Bila mesin utama gagal atau tidak memberi hasil, mesin cadangan dipakai otomatis.', [
       ['research.provider', { labels: RESEARCH_LABELS }], ['research.fallback', { labels: RESEARCH_LABELS, hint: 'Saran: Wikipedia (gratis, tanpa API key) sebagai cadangan.' }],
       ['research.url', { placeholder: 'https://search.contoh.id', hint: 'Instance SearXNG milik sendiri dengan format JSON aktif.' }],

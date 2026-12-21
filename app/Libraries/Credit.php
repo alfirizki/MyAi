@@ -27,6 +27,10 @@ final class Credit
 
     public static function priced(array $model): bool
     {
+        if (($model['kind'] ?? 'chat') === 'image') {
+            return (float) ($model['price_request'] ?? 0) > 0;
+        }
+
         return (float) ($model['price_input'] ?? 0) > 0 || (float) ($model['price_output'] ?? 0) > 0;
     }
 

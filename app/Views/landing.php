@@ -483,7 +483,7 @@ $landingData = [
   <div class="wrap footer-inner">
     <span class="brand small"><span class="mark"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><?= esc($appName) ?> <span class="ver">v<?= esc($version) ?></span></span>
     <span>© <?= date('Y') ?> <?= esc($appName) ?><?php if ($supportEmail !== ''): ?> · <a href="mailto:<?= esc($supportEmail, 'attr') ?>"><?= esc($supportEmail) ?></a><?php endif ?></span>
-    <nav aria-label="Tautan"><a href="/masuk">Masuk</a><?php if ($registrationOpen): ?><a href="/daftar">Daftar</a><?php endif ?></nav>
+    <nav aria-label="Tautan"><a href="/syarat">Syarat</a><a href="/privasi">Privasi</a><a href="/refund">Refund</a><a href="/status">Status</a><a href="/masuk">Masuk</a><?php if ($registrationOpen): ?><a href="/daftar">Daftar</a><?php endif ?></nav>
   </div>
 </footer>
 <button type="button" class="to-top" id="to-top" aria-label="Kembali ke atas" hidden><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>

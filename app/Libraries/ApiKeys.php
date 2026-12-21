@@ -131,10 +131,14 @@ final class ApiKeys
     }
 
     /** Model yang dapat dipakai lewat API (sama dengan yang dapat dipilih di chat), disaring allowed_models kunci. */
-    public static function models(?array $key = null): array
+    public static function models(?array $key = null, ?string $kind = 'chat'): array
     {
-        $rows = db_connect()->table('models m')->select('m.*, p.name AS provider_name, p.url, p.api_key_enc, p.id AS pid')
-            ->join('providers p', 'p.id = m.provider_id')->where(['m.active' => 1, 'p.active' => 1])
+        $q = db_connect()->table('models m')->select('m.*, p.name AS provider_name, p.url, p.api_key_enc, p.id AS pid')
+            ->join('providers p', 'p.id = m.provider_id')->where(['m.active' => 1, 'p.active' => 1]);
+        if ($kind !== null) {
+            $q->where('m.kind', $kind);
+        }
+        $rows = $q
             ->groupStart()->where('m.user_selectable', 1)->orWhere('m.is_default', 1)->groupEnd()
             ->orderBy('m.is_default', 'DESC')->orderBy('m.name')->get()->getResultArray();
         $allowed = self::allowedIds($key);
@@ -142,6 +146,12 @@ final class ApiKeys
 
         // Mode saldo: model tanpa harga tidak dijual lewat API (mencegah pemakaian gratis karena lupa mengisi harga).
         return array_values(array_filter($rows, static fn ($m) => ($allowed === null || in_array((int) $m['id'], $allowed, true)) && (! $credit || Credit::priced($m))));
+    }
+
+    /** Model chat, embedding, dan gambar yang dapat dipakai kunci ini (untuk GET /v1/models). */
+    public static function allModels(?array $key = null): array
+    {
+        return self::models($key, null);
     }
 
     public static function allowedIds(?array $key): ?array
