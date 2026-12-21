@@ -44,6 +44,7 @@ final class Settings
         'research.provider'           => ['Mesin pencari utama', 'select', 'none', Research::PROVIDERS],
         'research.fallback'           => ['Mesin pencari cadangan (dipakai bila yang utama gagal atau kosong)', 'select', 'none', Research::PROVIDERS],
         'research.url'                => ['URL SearXNG (mis. https://search.contoh.id)', 'text', ''],
+        'research.searxng_auth'       => ['Login SearXNG (Basic Auth, format user:sandi; opsional)', 'secret', ''],
         'research.searxng_engines'    => ['Engine SearXNG (dipisah koma; kosong = bawaan instance)', 'text', 'google,bing,duckduckgo'],
         'research.key'                => ['API key Tavily', 'secret', ''],
         'research.key_serper'         => ['API key Serper.dev (hasil Google)', 'secret', ''],

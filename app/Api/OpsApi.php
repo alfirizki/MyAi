@@ -59,6 +59,9 @@ class OpsApi extends BaseApi
             if (in_array($key, ['research.url', 'alerts.webhook_url'], true) && (string) $value !== '' && ! str_starts_with((string) $value, 'https://')) {
                 throw new ApiException(Settings::SCHEMA[$key][0] . ' harus https://', 422);
             }
+            if ($key === 'research.searxng_auth' && (string) $value !== '' && ! preg_match('/^[^:\s]+:\S+$/', (string) $value)) {
+                throw new ApiException('Login SearXNG harus berformat user:sandi.', 422);
+            }
             if ($key === 'research.country' && ! preg_match('/^[a-zA-Z]{2}$/', trim((string) $value))) {
                 throw new ApiException('Negara hasil pencarian harus kode 2 huruf (mis. id, us).', 422);
             }

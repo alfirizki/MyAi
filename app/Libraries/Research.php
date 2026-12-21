@@ -130,8 +130,13 @@ final class Research
                 if ($engines !== '') {
                     $params['engines'] = $engines;
                 }
+                $headers = ['Accept: application/json'];
+                $auth = (string) Settings::get('research.searxng_auth');
+                if ($auth !== '' && str_contains($auth, ':')) {
+                    $headers[] = 'Authorization: Basic ' . base64_encode($auth);
+                }
                 $json = self::json(SafeHttp::send('GET', rtrim((string) Settings::get('research.url'), '/') . '/search?' . http_build_query($params),
-                    ['Accept: application/json'], null, 20, false, null, 'http.research'), 'SearXNG');
+                    $headers, null, 20, false, null, 'http.research'), 'SearXNG');
                 foreach ($json['results'] ?? [] as $r) {
                     $items[] = [$r['title'] ?? '', $r['url'] ?? '', $r['content'] ?? ''];
                 }

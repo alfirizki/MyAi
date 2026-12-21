@@ -177,6 +177,7 @@ async function adminSystem(ctx) {
       ['research.provider', { labels: RESEARCH_LABELS }], ['research.fallback', { labels: RESEARCH_LABELS, hint: 'Saran: Wikipedia (gratis, tanpa API key) sebagai cadangan.' }],
       ['research.url', { placeholder: 'https://search.contoh.id', hint: 'Instance SearXNG milik sendiri dengan format JSON aktif.' }],
       ['research.searxng_engines', { placeholder: 'google,bing,duckduckgo', hint: 'Engine yang dipakai SearXNG untuk setiap pencarian.' }],
+      ['research.searxng_auth', { hint: 'Isi bila SearXNG dilindungi Basic Auth di Nginx/Caddy (lihat docs/SEARXNG.md). Kosongkan bila tidak.' }],
       ['research.key_serper', { hint: 'serper.dev → API key. Kuota gratis saat daftar.' }], ['research.key_serpapi', { hint: 'serpapi.com → API key. Satu kunci untuk Google & Bing; paket gratis bulanan.' }],
       ['research.key', { hint: 'app.tavily.com → API key. Kredit gratis bulanan.' }], ['research.key_brave', { hint: 'api-dashboard.search.brave.com' }],
       ['research.country', { placeholder: 'id', hint: 'Kode negara 2 huruf untuk hasil lokal (id = Indonesia).' }], 'research.max_results'], researchExtra),

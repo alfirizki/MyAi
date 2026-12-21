@@ -94,6 +94,12 @@ final class ResearchTest extends DbTestCase
         parse_str((string) parse_url($this->calls[0]['url'], PHP_URL_QUERY), $q);
         $this->assertSame('google,bing,duckduckgo', $q['engines']);
         $this->assertSame('json', $q['format']);
+        $this->assertSame(['Accept: application/json'], $this->calls[0]['headers'], 'tanpa login: tanpa header Authorization');
+
+        Settings::set('research.searxng_auth', 'chatai:sandi-rahasia');
+        Settings::flush();
+        Research::search('kurs dollar');
+        $this->assertContains('Authorization: Basic ' . base64_encode('chatai:sandi-rahasia'), $this->calls[1]['headers']);
     }
 
     public function testWikipediaBuildsArticleLinks(): void

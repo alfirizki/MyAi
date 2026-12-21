@@ -360,7 +360,7 @@ Atur di **Pengaturan sistem → Riset web**, lalu klik **Uji pencarian**.
 
 | Pilihan | Biaya | Cara |
 |---|---|---|
-| **SearXNG** | Gratis, self-host | Pasang SearXNG (Docker `searxng/searxng`), aktifkan format `json` di `settings.yml` (`search.formats: [html, json]`), isi URL https-nya. Engine bawaan `google,bing,duckduckgo`. |
+| **SearXNG** | Gratis, self-host | Panduan lengkap di [`docs/SEARXNG.md`](docs/SEARXNG.md): Docker + Caddy (HTTPS otomatis + Basic Auth). Isi URL https dan login `user:sandi` di aplikasi. Engine bawaan `google,bing,duckduckgo`. |
 | **Wikipedia** | Gratis, tanpa API key | Pilih saja. Cocok sebagai mesin cadangan (hanya artikel ensiklopedia). |
 | **Google — Serper.dev** | Kuota gratis saat daftar, lalu berbayar | Daftar di serper.dev, salin API key. |
 | **Google / Bing — SerpApi** | Paket gratis bulanan, lalu berbayar | Daftar di serpapi.com; satu API key untuk Google dan Bing. |

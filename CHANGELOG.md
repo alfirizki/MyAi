@@ -4,6 +4,11 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.12.2] - 2026-12-21
+
+- SearXNG: kolom **Login SearXNG** (Basic Auth `user:sandi`) agar instance SearXNG milik sendiri bisa dikunci dan tidak dipakai orang lain.
+- Panduan `docs/SEARXNG.md`: memasang SearXNG di server Linux terpisah (Docker + Caddy dengan HTTPS otomatis dan kata sandi), lalu menyambungkannya ke aplikasi.
+
 ## [1.12.1] - 2026-12-21
 
 - Chat: bila pesan meminta pencarian web tetapi pencarian tidak bisa dipakai (mesin pencari belum diatur, gagal, kuota riset habis, atau tanpa hasil), jawaban kini diberi catatan "Jawaban dibuat tanpa sumber web terkini". Admin melihat penyebabnya, pengguna biasa melihat pesan umum.

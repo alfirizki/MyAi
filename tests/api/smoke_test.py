@@ -132,6 +132,8 @@ def main():
 
     code, j = A.call('admin_settings_save', {'values': {'research.country': 'indonesia'}})
     check(code == 422, 'kode negara riset tidak valid ditolak', j)
+    code, j = A.call('admin_settings_save', {'values': {'research.searxng_auth': 'tanpa-titik-dua'}})
+    check(code == 422, 'login SearXNG harus user:sandi', j)
     code, j = A.call('admin_research_test', {'provider': 'serper', 'query': 'uji'})
     check(code == 422 and 'belum diatur' in j.get('error', ''), 'uji mesin pencari tanpa API key ditolak jelas', j)
     code, j = A.call('admin_settings', get=False)
