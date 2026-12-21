@@ -20,7 +20,7 @@ class GoogleLogin extends BaseController
 
     private function fail(string $message): ResponseInterface
     {
-        return $this->back('masuk#google_error=' . rawurlencode($message));
+        return $this->back('auth#google_error=' . rawurlencode($message));
     }
 
     public function start(): ResponseInterface
@@ -58,7 +58,7 @@ class GoogleLogin extends BaseController
                 session()->regenerate(true);
                 session()->set('pending_2fa', ['uid' => (int) $user['id'], 'exp' => time() + 300]);
 
-                return $this->back('masuk#google=2fa');
+                return $this->back('auth#google=2fa');
             }
             Auth::completeLogin($user, $created ? 'registered' : 'google');
             if ($created) {

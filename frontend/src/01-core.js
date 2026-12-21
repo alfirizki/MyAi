@@ -486,6 +486,11 @@ function themeToggleButton() {
 
 /* ---------------------------------------------------------------- routing */
 
+/** Halaman masuk/daftar (URL lama /masuk & /daftar dialihkan server). */
+const AUTH_PATHS = Object.freeze({ login: '/auth', register: '/auth/daftar' });
+function isAuthPath(path) {
+  return path === AUTH_PATHS.login || path === AUTH_PATHS.register || path === '/masuk' || path === '/daftar';
+}
 function normalizedPath() {
   const path = new URL(location.href).pathname.replace(/\/+$/, '');
   return path || '/';

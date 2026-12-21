@@ -14,8 +14,8 @@ async function renderRoute() {
   closeMenu();
   const adminPage = adminPageFromUrl();
   const path = normalizedPath();
-  if (!state.user) return showAuth(path === '/daftar' ? 'register' : 'login');
-  if (path === '/masuk' || path === '/daftar') history.replaceState(null, '', '/');
+  if (!state.user) return showAuth(path === AUTH_PATHS.register ? 'register' : 'login');
+  if (isAuthPath(path)) history.replaceState(null, '', '/');
   if (adminPage) {
     if (state.user.role !== 'admin') return navigate('/', true);
     chatUI = null;
@@ -61,7 +61,7 @@ async function start() {
 }
 
 window.addEventListener('popstate', () => {
-  if (!state.user) { if (['/masuk', '/daftar'].includes(normalizedPath())) showAuth(normalizedPath() === '/daftar' ? 'register' : 'login'); return; }
+  if (!state.user) { if (isAuthPath(normalizedPath())) showAuth(normalizedPath() === AUTH_PATHS.register ? 'register' : 'login'); return; }
   renderRoute().catch((error) => fatalScreen(error, () => navigate('/', true)));
 });
 

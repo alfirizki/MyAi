@@ -72,6 +72,12 @@ function botGuard(action) {
 function showAuth(mode = 'login') {
   const registrationOpen = state.app?.registration_open !== false;
   if (mode === 'register' && !registrationOpen) mode = 'login';
+  // Tab Masuk/Daftar mengikuti URL (/auth, /auth/daftar) agar bisa dibagikan & dibuka ulang. Halaman lain tidak diubah
+  // (mis. sesi berakhir saat membuka percakapan: setelah masuk, pengguna kembali ke URL itu).
+  if (mode !== 'forgot' && isAuthPath(normalizedPath())) {
+    const target = mode === 'register' ? AUTH_PATHS.register : AUTH_PATHS.login;
+    if (normalizedPath() !== target) history.replaceState(null, '', target + location.search + location.hash);
+  }
   const cardEl = authCardBase(mode === 'register' ? 'Buat akun baru' : mode === 'forgot' ? 'Lupa kata sandi' : 'Selamat datang kembali',
     mode === 'register' ? 'Daftar gratis dan mulai percakapan pertama Anda.' : mode === 'forgot' ? 'Kami akan mengirim tautan reset satu kali ke email Anda.' : 'Masuk untuk melanjutkan percakapan Anda.');
 

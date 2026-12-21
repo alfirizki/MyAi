@@ -62,7 +62,7 @@ foreach ($plans as $p) {
         break;
     }
 }
-$cta = $registrationOpen ? '/daftar' : '/masuk';
+$cta = $registrationOpen ? '/auth/daftar' : '/auth';
 $priced = array_values(array_filter($models, static fn ($m) => $m['input'] !== null || $m['output'] !== null));
 $choicePlans = [];
 $apiPlans = [];
@@ -122,11 +122,11 @@ $landingData = [
     <a class="brand" href="/"><span class="mark"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><?= esc($appName) ?></a>
     <nav class="nav-links" id="nav-links" aria-label="Navigasi utama">
       <a href="#fitur">Fitur</a><?php if ($skills): ?><a href="#skill">Skill</a><?php endif ?><?php if ($models): ?><a href="#model">Model</a><?php endif ?><?php if ($plans): ?><a href="#harga">Harga</a><?php endif ?><a href="#faq">FAQ</a>
-      <a class="only-mobile" href="/masuk">Masuk</a>
+      <a class="only-mobile" href="/auth">Masuk</a>
     </nav>
     <div class="nav-cta">
-      <a class="btn ghost" href="/masuk">Masuk</a>
-      <?php if ($registrationOpen): ?><a class="btn primary" href="/daftar">Daftar gratis</a><?php endif ?>
+      <a class="btn ghost" href="/auth">Masuk</a>
+      <?php if ($registrationOpen): ?><a class="btn primary" href="/auth/daftar">Daftar gratis</a><?php endif ?>
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Buka menu"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
     </div>
   </div>
@@ -483,7 +483,7 @@ $landingData = [
   <div class="wrap footer-inner">
     <span class="brand small"><span class="mark"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><?= esc($appName) ?> <span class="ver">v<?= esc($version) ?></span></span>
     <span>© <?= date('Y') ?> <?= esc($appName) ?><?php if ($supportEmail !== ''): ?> · <a href="mailto:<?= esc($supportEmail, 'attr') ?>"><?= esc($supportEmail) ?></a><?php endif ?></span>
-    <nav aria-label="Tautan"><a href="/syarat">Syarat</a><a href="/privasi">Privasi</a><a href="/refund">Refund</a><a href="/status">Status</a><a href="/masuk">Masuk</a><?php if ($registrationOpen): ?><a href="/daftar">Daftar</a><?php endif ?></nav>
+    <nav aria-label="Tautan"><a href="/syarat">Syarat</a><a href="/privasi">Privasi</a><a href="/refund">Refund</a><a href="/status">Status</a><a href="/auth">Masuk</a><?php if ($registrationOpen): ?><a href="/auth/daftar">Daftar</a><?php endif ?></nav>
   </div>
 </footer>
 <button type="button" class="to-top" id="to-top" aria-label="Kembali ke atas" hidden><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>

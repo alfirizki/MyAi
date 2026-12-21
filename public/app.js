@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-21T10:16:59Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-21T11:10:18Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -488,6 +488,11 @@ function themeToggleButton() {
 
 /* ---------------------------------------------------------------- routing */
 
+/** Halaman masuk/daftar (URL lama /masuk & /daftar dialihkan server). */
+const AUTH_PATHS = Object.freeze({ login: '/auth', register: '/auth/daftar' });
+function isAuthPath(path) {
+  return path === AUTH_PATHS.login || path === AUTH_PATHS.register || path === '/masuk' || path === '/daftar';
+}
 function normalizedPath() {
   const path = new URL(location.href).pathname.replace(/\/+$/, '');
   return path || '/';
@@ -911,6 +916,12 @@ function botGuard(action) {
 function showAuth(mode = 'login') {
   const registrationOpen = state.app?.registration_open !== false;
   if (mode === 'register' && !registrationOpen) mode = 'login';
+  // Tab Masuk/Daftar mengikuti URL (/auth, /auth/daftar) agar bisa dibagikan & dibuka ulang. Halaman lain tidak diubah
+  // (mis. sesi berakhir saat membuka percakapan: setelah masuk, pengguna kembali ke URL itu).
+  if (mode !== 'forgot' && isAuthPath(normalizedPath())) {
+    const target = mode === 'register' ? AUTH_PATHS.register : AUTH_PATHS.login;
+    if (normalizedPath() !== target) history.replaceState(null, '', target + location.search + location.hash);
+  }
   const cardEl = authCardBase(mode === 'register' ? 'Buat akun baru' : mode === 'forgot' ? 'Lupa kata sandi' : 'Selamat datang kembali',
     mode === 'register' ? 'Daftar gratis dan mulai percakapan pertama Anda.' : mode === 'forgot' ? 'Kami akan mengirim tautan reset satu kali ke email Anda.' : 'Masuk untuk melanjutkan percakapan Anda.');
 
@@ -3002,9 +3013,10 @@ async function adminModels(ctx) {
           });
           if ((m.kind || 'chat') !== 'chat') { order.hidden = true; star.disabled = true; }
           return h('div', { class: 'model-row' + (isDefault ? ' is-default' : '') },
-            h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null,
+            h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }),
+              iconBtn('pen', 'Ganti nama ' + m.name, () => modelRenameDialog(m, render), 'sm m-rename'), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null,
               m.kind === 'embedding' ? badge('Embedding', 'info', true) : m.kind === 'image' ? badge('Gambar', 'info', true) : null),
-              h('code', { text: m.upstream + (m.synced_at ? ' · sinkron ' + relTime(m.synced_at) : '') })),
+              h('code', { text: (m.name !== m.upstream ? 'ID provider: ' : '') + m.upstream + (m.synced_at ? ' · sinkron ' + relTime(m.synced_at) : '') })),
             Number(m.active) ? badge('Aktif', 'success') : badge('Nonaktif', ''),
             h('div', { class: 'row m-opts' }, kind, priceBtn(m), pick, order, star, toggle));
         }));
@@ -3018,6 +3030,30 @@ async function adminModels(ctx) {
       : callout('danger', 'triangle-exclamation', 'Belum ada model utama', 'Aktifkan satu model lalu klik ikon bintang untuk menjadikannya model utama.'),
     h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg), holder),
   ];
+}
+
+/* ---------- nama model kustom */
+function modelRenameDialog(m, onDone) {
+  const name = input('text', { value: m.name, maxLength: 64, placeholder: m.upstream, 'aria-label': 'Nama model' });
+  openModal({
+    title: 'Nama model', icon: 'pen',
+    desc: 'Nama ini yang dilihat pelanggan: pemilih model di chat, riwayat jawaban, landing page, dan ID model di API /v1. ID asli dari provider tidak ditampilkan ke pelanggan.',
+    body: h('div', { class: 'form-grid' },
+      field('Nama tampilan', name, 'Contoh: "Jhon Pro", "Jhon Cepat", "jhon-vision". Unik, maks. 64 karakter.'),
+      h('small', { class: 'muted' }, 'ID provider: ', h('code', { text: m.upstream })),
+      callout('warning', 'triangle-exclamation', 'Pengguna API', 'Mengganti nama juga mengganti ID model di API. Aplikasi pelanggan yang memakai nama lama perlu diperbarui (atau pakai "auto").')),
+    actions: [
+      { label: 'Pakai ID provider', class: 'ghost', onClick: async () => { await save(''); } },
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Simpan', icon: 'floppy-disk', class: 'primary', submit: true, onClick: () => save(name.value) },
+    ],
+  });
+  async function save(value) {
+    const r = await api('model_options', { id: m.id, name: value.trim() });
+    m.name = r.name;
+    toast('Nama model disimpan: ' + m.name, 'success');
+    onDone();
+  }
 }
 
 /* ---------- harga per token per model */
@@ -5468,8 +5504,8 @@ async function renderRoute() {
   closeMenu();
   const adminPage = adminPageFromUrl();
   const path = normalizedPath();
-  if (!state.user) return showAuth(path === '/daftar' ? 'register' : 'login');
-  if (path === '/masuk' || path === '/daftar') history.replaceState(null, '', '/');
+  if (!state.user) return showAuth(path === AUTH_PATHS.register ? 'register' : 'login');
+  if (isAuthPath(path)) history.replaceState(null, '', '/');
   if (adminPage) {
     if (state.user.role !== 'admin') return navigate('/', true);
     chatUI = null;
@@ -5515,7 +5551,7 @@ async function start() {
 }
 
 window.addEventListener('popstate', () => {
-  if (!state.user) { if (['/masuk', '/daftar'].includes(normalizedPath())) showAuth(normalizedPath() === '/daftar' ? 'register' : 'login'); return; }
+  if (!state.user) { if (isAuthPath(normalizedPath())) showAuth(normalizedPath() === AUTH_PATHS.register ? 'register' : 'login'); return; }
   renderRoute().catch((error) => fatalScreen(error, () => navigate('/', true)));
 });
 

@@ -20,6 +20,7 @@ import string
 import struct
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 
@@ -269,6 +270,32 @@ def main():
     check(code == 200 and key.startswith('mai-'), 'buat API key (workspace admin)', j)
     code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo api'}]})
     check(code == 200 and 'halo api' in json.dumps(j) and j.get('usage', {}).get('total_tokens', 0) > 0, '/v1/chat/completions dijawab + usage', j)
+    # nama model kustom: pelanggan melihat nama dari admin, bukan ID provider
+    mid = mock[0]['id'] if mock else 0
+    alias = 'Jhon Pro ' + RUN
+    code, j = A.call('model_options', {'id': mid, 'name': alias})
+    check(code == 200 and j.get('name') == alias, 'admin mengganti nama model', j)
+    code, j = A.call('model_options', {'id': mid, 'name': 'auto'})
+    check(code == 422, 'nama model "auto" ditolak', j)
+    code, j = A.call('model_options', {'id': mid, 'name': '<script>'})
+    check(code == 422, 'nama model dengan karakter aneh ditolak', j)
+    other = next((m for m in A.call('admin_list')[1].get('models', []) if m['id'] != mid), None)
+    if other:
+        code, j = A.call('model_options', {'id': other['id'], 'name': alias.upper()})
+        check(code == 409, 'nama model ganda ditolak (tanpa beda huruf besar/kecil)', j)
+    code, j = v1(key, {'model': alias, 'messages': [{'role': 'user', 'content': 'halo nama baru'}]})
+    check(code == 200 and j.get('model') == alias, '/v1 memakai nama model kustom', j)
+    code, j = v1(key, {'model': 'mock-chat', 'messages': [{'role': 'user', 'content': 'halo'}]})
+    check(code == 404 or (code == 400 and 'model' in json.dumps(j)), 'ID provider asli tidak bisa dipakai di /v1', j)
+    req = urllib.request.Request(BASE + 'v1/models', headers={'Authorization': 'Bearer ' + key})
+    code, body, _ = Client()._open(req)
+    ids = [m['id'] for m in json.loads(body).get('data', [])]
+    check(alias in ids and 'mock-chat' not in ids, '/v1/models hanya menampilkan nama kustom', ids)
+    code, j = A.call('chat', {'text': 'Halo nama model', 'attachment_ids': []})
+    check(code == 200 and j.get('model') == alias, 'chat menampilkan nama model kustom', {k: j.get(k) for k in ('model', 'error')})
+    code, j = A.call('model_options', {'id': mid, 'name': ''})
+    check(code == 200 and j.get('name') == 'mock-chat', 'nama kosong = kembali ke ID provider', j)
+
     # function calling: model meminta tool → klien mengirim hasil tool → model menjawab
     tools = [{'type': 'function', 'function': {'name': 'cuaca', 'description': 'Cuaca kota', 'parameters': {'type': 'object', 'properties': {'kota': {'type': 'string'}}}}}]
     code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'cuaca pekanbaru?'}], 'tools': tools})
@@ -378,6 +405,20 @@ def main():
     code, j = U.call('admin_invoice_refund', {'id': prow.get('id', 0), 'amount': 1, 'note': 'coba'})
     check(code == 403, 'pengguna biasa tidak bisa refund', j)
     A.call('admin_settings_save', {'values': {'referral.enabled': False, 'billing.tax_enabled': False}})
+
+    # ---------------------------------------------------------------- URL halaman masuk
+    import http.client
+    u = urllib.parse.urlparse(BASE)
+    for path, want in (('/masuk', '/auth'), ('/daftar', '/auth/daftar')):
+        conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=30)
+        conn.request('GET', path)
+        r = conn.getresponse()
+        loc = r.getheader('Location') or ''
+        r.read(); conn.close()
+        check(r.status == 301 and urllib.parse.urlparse(loc).path == want, f'{path} dialihkan permanen ke {want}', (r.status, loc))
+    for path in ('auth', 'auth/daftar'):
+        code, body, _ = Client()._open(urllib.request.Request(BASE + path))
+        check(code == 200 and b'app.js' in body, f'/{path} membuka aplikasi (halaman masuk)', code)
 
     # ---------------------------------------------------------------- akses
     code, j = U.call('admin_store')

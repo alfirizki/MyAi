@@ -122,7 +122,12 @@ class AdminApi extends BaseApi
             if ($exists) {
                 $db->table('models')->where(['provider_id' => $provider['id'], 'upstream' => $id])->update(['synced_at' => $now]);
             } else {
-                $db->table('models')->insert(['provider_id' => $provider['id'], 'upstream' => $id, 'name' => $id, 'active' => 0, 'is_default' => 0,
+                // Nama awal = ID provider; bila sudah dipakai model lain (provider lain / nama kustom), beri akhiran agar tetap unik.
+                $name = $id;
+                for ($i = 2; $db->table('models')->where('name', $name)->countAllResults(); $i++) {
+                    $name = mb_substr($id, 0, 180) . ' (' . $provider['name'] . ($i > 2 ? ' ' . $i : '') . ')';
+                }
+                $db->table('models')->insert(['provider_id' => $provider['id'], 'upstream' => $id, 'name' => $name, 'active' => 0, 'is_default' => 0,
                     'vision_enabled' => preg_match('/vision|vl|4o|gpt-4\.1|gemini|claude|llava|pixtral/i', $id) ? 1 : 0, 'synced_at' => $now]);
             }
         }
@@ -280,6 +285,24 @@ class AdminApi extends BaseApi
                 throw new ApiException('Urutan cadangan harus 1–9 atau kosong.', 422);
             }
         }
+        if (array_key_exists('name', $this->input)) {
+            // Nama publik model: tampil di chat, riwayat, landing page, dan menjadi ID model di API /v1.
+            // ID asli provider (upstream) tetap dipakai saat memanggil provider dan hanya terlihat oleh admin.
+            $name = trim(preg_replace('/\s+/u', ' ', (string) $this->input['name']) ?? '');
+            if ($name === '') {
+                $name = (string) $m['upstream'];
+            }
+            if (! preg_match('/^[\p{L}\p{N}][\p{L}\p{N} ._:\/+()-]{0,63}$/u', $name)) {
+                throw new ApiException('Nama model 1–64 karakter: huruf, angka, spasi, dan . _ - : / + ( ).', 422, ['field' => 'name']);
+            }
+            if (strcasecmp($name, 'auto') === 0) {
+                throw new ApiException('"auto" dipakai untuk model otomatis. Pilih nama lain.', 422, ['field' => 'name']);
+            }
+            if ($this->db->table('models')->where('id !=', $m['id'])->where('name', $name)->countAllResults()) {
+                throw new ApiException('Nama "' . $name . '" sudah dipakai model lain.', 409, ['field' => 'name']);
+            }
+            $data['name'] = $name;
+        }
         if (array_key_exists('kind', $this->input)) {
             $kind = (string) $this->input['kind'];
             if (! in_array($kind, ['chat', 'embedding', 'image'], true)) {
@@ -310,9 +333,9 @@ class AdminApi extends BaseApi
             throw new ApiException('Tidak ada perubahan.', 422);
         }
         $this->db->table('models')->where('id', $m['id'])->update($data);
-        Audit::log((int) $admin['id'], 'model_options', 'model', (int) $m['id'], ['upstream' => $m['upstream']] + $data);
+        Audit::log((int) $admin['id'], 'model_options', 'model', (int) $m['id'], ['upstream' => $m['upstream'], 'old_name' => $m['name']] + $data);
 
-        return ['ok' => true];
+        return ['ok' => true, 'name' => $data['name'] ?? $m['name']];
     }
 
     public function tokenReport(): array

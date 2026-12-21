@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const forward = () => {
-    if (/^#(verify|reset)=[a-f0-9]{64}$/.test(location.hash)) { location.replace('/masuk' + location.hash); return true; }
+    if (/^#(verify|reset)=[a-f0-9]{64}$/.test(location.hash)) { location.replace('/auth' + location.hash); return true; }
     return false;
   };
   if (forward()) return;

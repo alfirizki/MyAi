@@ -521,9 +521,10 @@ async function adminModels(ctx) {
           });
           if ((m.kind || 'chat') !== 'chat') { order.hidden = true; star.disabled = true; }
           return h('div', { class: 'model-row' + (isDefault ? ' is-default' : '') },
-            h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null,
+            h('div', { class: 'm-text' }, h('div', { class: 'm-name' }, h('span', { class: 'truncate', text: m.name }),
+              iconBtn('pen', 'Ganti nama ' + m.name, () => modelRenameDialog(m, render), 'sm m-rename'), isDefault ? badge('Utama', 'accent') : null, Number(m.vision_enabled) ? badge('Vision', 'info', true) : null,
               m.kind === 'embedding' ? badge('Embedding', 'info', true) : m.kind === 'image' ? badge('Gambar', 'info', true) : null),
-              h('code', { text: m.upstream + (m.synced_at ? ' · sinkron ' + relTime(m.synced_at) : '') })),
+              h('code', { text: (m.name !== m.upstream ? 'ID provider: ' : '') + m.upstream + (m.synced_at ? ' · sinkron ' + relTime(m.synced_at) : '') })),
             Number(m.active) ? badge('Aktif', 'success') : badge('Nonaktif', ''),
             h('div', { class: 'row m-opts' }, kind, priceBtn(m), pick, order, star, toggle));
         }));
@@ -537,6 +538,30 @@ async function adminModels(ctx) {
       : callout('danger', 'triangle-exclamation', 'Belum ada model utama', 'Aktifkan satu model lalu klik ikon bintang untuk menjadikannya model utama.'),
     h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg), holder),
   ];
+}
+
+/* ---------- nama model kustom */
+function modelRenameDialog(m, onDone) {
+  const name = input('text', { value: m.name, maxLength: 64, placeholder: m.upstream, 'aria-label': 'Nama model' });
+  openModal({
+    title: 'Nama model', icon: 'pen',
+    desc: 'Nama ini yang dilihat pelanggan: pemilih model di chat, riwayat jawaban, landing page, dan ID model di API /v1. ID asli dari provider tidak ditampilkan ke pelanggan.',
+    body: h('div', { class: 'form-grid' },
+      field('Nama tampilan', name, 'Contoh: "Jhon Pro", "Jhon Cepat", "jhon-vision". Unik, maks. 64 karakter.'),
+      h('small', { class: 'muted' }, 'ID provider: ', h('code', { text: m.upstream })),
+      callout('warning', 'triangle-exclamation', 'Pengguna API', 'Mengganti nama juga mengganti ID model di API. Aplikasi pelanggan yang memakai nama lama perlu diperbarui (atau pakai "auto").')),
+    actions: [
+      { label: 'Pakai ID provider', class: 'ghost', onClick: async () => { await save(''); } },
+      { label: 'Batal', class: 'ghost' },
+      { label: 'Simpan', icon: 'floppy-disk', class: 'primary', submit: true, onClick: () => save(name.value) },
+    ],
+  });
+  async function save(value) {
+    const r = await api('model_options', { id: m.id, name: value.trim() });
+    m.name = r.name;
+    toast('Nama model disimpan: ' + m.name, 'success');
+    onDone();
+  }
 }
 
 /* ---------- harga per token per model */

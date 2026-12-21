@@ -7,8 +7,11 @@ use CodeIgniter\Router\RouteCollection;
 $routes->match(['GET', 'POST'], '/', 'AppController::index');
 $routes->match(['GET', 'POST'], 'dashboard', 'AppController::index');
 $routes->match(['GET', 'POST'], 'dashboard/(:segment)', 'AppController::index');
-$routes->match(['GET', 'POST'], 'masuk', 'AppController::index');
-$routes->match(['GET', 'POST'], 'daftar', 'AppController::index');
+// Halaman masuk & daftar: /auth dan /auth/daftar. URL lama /masuk & /daftar dialihkan permanen (fragmen #verify/#reset ikut).
+$routes->match(['GET', 'POST'], 'auth', 'AppController::index');
+$routes->match(['GET', 'POST'], 'auth/daftar', 'AppController::index');
+$routes->addRedirect('masuk', 'auth', 301);
+$routes->addRedirect('daftar', 'auth/daftar', 301);
 $routes->get('manifest.webmanifest', 'AppController::manifest');
 $routes->get('s/(:segment)', 'Share::view/$1');
 $routes->get('(syarat|privasi|refund)', 'Pages::legal/$1');

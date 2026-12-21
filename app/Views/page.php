@@ -34,8 +34,8 @@ $fmtDate = static function (?string $utc): string {
   <div class="wrap nav-inner">
     <a class="brand" href="/"><span class="mark"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><?= esc($appName) ?></a>
     <div class="nav-cta">
-      <a class="btn ghost" href="/masuk">Masuk</a>
-      <?php if ($registrationOpen): ?><a class="btn primary" href="/daftar">Daftar</a><?php endif ?>
+      <a class="btn ghost" href="/auth">Masuk</a>
+      <?php if ($registrationOpen): ?><a class="btn primary" href="/auth/daftar">Daftar</a><?php endif ?>
     </div>
   </div>
 </header>

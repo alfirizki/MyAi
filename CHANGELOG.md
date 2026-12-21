@@ -4,6 +4,12 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.15.0] - 2026-12-23
+
+- **Nama model kustom**: admin bisa mengganti nama setiap model (ikon pensil di Dashboard → Model). Pelanggan hanya melihat nama ini di chat, riwayat, landing page, dan API `/v1` (sebagai ID model); ID asli provider disembunyikan dan hanya tampil untuk admin. Nama harus unik; kosongkan untuk kembali ke ID provider. Model baru dari sinkronisasi yang ID-nya bentrok dengan nama yang sudah ada diberi akhiran nama provider.
+- **Halaman masuk pindah ke `/auth`** (daftar di `/auth/daftar`). URL lama `/masuk` dan `/daftar` dialihkan permanen (301), tautan verifikasi/reset email dan login Google tetap berfungsi. Tab Masuk/Daftar ikut mengubah URL.
+- Baris model di Dashboard → Model lebih ringkas (pilihan jenis & cadangan tidak lagi melebar penuh).
+
 ## [1.14.0] - 2026-12-23
 
 - **Halaman legal**: Syarat & Ketentuan, Kebijakan Privasi, dan Kebijakan Refund (`/syarat`, `/privasi`, `/refund`) dengan teks bawaan yang bisa diganti dari Pengaturan sistem. Ditautkan dari landing page dan formulir daftar.
