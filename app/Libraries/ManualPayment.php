@@ -51,7 +51,7 @@ final class ManualPayment
 
     public static function configured(): bool
     {
-        return Settings::get('billing.gateway') === 'manual' && (self::qrisPayload() !== null || self::banks() !== []);
+        return Settings::get('billing.gateway') === 'manual' && (self::qrisPayload() !== null || self::banks() !== [] || Dana::configured());
     }
 
     /** Invoice top up saldo API (QRIS/transfer). Saldo yang masuk = nominal dibayar, termasuk kode unik. */
@@ -149,7 +149,8 @@ final class ManualPayment
             'amount_minor' => (int) $inv['amount_minor'], 'unique_code' => (int) ($inv['unique_code'] ?? 0), 'currency' => $inv['currency'],
             'months' => (int) $inv['months'], 'plan' => $plan, 'due_at' => $inv['due_at'], 'paid_at' => $inv['paid_at'], 'created_at' => $inv['created_at'],
             'proof_uploaded_at' => $inv['proof_uploaded_at'], 'pay_method' => $inv['pay_method'], 'review_note' => $inv['review_note'],
-            'qris' => $qris ? ['merchant' => Qris::validate($qris)['merchant']] : null,
+            'qris' => DanaPayment::eligible($inv) ? ['merchant' => 'QRIS DANA', 'auto' => true, 'valid_until' => $inv['dana_valid_until'] ?? null]
+                : ($qris ? ['merchant' => Qris::validate($qris)['merchant'], 'auto' => false] : null),
             'banks' => self::banks(), 'instructions' => (string) Settings::get('billing.manual_instructions'),
         ];
     }
@@ -227,27 +228,45 @@ final class ManualPayment
     /** Admin mengonfirmasi pembayaran: invoice lunas, paket aktif, tercatat di payment_events & audit. */
     public static function confirm(array $inv, array $admin, string $note): array
     {
+        return self::markPaid($inv, (int) $admin['id'], 'manual', $inv['invoice_number'], 'manual.confirmed', $inv['pay_method'], $note);
+    }
+
+    /**
+     * Tandai invoice lunas (atomik, sekali saja): aktifkan paket / tambah token / saldo, catat payment_events,
+     * audit, dan email pelanggan. Dipakai konfirmasi admin dan pembayaran otomatis (DANA).
+     * @throws ApiException 409 bila invoice sudah diproses.
+     */
+    public static function markPaid(array $inv, ?int $actorId, string $provider, string $eventId, string $eventType, ?string $method, string $note = '', array $payload = []): array
+    {
         $db = db_connect();
         $db->transStart();
-        $updated = $db->table('invoices')->where(['id' => $inv['id'], 'status' => 'open'])
-            ->update(['status' => 'paid', 'paid_at' => Util::now(), 'reviewed_by' => $admin['id'], 'reviewed_at' => Util::now(), 'review_note' => $note ?: null]);
+        $data = ['status' => 'paid', 'paid_at' => Util::now(), 'review_note' => $note ?: null];
+        if ($actorId) {
+            $data += ['reviewed_by' => $actorId, 'reviewed_at' => Util::now()];
+        }
+        if ($method) {
+            $data['pay_method'] = $method;
+        }
+        $updated = $db->table('invoices')->where(['id' => $inv['id'], 'status' => 'open'])->update($data);
         if (! $updated || ! $db->affectedRows()) {
             $db->transComplete();
             throw new ApiException('Invoice sudah diproses.', 409);
         }
+        $inv['pay_method'] = $method ?? $inv['pay_method'];
         $kind = $inv['kind'] ?? 'subscription';
         $period = match ($kind) {
-            'topup'  => ['balance_micros' => Credit::applyTopup($inv, (int) $admin['id'])],
-            'tokens' => ['tokens_balance' => TokenWallet::applyPurchase($inv, (int) $admin['id'])],
+            'topup'  => ['balance_micros' => Credit::applyTopup($inv, $actorId)],
+            'tokens' => ['tokens_balance' => TokenWallet::applyPurchase($inv, $actorId)],
             default  => Billing::activate((int) $inv['workspace_id'], (int) $inv['plan_id'], (int) $inv['months']),
         };
         $db->table('payment_events')->insert([
-            'provider' => 'manual', 'event_id' => $inv['invoice_number'], 'event_type' => 'manual.confirmed', 'status' => 'processed',
-            'payload' => json_encode(['invoice' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor'], 'method' => $inv['pay_method'], 'by' => (int) $admin['id'], 'note' => $note], JSON_UNESCAPED_UNICODE),
+            'provider' => $provider, 'event_id' => $eventId, 'event_type' => $eventType, 'status' => 'processed',
+            'payload' => json_encode(['invoice' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor'], 'method' => $inv['pay_method'], 'by' => $actorId, 'note' => $note] + $payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'received_at' => Util::now(),
         ]);
         $db->transComplete();
-        Audit::log((int) $admin['id'], 'billing.manual_confirm', 'workspace', (int) $inv['workspace_id'], ['invoice' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor']]);
+        Audit::log($actorId, $provider === 'manual' ? 'billing.manual_confirm' : 'billing.' . $provider . '_paid', 'workspace', (int) $inv['workspace_id'],
+            ['invoice' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor']]);
         self::notifyCustomer($inv, 'Pembayaran diterima — ' . $inv['invoice_number'],
             "Terima kasih! Pembayaran invoice {$inv['invoice_number']} sebesar Rp " . number_format((int) $inv['amount_minor'], 0, ',', '.') . " telah kami terima.\n\n"
             . match ($kind) {

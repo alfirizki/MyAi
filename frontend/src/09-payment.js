@@ -43,6 +43,10 @@ const PAY_STATE = {
   closed: ['Dibatalkan / kedaluwarsa', ''],
 };
 
+function payMethodLabel(m) {
+  return { qris: 'QRIS', qris_dana: 'QRIS DANA (otomatis)', transfer: 'Transfer' }[m] || m;
+}
+
 function invoiceState(r) {
   if (r.status === 'paid') return 'paid';
   if (r.status !== 'open') return 'closed';
@@ -76,24 +80,67 @@ function paymentDialog(inv, onChange) {
   const qrImg = h('img', { class: 'qris-img', alt: 'Kode QRIS untuk ' + fmtMoney(inv.amount_minor, inv.currency), width: 260, height: 260 });
   const qrBox = h('div', { class: 'qris-box' }, h('div', { class: 'qris-frame' }, qrImg, h('span', { class: 'qris-loading', text: 'Memuat QRIS…' })));
   let qrBlob = null;
+  const auto = !!inv.qris?.auto;
+  const qrUntil = h('small', { class: 'muted' });
+  let poll = null;
   const qrPane = inv.qris ? h('div', { class: 'pay-pane' },
     qrBox,
     h('div', { class: 'stack sm' },
       h('strong', { text: inv.qris.merchant || 'QRIS' }),
+      auto ? badge('Terverifikasi otomatis', 'success') : null,
       h('ol', { class: 'pay-steps' },
         h('li', { text: 'Buka DANA, GoPay, OVO, ShopeePay, atau m-banking.' }),
         h('li', { text: 'Pilih Scan / Bayar QRIS, lalu pindai kode ini.' }),
         h('li', { text: 'Nominal sudah terisi otomatis — periksa lalu bayar.' }),
-        h('li', { text: 'Simpan tangkapan layar bukti bayar dan unggah di bawah.' })),
-      btn('Unduh QRIS', { icon: 'download', class: 'sm ghost', onClick: () => { if (qrBlob) downloadBlob(qrBlob, 'qris-' + inv.invoice_number + '.png'); } }))) : null;
-  if (qrPane && inv.state === 'awaiting_payment') {
+        auto ? h('li', { text: 'Selesai. Halaman ini otomatis berubah menjadi Lunas — tidak perlu unggah bukti.' }) : h('li', { text: 'Simpan tangkapan layar bukti bayar dan unggah di bawah.' })),
+      auto ? qrUntil : null,
+      h('div', { class: 'row wrap' },
+        btn('Unduh QRIS', { icon: 'download', class: 'sm ghost', onClick: () => { if (qrBlob) downloadBlob(qrBlob, 'qris-' + inv.invoice_number + '.png'); } }),
+        auto ? btn('Saya sudah bayar', { icon: 'rotate', class: 'sm ghost', onClick: () => checkPaid(true) }) : null))) : null;
+  let loadingQr = false;
+  function loadQr() {
+    if (loadingQr) return;
+    loadingQr = true;
+    qrBox.classList.remove('is-ready');
     apiBlob('billing_qris', { invoice_number: inv.invoice_number }).then((r) => r.blob()).then((blob) => {
       qrBlob = blob;
       const url = URL.createObjectURL(blob);
       urls.push(url);
       qrImg.src = url;
       qrBox.classList.add('is-ready');
-    }).catch((error) => { qrBox.replaceChildren(callout('danger', 'circle-exclamation', 'QRIS gagal dimuat', error.message)); });
+      if (auto) checkPaid(false);
+    }).catch((error) => {
+      if (/lunas/i.test(error.message)) { checkPaid(true); return; }
+      qrBox.replaceChildren(callout('danger', 'circle-exclamation', 'QRIS gagal dimuat', error.message));
+    }).finally(() => { loadingQr = false; });
+  }
+  /** QRIS DANA: cek status berkala sampai lunas; QR yang kedaluwarsa dimuat ulang. */
+  let checking = false;
+  async function checkPaid(manual) {
+    if (checking) return;
+    checking = true;
+    try {
+      const { invoice } = await api('billing_invoice', { invoice_number: inv.invoice_number });
+      if (invoice.state === 'paid') {
+        clearInterval(poll);
+        toast('Pembayaran QRIS diterima. Terima kasih!', 'success');
+        modal.close();
+        onChange?.(invoice);
+        paymentDialog(invoice, onChange);
+        return;
+      }
+      if (invoice.state !== 'awaiting_payment') { clearInterval(poll); modal.close(); onChange?.(invoice); return; }
+      const until = invoice.qris?.valid_until;
+      if (until) qrUntil.textContent = 'Kode QR berlaku hingga ' + fmtDate(until);
+      if (until && Date.parse(until.replace(' ', 'T') + 'Z') < Date.now() + 30000) loadQr();
+      if (manual) toast('Pembayaran belum diterima. Jika sudah bayar, tunggu sebentar lalu coba lagi.', 'info');
+    } catch (error) {
+      if (manual) toast(error.message, 'danger');
+    } finally { checking = false; }
+  }
+  if (qrPane && inv.state === 'awaiting_payment') {
+    loadQr();
+    if (auto) poll = setInterval(() => { if (!document.hidden) checkPaid(false); }, 5000);
   } else if (qrPane) qrBox.replaceChildren(h('p', { class: 'muted', text: 'QRIS hanya ditampilkan untuk invoice yang belum dibayar.' }));
 
   /* --- transfer bank */
@@ -114,8 +161,9 @@ function paymentDialog(inv, onChange) {
   /* --- unggah bukti */
   let methodSel = null;
   let uploadCard = null;
-  if (inv.state === 'awaiting_payment') {
-    methodSel = selectEl([...(qrPane ? [['qris', 'QRIS']] : []), ...(bankPane ? [['transfer', 'Transfer bank']] : [])], method);
+  const proofMethods = [...(qrPane && !auto ? [['qris', 'QRIS']] : []), ...(bankPane ? [['transfer', 'Transfer bank']] : [])];
+  if (inv.state === 'awaiting_payment' && proofMethods.length) {
+    methodSel = selectEl(proofMethods, proofMethods.some(([k]) => k === method) ? method : proofMethods[0][0]);
     const fileInp = input('file', { accept: 'image/jpeg,image/png,image/webp,application/pdf', 'aria-label': 'File bukti bayar' });
     const note = input('text', { maxLength: 255, placeholder: 'mis. dibayar dari DANA a.n. Budi' });
     const send = btn('Kirim bukti bayar', { icon: 'paper-plane', class: 'primary', onClick: async () => {
@@ -128,7 +176,7 @@ function paymentDialog(inv, onChange) {
       onChange?.(result.invoice);
     } });
     uploadCard = h('div', { class: 'pay-upload stack' },
-      h('h3', { text: 'Sudah bayar? Unggah bukti' }),
+      h('h3', { text: auto ? 'Sudah transfer bank? Unggah bukti' : 'Sudah bayar? Unggah bukti' }),
       h('div', { class: 'settings-grid' }, field('Metode', methodSel), field('Catatan (opsional)', note), h('div', { class: 'span-2' }, field('Bukti bayar (JPG/PNG/PDF, maks. 5 MB)', fileInp))),
       h('div', { class: 'form-actions' }, send));
   }
@@ -153,7 +201,7 @@ function paymentDialog(inv, onChange) {
   actions.push({ label: 'Tutup', class: 'ghost' });
   const modal = openModal({
     title: 'Invoice ' + inv.invoice_number, desc: 'Bayar via QRIS (DANA & e-wallet lain) atau transfer bank.', icon: 'qrcode', wide: true, body, actions,
-    onClose: () => urls.forEach((url) => URL.revokeObjectURL(url)),
+    onClose: () => { clearInterval(poll); urls.forEach((url) => URL.revokeObjectURL(url)); },
   });
   return modal;
 }
@@ -180,7 +228,7 @@ async function adminPayments(ctx) {
     const url = URL.createObjectURL(blob);
     const pdf = blob.type === 'application/pdf';
     openModal({
-      title: 'Bukti bayar ' + r.invoice_number, desc: (r.customer || '') + ' · ' + fmtMoney(r.amount_minor, r.currency) + (r.pay_method ? ' · ' + (r.pay_method === 'qris' ? 'QRIS' : 'Transfer') : ''),
+      title: 'Bukti bayar ' + r.invoice_number, desc: (r.customer || '') + ' · ' + fmtMoney(r.amount_minor, r.currency) + (r.pay_method ? ' · ' + payMethodLabel(r.pay_method) : ''),
       icon: 'receipt', wide: true,
       body: h('div', { class: 'stack' },
         r.payer_note ? callout('info', 'comment', 'Catatan pelanggan', r.payer_note) : null,
@@ -224,7 +272,7 @@ async function adminPayments(ctx) {
       { label: 'Invoice', render: (r) => h('div', { class: 'stack xs' }, h('code', { class: 'mono', text: r.invoice_number }), h('small', { class: 'muted', text: r.customer || '—' })) },
       { label: 'Workspace · paket', render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: r.workspace }), h('small', { class: 'muted', text: orderLabel(r) }), r.voucher ? h('small', { class: 'muted voucher-note' }, icon('ticket'), ' ' + r.voucher + ' · −' + fmtMoney(r.discount_minor || 0)) : null) },
       { label: 'Jumlah', num: true, render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: fmtMoney(r.amount_minor, r.currency) }), r.unique_code ? h('small', { class: 'muted', text: 'kode unik ' + r.unique_code }) : null) },
-      { label: 'Metode', render: (r) => r.pay_method ? badge(r.pay_method === 'qris' ? 'QRIS' : 'Transfer', 'accent', true) : '—' },
+      { label: 'Metode', render: (r) => r.pay_method ? badge(payMethodLabel(r.pay_method), r.pay_method === 'qris_dana' ? 'success' : 'accent', true) : '—' },
       { label: 'Status', render: (r) => { const [label, tone] = PAY_STATE[invoiceState(r)]; return h('div', { class: 'stack xs' }, badge(label, tone), r.proof_uploaded_at ? h('small', { class: 'muted', text: 'bukti ' + relTime(r.proof_uploaded_at) }) : r.review_note ? h('small', { class: 'muted', text: 'ditolak: ' + r.review_note }) : null); } },
       { label: '', render: (r) => h('div', { class: 'row end' },
         r.proof_mime ? btn('Bukti', { icon: 'eye', class: 'sm ghost', onClick: () => viewProof(r) }) : null,

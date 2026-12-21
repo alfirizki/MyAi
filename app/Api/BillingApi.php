@@ -135,6 +135,7 @@ class BillingApi extends BaseApi
                 log_message('warning', '[midtrans] cek status gagal: {e}', ['e' => $e->getMessage()]);
             }
         }
+        $inv = \App\Libraries\DanaPayment::sync($inv);
 
         return ['invoice' => ['invoice_number' => $inv['invoice_number'], 'status' => $inv['status'], 'amount_minor' => (int) $inv['amount_minor'], 'currency' => $inv['currency'], 'paid_at' => $inv['paid_at']]];
     }
@@ -154,18 +155,33 @@ class BillingApi extends BaseApi
 
     public function invoiceDetail(): array
     {
-        return ['invoice' => ManualPayment::view($this->ownInvoice($this->str('invoice_number', 60)))];
+        return ['invoice' => ManualPayment::view(\App\Libraries\DanaPayment::sync($this->ownInvoice($this->str('invoice_number', 60))))];
     }
 
-    /** Gambar QRIS dinamis (nominal sudah terisi) untuk invoice manual yang belum dibayar. */
+    /**
+     * Gambar QRIS untuk invoice manual yang belum dibayar: QRIS DANA otomatis (order API) bila aktif,
+     * selain itu QRIS statis dengan nominal terisi (verifikasi lewat bukti bayar).
+     */
     public function invoiceQris(): ResponseInterface
     {
         $inv = $this->ownInvoice($this->str('invoice_number', 60));
-        $static = ManualPayment::qrisPayload();
-        if ($inv['gateway'] !== 'manual' || $inv['status'] !== 'open' || ! $static) {
+        if ($inv['gateway'] !== 'manual' || $inv['status'] !== 'open') {
             throw new ApiException('QRIS tidak tersedia untuk invoice ini.', 404);
         }
-        $png = Qris::png(Qris::withAmount($static, (int) $inv['amount_minor']));
+        if (\App\Libraries\DanaPayment::eligible($inv)) {
+            RateLimiter::limit('dana_qr', (string) $inv['id'], 30, 600);
+            $qr = \App\Libraries\DanaPayment::qr($inv);
+            if ($qr === null) {
+                throw new ApiException('Invoice ini sudah lunas.', 409);
+            }
+            $png = Qris::png($qr);
+        } else {
+            $static = ManualPayment::qrisPayload();
+            if (! $static) {
+                throw new ApiException('QRIS tidak tersedia untuk invoice ini.', 404);
+            }
+            $png = Qris::png(Qris::withAmount($static, (int) $inv['amount_minor']));
+        }
 
         return service('response')->setHeader('Content-Type', 'image/png')->setHeader('Cache-Control', 'private, no-store')
             ->setHeader('Content-Disposition', 'inline; filename="qris-' . $inv['invoice_number'] . '.png"')->setBody($png);
@@ -235,7 +251,12 @@ class BillingApi extends BaseApi
         if ($inv['status'] !== 'open' || $inv['proof_uploaded_at'] !== null) {
             throw new ApiException('Invoice tidak dapat dibatalkan (sudah dibayar atau sedang diverifikasi).', 409);
         }
-        $this->db->table('invoices')->where('id', $inv['id'])->update(['status' => 'void']);
+        $inv = \App\Libraries\DanaPayment::sync($inv, true);
+        if ($inv['status'] !== 'open') {
+            throw new ApiException('Invoice sudah dibayar dan tidak dapat dibatalkan.', 409);
+        }
+        $this->db->table('invoices')->where(['id' => $inv['id'], 'status' => 'open'])->update(['status' => 'void', 'dana_qr' => null]);
+        \App\Libraries\DanaPayment::cancelFor($inv);
         Audit::log((int) $user['id'], 'billing.invoice_cancel', 'workspace', (int) $inv['workspace_id'], ['invoice' => $inv['invoice_number']]);
 
         return ['ok' => true];

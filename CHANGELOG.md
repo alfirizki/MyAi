@@ -4,6 +4,16 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.13.0] - 2026-12-22
+
+- **QRIS otomatis lewat API DANA**: setiap invoice mendapat QRIS dinamis dari DANA Payment Gateway, lalu lunas otomatis tanpa unggah bukti. Paket aktif, dan token atau saldo masuk seketika.
+  - Verifikasi pembayaran lewat notifikasi DANA (`/v1.0/debit/notify`, tanda tangan RSA), pengecekan status dari halaman invoice, dan cron `chatai:alert`.
+  - QR kedaluwarsa dibuat ulang otomatis. Order DANA ikut dibatalkan saat invoice dibatalkan.
+  - Pembayaran dengan nominal berbeda atau untuk invoice yang sudah ditutup dikirim ke kanal alert untuk diperiksa admin.
+- Pengaturan sistem → **QRIS otomatis (API DANA)**: kredensial, tombol **Buat pasangan kunci** RSA, URL notifikasi siap salin, dan **Uji koneksi DANA**.
+- Transfer bank (mis. **BCA**) tetap tersedia berdampingan, dengan bukti bayar dan konfirmasi admin. Daftar pembayaran admin menandai metode **QRIS DANA (otomatis)**.
+- Perintah `php spark chatai:dana-check` dan panduan `docs/DANA.md`.
+
 ## [1.12.2] - 2026-12-21
 
 - SearXNG: kolom **Login SearXNG** (Basic Auth `user:sandi`) agar instance SearXNG milik sendiri bisa dikunci dan tidak dipakai orang lain.

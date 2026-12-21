@@ -23,7 +23,7 @@ class OpsApi extends BaseApi
         $this->user();
 
         return ['settings' => Settings::forAdmin(), 'mail' => Mailer::status() + ['source' => Mailer::config()['source']],
-            'notify_url_midtrans' => rtrim(base_url(), '/') . '/webhooks/midtrans', 'google_redirect_uri' => \App\Libraries\GoogleAuth::redirectUri(), 'restore_test_database' => config(ChatAI::class)->restoreTestDatabase];
+            'notify_url_midtrans' => rtrim(base_url(), '/') . '/webhooks/midtrans', 'notify_url_dana' => \App\Libraries\Dana::notifyUrl(), 'google_redirect_uri' => \App\Libraries\GoogleAuth::redirectUri(), 'restore_test_database' => config(ChatAI::class)->restoreTestDatabase];
     }
 
     /** Uji mesin pencari dari Pengaturan sistem (satu mesin, tanpa cadangan). */
@@ -37,6 +37,43 @@ class OpsApi extends BaseApi
 
         return ['provider' => $provider, 'label' => \App\Libraries\Research::LABELS[$provider] ?? $provider, 'query' => $query,
             'count' => count($sources), 'ms' => (int) round((microtime(true) - $start) * 1000), 'sources' => array_slice($sources, 0, 5)];
+    }
+
+    /** Buat pasangan kunci RSA merchant untuk DANA: privat disimpan terenkripsi, publik untuk diunggah ke dashboard DANA. */
+    public function danaKeygen(): array
+    {
+        $admin = $this->user();
+        if (Settings::get('billing.dana_private_key') !== '' && ! $this->bool('replace')) {
+            throw new ApiException('Kunci privat DANA sudah ada. Membuat kunci baru mengharuskan Anda mengunggah ulang kunci publik ke dashboard DANA.', 409, ['field' => 'replace']);
+        }
+        [$private, $public] = \App\Libraries\Dana::generateKeyPair();
+        Settings::set('billing.dana_private_key', $private, (int) $admin['id']);
+        Settings::set('billing.dana_merchant_public_key', $public, (int) $admin['id']);
+        Audit::log((int) $admin['id'], 'billing.dana_keygen', 'settings', null, []);
+
+        return ['ok' => true, 'public_key' => $public, 'settings' => Settings::forAdmin()];
+    }
+
+    /**
+     * Uji koneksi & tanda tangan ke DANA tanpa membuat transaksi: cek status referensi yang tidak ada.
+     * "Transaksi tidak ditemukan" berarti kunci, Client ID, dan Merchant ID diterima DANA.
+     */
+    public function danaTest(): array
+    {
+        $admin = $this->user();
+        RateLimiter::limit('dana_test', (string) $admin['id'], 10, 600);
+        if (! \App\Libraries\Dana::configured()) {
+            throw new ApiException('Lengkapi dan simpan dulu: aktifkan QRIS DANA, Merchant ID, Client ID, Shop ID, dan kunci privat.', 422);
+        }
+        $start = microtime(true);
+        $res = \App\Libraries\Dana::call(\App\Libraries\Dana::PATH_QUERY, [
+            'originalPartnerReferenceNo' => 'TEST-' . strtoupper(Util::token(4)), 'serviceCode' => '54', 'merchantId' => (string) Settings::get('billing.dana_merchant_id'),
+        ]);
+        $code = (string) ($res['responseCode'] ?? '');
+        $ok = $code === '2005500' || str_starts_with($code, '404');
+
+        return ['ok' => $ok, 'code' => $code, 'message' => mb_substr((string) ($res['responseMessage'] ?? ''), 0, 200),
+            'env' => Settings::get('billing.dana_env'), 'ms' => (int) round((microtime(true) - $start) * 1000)];
     }
 
     public function settingsSave(): array
@@ -73,6 +110,15 @@ class OpsApi extends BaseApi
             }
             if ($key === 'billing.bank_accounts' && trim((string) $value) !== '' && ! (function ($v) { foreach (preg_split('/\R/', $v) as $l) { if (trim($l) !== '' && count(array_filter(array_map('trim', explode('|', $l)))) < 2) { return false; } } return true; })((string) $value)) {
                 throw new ApiException('Format rekening: Bank | Nomor | Atas nama (satu rekening per baris).', 422);
+            }
+            if ($key === 'billing.dana_private_key' && trim((string) $value) !== '' && openssl_pkey_get_private(\App\Libraries\Dana::pem((string) $value, 'PRIVATE')) === false) {
+                throw new ApiException('Kunci privat DANA tidak valid (format PEM RSA).', 422);
+            }
+            if (in_array($key, ['billing.dana_public_key', 'billing.dana_merchant_public_key'], true) && trim((string) $value) !== '' && openssl_pkey_get_public(\App\Libraries\Dana::pem((string) $value, 'PUBLIC')) === false) {
+                throw new ApiException(Settings::SCHEMA[$key][0] . ' tidak valid (format PEM RSA).', 422);
+            }
+            if (in_array($key, ['billing.dana_merchant_id', 'billing.dana_client_id', 'billing.dana_store_id', 'billing.dana_mcc'], true) && (string) $value !== '' && ! preg_match('/^[A-Za-z0-9_-]{1,64}$/', trim((string) $value))) {
+                throw new ApiException(Settings::SCHEMA[$key][0] . ' hanya boleh huruf, angka, - dan _.', 422);
             }
             if (in_array($key, ['mail.from_email', 'alerts.email', 'app.support_email'], true) && (string) $value !== '' && ! Util::validEmail((string) $value)) {
                 throw new ApiException(Settings::SCHEMA[$key][0] . ' tidak valid.', 422);

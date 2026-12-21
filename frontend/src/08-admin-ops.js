@@ -113,6 +113,41 @@ async function adminSystem(ctx) {
     h('div', { class: 'row wrap' }, qrisFile, qrisBtn, current ? badge('QRIS tersimpan', 'success') : badge('QRIS belum diisi', '')),
     qrisInfo);
 
+  // QRIS otomatis DANA: URL notifikasi, buat kunci RSA, uji koneksi.
+  const danaNotify = data.notify_url_dana;
+  const danaOut = h('div', { class: 'stack' });
+  const showPublic = (pem) => danaOut.replaceChildren(callout('success', 'key', 'Kunci publik merchant', 'Unggah kunci ini di dashboard DANA (Developer → Merchant Public Key), lalu klik Simpan bila ada perubahan lain.'),
+    h('pre', { class: 'mono key-pem', text: pem }), btn('Salin kunci publik', { icon: 'copy', class: 'sm', onClick: () => copyText(pem, 'Kunci publik disalin.') }));
+  const keygenBtn = btn('Buat pasangan kunci', { icon: 'key', onClick: async () => {
+    const has = byKey.get('billing.dana_private_key')?.has_value;
+    if (has && !(await confirmDialog({ title: 'Ganti kunci DANA?', text: 'Kunci lama tidak berlaku lagi. Anda harus mengunggah kunci publik baru ke dashboard DANA sebelum QRIS bisa dibuat lagi.', confirmLabel: 'Buat kunci baru', danger: true }))) return;
+    const r = await api('admin_dana_keygen', { replace: has ? 1 : 0 });
+    const c = controls.get('billing.dana_merchant_public_key');
+    if (c) c.node.value = r.public_key;
+    const priv = byKey.get('billing.dana_private_key');
+    if (priv) priv.has_value = true;
+    showPublic(r.public_key);
+    toast('Kunci DANA dibuat. Kunci privat tersimpan terenkripsi.', 'success');
+  } });
+  const danaTestBtn = btn('Uji koneksi DANA', { icon: 'plug', onClick: async () => {
+    danaOut.replaceChildren(h('small', { class: 'muted', text: 'Menghubungi DANA…' }));
+    try {
+      const r = await api('admin_dana_test');
+      danaOut.replaceChildren(callout(r.ok ? 'success' : 'danger', r.ok ? 'circle-check' : 'circle-xmark',
+        (r.ok ? 'Terhubung ke DANA ' : 'DANA menolak permintaan ') + '(' + r.env + ', ' + r.ms + ' ms)',
+        r.ok ? 'Tanda tangan, Client ID, dan Merchant ID diterima. QRIS otomatis siap dipakai.' : (r.message || 'Tanpa pesan') + ' — kode ' + r.code + '. Periksa Client ID, Merchant ID, dan kunci publik yang diunggah ke DANA.'));
+    } catch (error) {
+      danaOut.replaceChildren(callout('danger', 'circle-xmark', 'Uji gagal', error.message));
+    }
+  } });
+  const danaPub = byKey.get('billing.dana_merchant_public_key')?.value;
+  const danaExtra = h('div', { class: 'stack' },
+    callout('info', 'circle-info', 'Cara kerja', 'Setiap invoice mendapat QRIS dinamis dari API DANA dengan nominal pas. Pelanggan membayar dari aplikasi apa saja yang mendukung QRIS, DANA mengirim notifikasi, dan invoice langsung lunas — tanpa unggah bukti. Transfer bank (mis. BCA) tetap memakai bukti bayar. Panduan lengkap: docs/DANA.md.'),
+    h('small', { class: 'muted', text: 'URL notifikasi (Finish Notify) — isi di dashboard DANA:' }),
+    h('div', { class: 'copy-field' }, h('code', { text: danaNotify }), btn('Salin', { icon: 'copy', class: 'sm', onClick: () => copyText(danaNotify, 'URL notifikasi disalin.') })),
+    h('div', { class: 'row wrap' }, keygenBtn, danaTestBtn, danaPub ? btn('Lihat kunci publik', { icon: 'eye', class: 'ghost', onClick: () => showPublic(danaPub) }) : null),
+    danaOut);
+
   const googleUri = data.google_redirect_uri;
   const googleExtra = h('div', { class: 'stack' },
     callout('info', 'circle-info', 'Cara mengaktifkan', 'Google Cloud Console → APIs & Services → Credentials → Create credentials → OAuth client ID (Web application). Tambahkan Authorized redirect URI di bawah, lalu salin Client ID & Secret ke sini. Isi juga OAuth consent screen (nama aplikasi, email dukungan, domain).'),
@@ -162,10 +197,17 @@ async function adminSystem(ctx) {
       ['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
     section('Login Google', 'Tombol "Masuk dengan Google" tampil di halaman masuk & daftar setelah Client ID dan Secret diisi.', [['auth.google_client_id', { span: true, placeholder: '1234567890-abc.apps.googleusercontent.com' }], ['auth.google_client_secret', { span: true }]], googleExtra),
     section('Email (SMTP)', 'Menimpa konfigurasi .env bila diisi. Password disimpan terenkripsi.', ['mail.host', 'mail.port', ['mail.crypto', { labels: { tls: 'STARTTLS (587)', ssl: 'SSL/TLS (465)', '': 'Tanpa enkripsi' } }], 'mail.user', 'mail.pass', 'mail.from_email', 'mail.from_name'], mailExtra),
-    section('Pembayaran', 'QRIS DANA dan transfer bank dengan verifikasi bukti bayar oleh admin.', [
+    section('QRIS otomatis (API DANA)', 'Pembayaran QRIS terverifikasi otomatis lewat DANA Payment Gateway. Butuh akun DANA Bisnis yang sudah terdaftar sebagai merchant API. Metode pembayaran harus "Manual".', [
+      'billing.dana_enabled', ['billing.dana_env', { labels: { sandbox: 'Sandbox (uji coba)', production: 'Produksi' } }],
+      'billing.dana_merchant_id', 'billing.dana_client_id', 'billing.dana_store_id', ['billing.dana_mcc', { hint: 'Diberikan DANA saat onboarding.' }],
+      ['billing.dana_qr_minutes', { hint: '5–1440 menit. QR kedaluwarsa dibuat ulang otomatis.' }],
+      ['billing.dana_private_key', { span: true, hint: 'Klik "Buat pasangan kunci" atau tempel kunci privat PEM milik Anda.' }],
+      ['billing.dana_merchant_public_key', { span: true, rows: 3, hint: 'Pasangan dari kunci privat; unggah ke dashboard DANA.' }],
+      ['billing.dana_public_key', { span: true, rows: 3, placeholder: '-----BEGIN PUBLIC KEY-----', hint: 'Salin dari dashboard DANA. Wajib untuk menerima notifikasi pembayaran.' }]], danaExtra),
+    section('Pembayaran', 'QRIS statis dan transfer bank (mis. BCA) dengan verifikasi bukti bayar oleh admin.', [
       ['billing.gateway', { labels: { manual: 'Manual — QRIS & transfer bank', midtrans: 'Midtrans (otomatis)', none: 'Nonaktif' } }], 'billing.yearly_discount_pct',
       ['billing.qris_payload', { span: true, rows: 3, placeholder: '000201010211…6304XXXX' }],
-      ['billing.bank_accounts', { span: true, rows: 3, placeholder: 'BCA | 1234567890 | PT Nama Usaha' }],
+      ['billing.bank_accounts', { span: true, rows: 3, placeholder: 'BCA | 1234567890 | PT Nama Usaha', hint: 'Transfer manual ke BCA: satu baris "BCA | nomor rekening | atas nama". Bisa tambah bank lain di baris berikutnya.' }],
       'billing.unique_code', 'billing.payment_hours',
       ['billing.manual_instructions', { span: true, rows: 2, placeholder: 'mis. Verifikasi pukul 08.00–21.00 WIB.' }]], manualExtra),
     section('Kwitansi & pengingat', 'Kwitansi PDF bisa diunduh pelanggan untuk setiap invoice lunas. Pengingat dikirim lewat email (SMTP) oleh cron harian chatai:retention.', [

@@ -185,7 +185,11 @@ Urutan restore: verifikasi sha256, aktifkan maintenance (API membalas 503 kecual
 
 Akun baru dari Google tidak punya kata sandi; pengguna dapat membuatnya di **Akun → Keamanan** (dibutuhkan untuk 2FA, ekspor, dan hapus akun). Bila registrasi publik ditutup, hanya email yang sudah terdaftar yang bisa masuk dengan Google.
 
-### Pembayaran QRIS DANA & transfer bank (default)
+### QRIS otomatis lewat API DANA (disarankan)
+
+Bila Anda sudah terdaftar sebagai merchant API **DANA Payment Gateway**, aktifkan **Pengaturan sistem → QRIS otomatis (API DANA)**. Setiap invoice lalu mendapat QRIS dinamis dari DANA, dan pembayaran terverifikasi otomatis lewat notifikasi DANA (`POST /v1.0/debit/notify`), pengecekan status dari halaman invoice, dan cron `chatai:alert`. Transfer bank BCA tetap tersedia dengan bukti bayar. Langkah pendaftaran, kunci RSA, dan uji coba ada di [`docs/DANA.md`](docs/DANA.md).
+
+### Pembayaran QRIS statis & transfer bank (BCA)
 
 1. Di aplikasi **DANA**: buka QRIS merchant Anda (DANA Bisnis / QRIS Saya) lalu simpan gambar QR-nya. QRIS merchant lain (GoPay Merchant, bank, dsb.) juga bisa — yang penting **QRIS statis** (tanpa nominal).
 2. **Dashboard → Pengaturan sistem → Pembayaran**: metode = *Manual*, klik **Unggah gambar QRIS DANA** (server membaca isi QR dan memvalidasi checksum), isi rekening bank (`Bank | Nomor | Atas nama`, satu per baris), atur kode unik dan batas waktu, lalu **Simpan**.
@@ -194,7 +198,7 @@ Akun baru dari Google tidak punya kata sandi; pengguna dapat membuatnya di **Aku
 
 Bukti bayar disimpan privat di `writable/payments/` dan hanya bisa dibuka admin. Invoice yang belum dibayar dibatalkan otomatis oleh `chatai:retention` setelah batas waktu; invoice yang sedang diverifikasi tidak ikut dibatalkan.
 
-> Catatan: QRIS dinamis di sini dibuat dari QRIS statis Anda, jadi dana masuk ke akun merchant Anda sendiri dan **pencocokan tetap manual** (tidak ada notifikasi otomatis dari DANA). Untuk konfirmasi otomatis gunakan payment gateway resmi (mis. Midtrans di bawah).
+> Catatan: QRIS di sini dibuat dari QRIS statis Anda, jadi dana masuk ke akun merchant Anda sendiri dan **pencocokan tetap manual**. Untuk konfirmasi otomatis gunakan **QRIS otomatis lewat API DANA** di atas (atau Midtrans).
 
 ### Pembayaran Midtrans (opsional)
 
@@ -348,7 +352,9 @@ Di MariaDB 10.11 + PHP 8.3, dengan provider tiruan (`tools/mock-provider.php`, m
 - **Audit log:** DELETE ditolak oleh trigger.
 - **UI (Playwright):** pemilih model, stop, buat ulang, edit, umpan balik, failover, tombol gulir, ekspor, pencarian; alur bayar QRIS/transfer lengkap (pengaturan → invoice → unggah bukti → verifikasi admin → lunas) di desktop dan mobile; landing page (desktop & mobile), `/masuk`, `/daftar`, tautan reset dari email, skill otomatis (tanpa tombol skill/format, badge skill terdeteksi), streaming, pratinjau HTML/PPTX/gambar/lampiran, riwayat dengan badge skill, pengaturan sistem, skill admin, verifikasi, billing, workspace; ditambah 26 langkah UI lama. **0 error konsol dan 0 pelanggaran CSP.**
 
-Belum bisa diuji dari lingkungan pengembangan: pembayaran QRIS sungguhan dari aplikasi DANA (uji di produksi dengan nominal kecil), transaksi Midtrans sandbox sungguhan dan mesin pencari riset sungguhan (keduanya butuh kunci dan akses jaringan publik). Lakukan di staging.
+QRIS otomatis DANA diuji dengan tanda tangan RSA asli (kunci dibuat saat tes) dan respons DANA tiruan: pembuatan order, QR kedaluwarsa, polling, notifikasi bertanda tangan (palsu ditolak, diproses sekali), dan nominal tidak cocok (`tests/app/DanaTest.php`).
+
+Belum bisa diuji dari lingkungan pengembangan: koneksi ke sandbox/produksi DANA sungguhan (butuh kredensial merchant), pembayaran QRIS sungguhan dari aplikasi DANA (uji di produksi dengan nominal kecil), transaksi Midtrans sandbox sungguhan dan mesin pencari riset sungguhan (keduanya butuh kunci dan akses jaringan publik). Lakukan di staging.
 
 ## Belum termasuk
 

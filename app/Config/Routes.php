@@ -22,4 +22,6 @@ $routes->post('v1/chat/completions', 'V1::chatCompletions');
 $routes->options('v1/(:any)', 'V1::options');
 $routes->match(['GET', 'POST'], 'v1/(:any)', 'V1::notFound');
 $routes->post('webhooks/midtrans', 'Webhook::midtrans');
+// Finish Notify DANA (QRIS otomatis), diverifikasi dengan kunci publik DANA.
+$routes->post('v1.0/debit/notify', 'DanaNotify::index');
 $routes->get('preview/doc/(:num)', 'Preview::doc/$1');

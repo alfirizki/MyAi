@@ -37,6 +37,7 @@ Isi migrasi baru:
 - `000015`: Toko: tabel `token_packs` (3 paket token bawaan), `token_grants` (saldo token per workspace + masa berlaku), `invoices.kind` bertambah `tokens` beserta kolom `token_pack_id`/`tokens`, dan `token_usage.pack_tokens`. Tanpa pembelian, perilaku kuota tidak berubah.
 - `000016`: tabel `vouchers` dan `reminders_sent`, kolom `invoices.voucher_id` & `discount_minor`. Seeder kini juga mengisi fitur paket `api_access` (sebelumnya hanya lewat migrasi 000013).
 - `000017`: fitur paket `model_choice` (**Pilih model AI**): Free nonaktif, Pro & Business aktif. Setelah update, anggota workspace Free memakai model otomatis pilihan admin. Ubah per paket di Dashboard → Billing.
+- `000018`: kolom QRIS DANA di `invoices` (`dana_partner_ref`, `dana_reference_no`, `dana_qr`, `dana_valid_until`, `dana_checked_at`). Tidak mengubah perilaku sampai QRIS otomatis DANA diaktifkan.
 - `000010`: umpan balik jawaban, opsi model (dapat dipilih pengguna, urutan cadangan), dan kolom pembayaran manual di invoice (kode unik, bukti bayar, verifikasi).
 
 Seeder aman dijalankan ulang: ia hanya melengkapi data yang belum ada.
@@ -48,6 +49,8 @@ Catatan versi 1.11.0:
 - Paket tanpa **Akses API** kini juga tidak bisa membuat API key pada mode bayar per token.
 
 Catatan versi 1.12.0: tidak ada migrasi. Pengaturan riset lama tetap berlaku (kunci Brave lama di "API key Tavily" tetap dipakai bila mesin utama Brave). Atur mesin cadangan, mis. Wikipedia, di **Pengaturan sistem → Riset web**, lalu klik **Uji pencarian**.
+
+Catatan versi 1.13.0: jalankan `php spark migrate --all` (migrasi `000018`). Untuk QRIS otomatis, ikuti [`docs/DANA.md`](docs/DANA.md); tanpa itu alur QRIS statis & transfer bank tetap sama. Cron `chatai:alert` (tiap 5 menit) kini juga mengecek status invoice QRIS DANA, jadi tidak perlu cron baru. Pastikan `POST /v1.0/debit/notify` tidak diblokir firewall/WAF.
 
 ### Merilis versi baru
 

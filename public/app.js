@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-21T08:33:51Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-21T09:42:38Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -3537,6 +3537,41 @@ async function adminSystem(ctx) {
     h('div', { class: 'row wrap' }, qrisFile, qrisBtn, current ? badge('QRIS tersimpan', 'success') : badge('QRIS belum diisi', '')),
     qrisInfo);
 
+  // QRIS otomatis DANA: URL notifikasi, buat kunci RSA, uji koneksi.
+  const danaNotify = data.notify_url_dana;
+  const danaOut = h('div', { class: 'stack' });
+  const showPublic = (pem) => danaOut.replaceChildren(callout('success', 'key', 'Kunci publik merchant', 'Unggah kunci ini di dashboard DANA (Developer → Merchant Public Key), lalu klik Simpan bila ada perubahan lain.'),
+    h('pre', { class: 'mono key-pem', text: pem }), btn('Salin kunci publik', { icon: 'copy', class: 'sm', onClick: () => copyText(pem, 'Kunci publik disalin.') }));
+  const keygenBtn = btn('Buat pasangan kunci', { icon: 'key', onClick: async () => {
+    const has = byKey.get('billing.dana_private_key')?.has_value;
+    if (has && !(await confirmDialog({ title: 'Ganti kunci DANA?', text: 'Kunci lama tidak berlaku lagi. Anda harus mengunggah kunci publik baru ke dashboard DANA sebelum QRIS bisa dibuat lagi.', confirmLabel: 'Buat kunci baru', danger: true }))) return;
+    const r = await api('admin_dana_keygen', { replace: has ? 1 : 0 });
+    const c = controls.get('billing.dana_merchant_public_key');
+    if (c) c.node.value = r.public_key;
+    const priv = byKey.get('billing.dana_private_key');
+    if (priv) priv.has_value = true;
+    showPublic(r.public_key);
+    toast('Kunci DANA dibuat. Kunci privat tersimpan terenkripsi.', 'success');
+  } });
+  const danaTestBtn = btn('Uji koneksi DANA', { icon: 'plug', onClick: async () => {
+    danaOut.replaceChildren(h('small', { class: 'muted', text: 'Menghubungi DANA…' }));
+    try {
+      const r = await api('admin_dana_test');
+      danaOut.replaceChildren(callout(r.ok ? 'success' : 'danger', r.ok ? 'circle-check' : 'circle-xmark',
+        (r.ok ? 'Terhubung ke DANA ' : 'DANA menolak permintaan ') + '(' + r.env + ', ' + r.ms + ' ms)',
+        r.ok ? 'Tanda tangan, Client ID, dan Merchant ID diterima. QRIS otomatis siap dipakai.' : (r.message || 'Tanpa pesan') + ' — kode ' + r.code + '. Periksa Client ID, Merchant ID, dan kunci publik yang diunggah ke DANA.'));
+    } catch (error) {
+      danaOut.replaceChildren(callout('danger', 'circle-xmark', 'Uji gagal', error.message));
+    }
+  } });
+  const danaPub = byKey.get('billing.dana_merchant_public_key')?.value;
+  const danaExtra = h('div', { class: 'stack' },
+    callout('info', 'circle-info', 'Cara kerja', 'Setiap invoice mendapat QRIS dinamis dari API DANA dengan nominal pas. Pelanggan membayar dari aplikasi apa saja yang mendukung QRIS, DANA mengirim notifikasi, dan invoice langsung lunas — tanpa unggah bukti. Transfer bank (mis. BCA) tetap memakai bukti bayar. Panduan lengkap: docs/DANA.md.'),
+    h('small', { class: 'muted', text: 'URL notifikasi (Finish Notify) — isi di dashboard DANA:' }),
+    h('div', { class: 'copy-field' }, h('code', { text: danaNotify }), btn('Salin', { icon: 'copy', class: 'sm', onClick: () => copyText(danaNotify, 'URL notifikasi disalin.') })),
+    h('div', { class: 'row wrap' }, keygenBtn, danaTestBtn, danaPub ? btn('Lihat kunci publik', { icon: 'eye', class: 'ghost', onClick: () => showPublic(danaPub) }) : null),
+    danaOut);
+
   const googleUri = data.google_redirect_uri;
   const googleExtra = h('div', { class: 'stack' },
     callout('info', 'circle-info', 'Cara mengaktifkan', 'Google Cloud Console → APIs & Services → Credentials → Create credentials → OAuth client ID (Web application). Tambahkan Authorized redirect URI di bawah, lalu salin Client ID & Secret ke sini. Isi juga OAuth consent screen (nama aplikasi, email dukungan, domain).'),
@@ -3586,10 +3621,17 @@ async function adminSystem(ctx) {
       ['app.registration_open', { hint: 'Nonaktifkan untuk layanan undangan saja; pengguna lama tetap bisa masuk.' }], 'app.support_email']),
     section('Login Google', 'Tombol "Masuk dengan Google" tampil di halaman masuk & daftar setelah Client ID dan Secret diisi.', [['auth.google_client_id', { span: true, placeholder: '1234567890-abc.apps.googleusercontent.com' }], ['auth.google_client_secret', { span: true }]], googleExtra),
     section('Email (SMTP)', 'Menimpa konfigurasi .env bila diisi. Password disimpan terenkripsi.', ['mail.host', 'mail.port', ['mail.crypto', { labels: { tls: 'STARTTLS (587)', ssl: 'SSL/TLS (465)', '': 'Tanpa enkripsi' } }], 'mail.user', 'mail.pass', 'mail.from_email', 'mail.from_name'], mailExtra),
-    section('Pembayaran', 'QRIS DANA dan transfer bank dengan verifikasi bukti bayar oleh admin.', [
+    section('QRIS otomatis (API DANA)', 'Pembayaran QRIS terverifikasi otomatis lewat DANA Payment Gateway. Butuh akun DANA Bisnis yang sudah terdaftar sebagai merchant API. Metode pembayaran harus "Manual".', [
+      'billing.dana_enabled', ['billing.dana_env', { labels: { sandbox: 'Sandbox (uji coba)', production: 'Produksi' } }],
+      'billing.dana_merchant_id', 'billing.dana_client_id', 'billing.dana_store_id', ['billing.dana_mcc', { hint: 'Diberikan DANA saat onboarding.' }],
+      ['billing.dana_qr_minutes', { hint: '5–1440 menit. QR kedaluwarsa dibuat ulang otomatis.' }],
+      ['billing.dana_private_key', { span: true, hint: 'Klik "Buat pasangan kunci" atau tempel kunci privat PEM milik Anda.' }],
+      ['billing.dana_merchant_public_key', { span: true, rows: 3, hint: 'Pasangan dari kunci privat; unggah ke dashboard DANA.' }],
+      ['billing.dana_public_key', { span: true, rows: 3, placeholder: '-----BEGIN PUBLIC KEY-----', hint: 'Salin dari dashboard DANA. Wajib untuk menerima notifikasi pembayaran.' }]], danaExtra),
+    section('Pembayaran', 'QRIS statis dan transfer bank (mis. BCA) dengan verifikasi bukti bayar oleh admin.', [
       ['billing.gateway', { labels: { manual: 'Manual — QRIS & transfer bank', midtrans: 'Midtrans (otomatis)', none: 'Nonaktif' } }], 'billing.yearly_discount_pct',
       ['billing.qris_payload', { span: true, rows: 3, placeholder: '000201010211…6304XXXX' }],
-      ['billing.bank_accounts', { span: true, rows: 3, placeholder: 'BCA | 1234567890 | PT Nama Usaha' }],
+      ['billing.bank_accounts', { span: true, rows: 3, placeholder: 'BCA | 1234567890 | PT Nama Usaha', hint: 'Transfer manual ke BCA: satu baris "BCA | nomor rekening | atas nama". Bisa tambah bank lain di baris berikutnya.' }],
       'billing.unique_code', 'billing.payment_hours',
       ['billing.manual_instructions', { span: true, rows: 2, placeholder: 'mis. Verifikasi pukul 08.00–21.00 WIB.' }]], manualExtra),
     section('Kwitansi & pengingat', 'Kwitansi PDF bisa diunduh pelanggan untuk setiap invoice lunas. Pengingat dikirim lewat email (SMTP) oleh cron harian chatai:retention.', [
@@ -3799,6 +3841,10 @@ const PAY_STATE = {
   closed: ['Dibatalkan / kedaluwarsa', ''],
 };
 
+function payMethodLabel(m) {
+  return { qris: 'QRIS', qris_dana: 'QRIS DANA (otomatis)', transfer: 'Transfer' }[m] || m;
+}
+
 function invoiceState(r) {
   if (r.status === 'paid') return 'paid';
   if (r.status !== 'open') return 'closed';
@@ -3832,24 +3878,67 @@ function paymentDialog(inv, onChange) {
   const qrImg = h('img', { class: 'qris-img', alt: 'Kode QRIS untuk ' + fmtMoney(inv.amount_minor, inv.currency), width: 260, height: 260 });
   const qrBox = h('div', { class: 'qris-box' }, h('div', { class: 'qris-frame' }, qrImg, h('span', { class: 'qris-loading', text: 'Memuat QRIS…' })));
   let qrBlob = null;
+  const auto = !!inv.qris?.auto;
+  const qrUntil = h('small', { class: 'muted' });
+  let poll = null;
   const qrPane = inv.qris ? h('div', { class: 'pay-pane' },
     qrBox,
     h('div', { class: 'stack sm' },
       h('strong', { text: inv.qris.merchant || 'QRIS' }),
+      auto ? badge('Terverifikasi otomatis', 'success') : null,
       h('ol', { class: 'pay-steps' },
         h('li', { text: 'Buka DANA, GoPay, OVO, ShopeePay, atau m-banking.' }),
         h('li', { text: 'Pilih Scan / Bayar QRIS, lalu pindai kode ini.' }),
         h('li', { text: 'Nominal sudah terisi otomatis — periksa lalu bayar.' }),
-        h('li', { text: 'Simpan tangkapan layar bukti bayar dan unggah di bawah.' })),
-      btn('Unduh QRIS', { icon: 'download', class: 'sm ghost', onClick: () => { if (qrBlob) downloadBlob(qrBlob, 'qris-' + inv.invoice_number + '.png'); } }))) : null;
-  if (qrPane && inv.state === 'awaiting_payment') {
+        auto ? h('li', { text: 'Selesai. Halaman ini otomatis berubah menjadi Lunas — tidak perlu unggah bukti.' }) : h('li', { text: 'Simpan tangkapan layar bukti bayar dan unggah di bawah.' })),
+      auto ? qrUntil : null,
+      h('div', { class: 'row wrap' },
+        btn('Unduh QRIS', { icon: 'download', class: 'sm ghost', onClick: () => { if (qrBlob) downloadBlob(qrBlob, 'qris-' + inv.invoice_number + '.png'); } }),
+        auto ? btn('Saya sudah bayar', { icon: 'rotate', class: 'sm ghost', onClick: () => checkPaid(true) }) : null))) : null;
+  let loadingQr = false;
+  function loadQr() {
+    if (loadingQr) return;
+    loadingQr = true;
+    qrBox.classList.remove('is-ready');
     apiBlob('billing_qris', { invoice_number: inv.invoice_number }).then((r) => r.blob()).then((blob) => {
       qrBlob = blob;
       const url = URL.createObjectURL(blob);
       urls.push(url);
       qrImg.src = url;
       qrBox.classList.add('is-ready');
-    }).catch((error) => { qrBox.replaceChildren(callout('danger', 'circle-exclamation', 'QRIS gagal dimuat', error.message)); });
+      if (auto) checkPaid(false);
+    }).catch((error) => {
+      if (/lunas/i.test(error.message)) { checkPaid(true); return; }
+      qrBox.replaceChildren(callout('danger', 'circle-exclamation', 'QRIS gagal dimuat', error.message));
+    }).finally(() => { loadingQr = false; });
+  }
+  /** QRIS DANA: cek status berkala sampai lunas; QR yang kedaluwarsa dimuat ulang. */
+  let checking = false;
+  async function checkPaid(manual) {
+    if (checking) return;
+    checking = true;
+    try {
+      const { invoice } = await api('billing_invoice', { invoice_number: inv.invoice_number });
+      if (invoice.state === 'paid') {
+        clearInterval(poll);
+        toast('Pembayaran QRIS diterima. Terima kasih!', 'success');
+        modal.close();
+        onChange?.(invoice);
+        paymentDialog(invoice, onChange);
+        return;
+      }
+      if (invoice.state !== 'awaiting_payment') { clearInterval(poll); modal.close(); onChange?.(invoice); return; }
+      const until = invoice.qris?.valid_until;
+      if (until) qrUntil.textContent = 'Kode QR berlaku hingga ' + fmtDate(until);
+      if (until && Date.parse(until.replace(' ', 'T') + 'Z') < Date.now() + 30000) loadQr();
+      if (manual) toast('Pembayaran belum diterima. Jika sudah bayar, tunggu sebentar lalu coba lagi.', 'info');
+    } catch (error) {
+      if (manual) toast(error.message, 'danger');
+    } finally { checking = false; }
+  }
+  if (qrPane && inv.state === 'awaiting_payment') {
+    loadQr();
+    if (auto) poll = setInterval(() => { if (!document.hidden) checkPaid(false); }, 5000);
   } else if (qrPane) qrBox.replaceChildren(h('p', { class: 'muted', text: 'QRIS hanya ditampilkan untuk invoice yang belum dibayar.' }));
 
   /* --- transfer bank */
@@ -3870,8 +3959,9 @@ function paymentDialog(inv, onChange) {
   /* --- unggah bukti */
   let methodSel = null;
   let uploadCard = null;
-  if (inv.state === 'awaiting_payment') {
-    methodSel = selectEl([...(qrPane ? [['qris', 'QRIS']] : []), ...(bankPane ? [['transfer', 'Transfer bank']] : [])], method);
+  const proofMethods = [...(qrPane && !auto ? [['qris', 'QRIS']] : []), ...(bankPane ? [['transfer', 'Transfer bank']] : [])];
+  if (inv.state === 'awaiting_payment' && proofMethods.length) {
+    methodSel = selectEl(proofMethods, proofMethods.some(([k]) => k === method) ? method : proofMethods[0][0]);
     const fileInp = input('file', { accept: 'image/jpeg,image/png,image/webp,application/pdf', 'aria-label': 'File bukti bayar' });
     const note = input('text', { maxLength: 255, placeholder: 'mis. dibayar dari DANA a.n. Budi' });
     const send = btn('Kirim bukti bayar', { icon: 'paper-plane', class: 'primary', onClick: async () => {
@@ -3884,7 +3974,7 @@ function paymentDialog(inv, onChange) {
       onChange?.(result.invoice);
     } });
     uploadCard = h('div', { class: 'pay-upload stack' },
-      h('h3', { text: 'Sudah bayar? Unggah bukti' }),
+      h('h3', { text: auto ? 'Sudah transfer bank? Unggah bukti' : 'Sudah bayar? Unggah bukti' }),
       h('div', { class: 'settings-grid' }, field('Metode', methodSel), field('Catatan (opsional)', note), h('div', { class: 'span-2' }, field('Bukti bayar (JPG/PNG/PDF, maks. 5 MB)', fileInp))),
       h('div', { class: 'form-actions' }, send));
   }
@@ -3909,7 +3999,7 @@ function paymentDialog(inv, onChange) {
   actions.push({ label: 'Tutup', class: 'ghost' });
   const modal = openModal({
     title: 'Invoice ' + inv.invoice_number, desc: 'Bayar via QRIS (DANA & e-wallet lain) atau transfer bank.', icon: 'qrcode', wide: true, body, actions,
-    onClose: () => urls.forEach((url) => URL.revokeObjectURL(url)),
+    onClose: () => { clearInterval(poll); urls.forEach((url) => URL.revokeObjectURL(url)); },
   });
   return modal;
 }
@@ -3936,7 +4026,7 @@ async function adminPayments(ctx) {
     const url = URL.createObjectURL(blob);
     const pdf = blob.type === 'application/pdf';
     openModal({
-      title: 'Bukti bayar ' + r.invoice_number, desc: (r.customer || '') + ' · ' + fmtMoney(r.amount_minor, r.currency) + (r.pay_method ? ' · ' + (r.pay_method === 'qris' ? 'QRIS' : 'Transfer') : ''),
+      title: 'Bukti bayar ' + r.invoice_number, desc: (r.customer || '') + ' · ' + fmtMoney(r.amount_minor, r.currency) + (r.pay_method ? ' · ' + payMethodLabel(r.pay_method) : ''),
       icon: 'receipt', wide: true,
       body: h('div', { class: 'stack' },
         r.payer_note ? callout('info', 'comment', 'Catatan pelanggan', r.payer_note) : null,
@@ -3980,7 +4070,7 @@ async function adminPayments(ctx) {
       { label: 'Invoice', render: (r) => h('div', { class: 'stack xs' }, h('code', { class: 'mono', text: r.invoice_number }), h('small', { class: 'muted', text: r.customer || '—' })) },
       { label: 'Workspace · paket', render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: r.workspace }), h('small', { class: 'muted', text: orderLabel(r) }), r.voucher ? h('small', { class: 'muted voucher-note' }, icon('ticket'), ' ' + r.voucher + ' · −' + fmtMoney(r.discount_minor || 0)) : null) },
       { label: 'Jumlah', num: true, render: (r) => h('div', { class: 'stack xs' }, h('strong', { text: fmtMoney(r.amount_minor, r.currency) }), r.unique_code ? h('small', { class: 'muted', text: 'kode unik ' + r.unique_code }) : null) },
-      { label: 'Metode', render: (r) => r.pay_method ? badge(r.pay_method === 'qris' ? 'QRIS' : 'Transfer', 'accent', true) : '—' },
+      { label: 'Metode', render: (r) => r.pay_method ? badge(payMethodLabel(r.pay_method), r.pay_method === 'qris_dana' ? 'success' : 'accent', true) : '—' },
       { label: 'Status', render: (r) => { const [label, tone] = PAY_STATE[invoiceState(r)]; return h('div', { class: 'stack xs' }, badge(label, tone), r.proof_uploaded_at ? h('small', { class: 'muted', text: 'bukti ' + relTime(r.proof_uploaded_at) }) : r.review_note ? h('small', { class: 'muted', text: 'ditolak: ' + r.review_note }) : null); } },
       { label: '', render: (r) => h('div', { class: 'row end' },
         r.proof_mime ? btn('Bukti', { icon: 'eye', class: 'sm ghost', onClick: () => viewProof(r) }) : null,
