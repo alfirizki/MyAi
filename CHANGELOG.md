@@ -4,6 +4,10 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.16.1] - 2026-12-24
+
+- Halaman masuk & daftar (`/auth`, `/auth/daftar`, lupa sandi, 2FA, reset sandi) memakai gaya yang sama dengan halaman publik: panel kiri gelap dengan daftar fitur bergaris, form di atas dasar batu, tab bergaris, tombol bata, huruf Schibsted Grotesk; mode gelap ikut tombol tema. Tautan Syarat, Privasi, dan Status di kaki panel.
+
 ## [1.16.0] - 2026-12-24
 
 - **Desain baru halaman publik** (landing page, `/syarat`, `/privasi`, `/refund`, `/status`): gaya "kantor perencanaan" dengan dasar warna batu, tinta hitam, dan aksen bata; tata letak bergaris seperti tabel; huruf Schibsted Grotesk yang disimpan sendiri di `public/assets/fonts/` (lisensi OFL, tanpa CDN, aman untuk CSP).
