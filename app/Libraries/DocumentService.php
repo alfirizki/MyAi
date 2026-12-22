@@ -5,11 +5,6 @@ namespace App\Libraries;
 use Config\ChatAI;
 use Dompdf\Dompdf;
 use Dompdf\Options;
-use PhpOffice\PhpPresentation\PhpPresentation;
-use PhpOffice\PhpPresentation\IOFactory as PresentationIO;
-use PhpOffice\PhpPresentation\Style\Alignment as PAlign;
-use PhpOffice\PhpPresentation\Style\Color as PColor;
-use PhpOffice\PhpPresentation\Style\Fill as PFill;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PhpOffice\PhpWord\PhpWord;
@@ -24,11 +19,28 @@ final class DocumentService
         'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         'html' => 'text/html; charset=utf-8'];
 
+    /** Panduan format deck untuk model: mesin Presentation memilih tata letak dari pola ini. */
+    public const PPTX_GUIDE = <<<'TXT'
+        Keluarkan presentasi dalam Markdown dengan format berikut (tanpa pengantar di luar slide). Mesin kami menata setiap slide secara otomatis menjadi desain profesional berdasarkan pola isinya, jadi pilih pola yang paling cocok untuk tiap slide:
+        - Baris 1: "# Judul presentasi"; baris 2: subjudul singkat (audiens/tanggal/tujuan); baris 3 opsional: "Tema: biru|indigo|hijau|teal|merah|oranye|ungu|gelap" sesuai topik.
+        - Setiap slide diawali "## Judul slide" berupa kesimpulan/insight (mis. "Penjualan Q4 naik 39%"), bukan sekadar topik.
+        - Poin biasa: 3–5 baris "- " (maks. 14 kata). Bentuk "- Label: penjelasan" menebalkan label; 3–4 poin seperti ini tampil sebagai kartu.
+        - Angka kunci/KPI: 2–4 baris "- 38% | Pertumbuhan pendapatan" (nilai | keterangan).
+        - Grafik: tulis "Grafik: kolom|batang|garis|area|pai|donat|tumpuk" lalu tabel Markdown (kolom pertama = kategori, kolom lain = angka tanpa satuan di sel, satuan di judul kolom, mis. "Pendapatan (Rp juta)"). Boleh tambah 2–3 poin insight di bawah tabel. Gunakan garis untuk tren waktu, pai/donat untuk komposisi (≤6 bagian), batang untuk peringkat, tumpuk untuk komposisi per periode.
+        - Linimasa/tahapan: 3–8 baris "- Q1 2026: kegiatan" atau "- Tahap 1: kegiatan".
+        - Perbandingan: subjudul "### Sebelum" dan "### Sesudah" (2–3 kolom), masing-masing berisi poin.
+        - Tabel data biasa (tanpa "Grafik:") untuk rincian; maksimal 8 baris dan 6 kolom; baris "Total" di akhir bila relevan.
+        - Kutipan: > "isi kutipan" — Nama, jabatan.
+        - Pembatas bagian untuk deck panjang: "# Nama bagian" di antara slide.
+        - Catatan pembicara per slide: "> Catatan: ...".
+        - Variasikan pola antar slide (jangan semua poin), satu gagasan per slide, data harus konsisten dan masuk akal. Akhiri dengan "## Terima kasih" berisi 1 baris ajakan/kontak.
+        TXT;
+
     /** Instruksi sistem tambahan agar model menghasilkan konten yang cocok untuk format. */
     public static function instruction(string $format): string
     {
         return match ($format) {
-            'pptx' => 'Keluarkan isi presentasi dalam Markdown: "# Judul presentasi" lalu setiap slide diawali "## Judul slide" diikuti 3–6 poin "- " (maks. 12 kata per poin) atau satu tabel Markdown untuk data. Tambahkan catatan pembicara per slide dengan baris "> Catatan: ...". Akhiri dengan slide "## Terima kasih". Jangan menulis pengantar di luar slide.',
+            'pptx' => self::PPTX_GUIDE,
             'xlsx' => 'Keluarkan data dalam satu atau beberapa tabel Markdown (baris header + baris data). Beri judul "## Nama sheet" di atas setiap tabel. Angka tanpa pemisah ribuan.',
             'docx', 'pdf' => 'Tulis dokumen lengkap dan rapi dalam Markdown: judul "# ", subjudul "## ", paragraf, daftar, dan tabel bila perlu. Tanpa basa-basi pembuka.',
             'txt' => 'Tulis isi dokumen dalam teks yang rapi. Tanpa basa-basi pembuka.',
@@ -259,129 +271,6 @@ final class DocumentService
 
     private static function pptx(string $path, string $md, string $title): void
     {
-        $blocks = Markdown::blocks($md);
-        $deckTitle = $title;
-        $deckSub = '';
-        $slides = [];
-        $current = null;
-        foreach ($blocks as $b) {
-            if ($b['type'] === 'heading' && $b['level'] === 1 && ! $slides && ! $current) {
-                $deckTitle = Markdown::plain($b['text']);
-                continue;
-            }
-            if ($b['type'] === 'heading') {
-                if ($current) {
-                    $slides[] = $current;
-                }
-                $current = ['title' => Markdown::plain($b['text']), 'lines' => [], 'table' => null, 'notes' => []];
-                continue;
-            }
-            if (! $current && ! $slides && $b['type'] === 'paragraph' && $deckSub === '') {
-                $deckSub = mb_substr(Markdown::plain($b['text']), 0, 160);
-                continue;
-            }
-            $current ??= ['title' => $deckTitle, 'lines' => [], 'table' => null, 'notes' => []];
-            if ($b['type'] === 'quote' && preg_match('/^\s*(catatan|notes?)\s*:\s*(.*)$/is', Markdown::plain($b['text']), $m)) {
-                $current['notes'][] = trim($m[2]);
-                continue;
-            }
-            if ($b['type'] === 'table' && ! $current['table']) {
-                $current['table'] = array_map(static fn ($r) => array_map([Markdown::class, 'plain'], $r), $b['rows']);
-                continue;
-            }
-            $lines = match ($b['type']) {
-                'list'  => array_map(static fn ($it) => Markdown::plain($it['text']), $b['items']),
-                'table' => array_map(static fn ($r) => implode(' · ', array_map([Markdown::class, 'plain'], $r)), $b['rows']),
-                'hr', 'code' => [],
-                default => array_filter(array_map([Markdown::class, 'plain'], explode("\n", $b['text']))),
-            };
-            array_push($current['lines'], ...$lines);
-        }
-        if ($current) {
-            $slides[] = $current;
-        }
-        // Pecah slide yang terlalu padat menjadi lanjutan.
-        $final = [];
-        foreach ($slides as $s) {
-            $chunks = $s['lines'] ? array_chunk(array_values($s['lines']), 7) : [[]];
-            foreach ($chunks as $i => $chunk) {
-                $final[] = ['title' => $s['title'] . ($i ? ' (lanjutan)' : ''), 'lines' => $chunk, 'table' => $i ? null : $s['table'], 'notes' => $i ? [] : $s['notes']];
-            }
-        }
-
-        $accent = 'FF5B4FF5';
-        $ink = 'FF151A2D';
-        $deck = new PhpPresentation();
-        $deck->getDocumentProperties()->setTitle($deckTitle)->setCreator(\App\Libraries\Util::appName());
-        $deck->getLayout()->setDocumentLayout(\PhpOffice\PhpPresentation\DocumentLayout::LAYOUT_SCREEN_16X9);
-        $w = 960;
-        $hgt = 540;
-
-        $cover = $deck->getActiveSlide();
-        $cover->setBackground((new \PhpOffice\PhpPresentation\Slide\Background\Color())->setColor(new PColor('FF1E1B4B')));
-        $stripe = $cover->createRichTextShape()->setHeight($hgt)->setWidth(14)->setOffsetX(0)->setOffsetY(0);
-        $stripe->getFill()->setFillType(PFill::FILL_SOLID)->setStartColor(new PColor($accent));
-        $shape = $cover->createRichTextShape()->setHeight(170)->setWidth($w - 140)->setOffsetX(70)->setOffsetY(150);
-        $shape->getActiveParagraph()->getAlignment()->setHorizontal(PAlign::HORIZONTAL_LEFT);
-        $shape->createTextRun(mb_substr($deckTitle, 0, 120))->getFont()->setBold(true)->setSize(40)->setColor(new PColor('FFFFFFFF'));
-        $sub = $cover->createRichTextShape()->setHeight(70)->setWidth($w - 140)->setOffsetX(70)->setOffsetY(330);
-        $sub->createTextRun($deckSub !== '' ? $deckSub : \App\Libraries\Util::appName() . ' · ' . gmdate('d M Y'))->getFont()->setSize(18)->setColor(new PColor('FFC7C2FF'));
-
-        $total = count(array_slice($final, 0, 50));
-        foreach (array_slice($final, 0, 50) as $n => $s) {
-            $slide = $deck->createSlide();
-            $closing = (bool) preg_match('/^(terima kasih|thank you|penutup|q&a|tanya jawab)/i', $s['title']);
-            if ($closing) {
-                $slide->setBackground((new \PhpOffice\PhpPresentation\Slide\Background\Color())->setColor(new PColor('FF1E1B4B')));
-                $t = $slide->createRichTextShape()->setHeight(120)->setWidth($w - 140)->setOffsetX(70)->setOffsetY(190);
-                $t->getActiveParagraph()->getAlignment()->setHorizontal(PAlign::HORIZONTAL_CENTER);
-                $t->createTextRun($s['title'])->getFont()->setBold(true)->setSize(44)->setColor(new PColor('FFFFFFFF'));
-                if ($s['lines']) {
-                    $t2 = $slide->createRichTextShape()->setHeight(60)->setWidth($w - 140)->setOffsetX(70)->setOffsetY(310);
-                    $t2->getActiveParagraph()->getAlignment()->setHorizontal(PAlign::HORIZONTAL_CENTER);
-                    $t2->createTextRun(mb_substr(implode(' · ', $s['lines']), 0, 160))->getFont()->setSize(18)->setColor(new PColor('FFC7C2FF'));
-                }
-            } else {
-                $bar = $slide->createRichTextShape()->setHeight($hgt)->setWidth(10)->setOffsetX(0)->setOffsetY(0);
-                $bar->getFill()->setFillType(PFill::FILL_SOLID)->setStartColor(new PColor($accent));
-                $t = $slide->createRichTextShape()->setHeight(70)->setWidth($w - 110)->setOffsetX(50)->setOffsetY(28);
-                $t->createTextRun(mb_substr($s['title'], 0, 90))->getFont()->setBold(true)->setSize(28)->setColor(new PColor($ink));
-                $top = 110;
-                if ($s['lines']) {
-                    $bodyH = $s['table'] ? 150 : $hgt - 170;
-                    $body = $slide->createRichTextShape()->setHeight($bodyH)->setWidth($w - 110)->setOffsetX(50)->setOffsetY($top);
-                    foreach ($s['lines'] as $idx => $line) {
-                        $p = $idx === 0 ? $body->getActiveParagraph() : $body->createParagraph();
-                        $p->getBulletStyle()->setBulletType(\PhpOffice\PhpPresentation\Style\Bullet::TYPE_BULLET)->setBulletChar('•')->setBulletColor(new PColor($accent));
-                        $p->getAlignment()->setMarginLeft(22)->setIndent(-22);
-                        $p->setSpacingAfter(8);
-                        $p->createTextRun(mb_substr($line, 0, 220))->getFont()->setSize(count($s['lines']) > 5 || $s['table'] ? 17 : 21)->setColor(new PColor('FF2B3150'));
-                    }
-                    $top += $bodyH + 10;
-                }
-                if ($s['table']) {
-                    $rows = array_slice($s['table'], 0, 10);
-                    $cols = max(1, min(6, max(array_map('count', $rows))));
-                    $tbl = $slide->createTableShape($cols)->setWidth($w - 110)->setOffsetX(50)->setOffsetY($top);
-                    foreach ($rows as $ri => $r) {
-                        $row = $tbl->createRow()->setHeight(36);
-                        for ($ci = 0; $ci < $cols; $ci++) {
-                            $cell = $row->nextCell();
-                            $cell->createTextRun(mb_substr((string) ($r[$ci] ?? ''), 0, 60))->getFont()->setSize(15)->setBold($ri === 0)->setColor(new PColor($ri === 0 ? 'FFFFFFFF' : 'FF2B3150'));
-                            $cell->getFill()->setFillType(PFill::FILL_SOLID)->setStartColor(new PColor($ri === 0 ? $accent : ($ri % 2 ? 'FFF4F3FF' : 'FFFFFFFF')));
-                        }
-                    }
-                }
-                $num = $slide->createRichTextShape()->setHeight(24)->setWidth(120)->setOffsetX($w - 150)->setOffsetY($hgt - 36);
-                $num->getActiveParagraph()->getAlignment()->setHorizontal(PAlign::HORIZONTAL_RIGHT);
-                $num->createTextRun(($n + 2) . ' / ' . ($total + 1))->getFont()->setSize(11)->setColor(new PColor('FF8A90AB'));
-            }
-            if ($s['notes']) {
-                $note = $slide->getNote();
-                $ns = $note->createRichTextShape()->setHeight(300)->setWidth(600)->setOffsetX(20)->setOffsetY(20);
-                $ns->createTextRun(mb_substr(implode("\n", $s['notes']), 0, 2000));
-            }
-        }
-        PresentationIO::createWriter($deck, 'PowerPoint2007')->save($path);
+        Presentation::build($path, $md, $title);
     }
 }

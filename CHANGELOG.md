@@ -4,6 +4,17 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.23.0] - 2026-12-28
+
+**Pembuat PPTX profesional.** Mesin presentasi ditulis ulang (`app/Libraries/Presentation.php`).
+
+- **Grafik asli PowerPoint** (bukan gambar): kolom, batang, garis, area, pai, donat, dan bertumpuk. Data grafik ikut tersimpan sebagai lembar Excel di dalam file, jadi angkanya bisa diedit langsung di PowerPoint. Legenda, label nilai, garis bantu, dan format angka sudah ditata. Tabel angka otomatis menjadi grafik; jenisnya dipilih dari isi (donat untuk komposisi, garis untuk tren waktu, kolom untuk lainnya). Panel "Insight" muncul di samping grafik bila ada poin.
+- **Tata letak otomatis per slide** menurut isi: sampul, agenda, pembatas bagian, poin, kartu (3–4 pilar), angka kunci/KPI, linimasa (hingga 8 tahap), perbandingan kolom, kutipan, tabel (kolom angka rata kanan, baris total disorot), grafik, dan penutup.
+- **8 tema warna** (indigo, biru, hijau, teal, merah, oranye, ungu, gelap); dipilih otomatis dari topik atau lewat baris `Tema: ...`.
+- Ukuran huruf menyesuaikan panjang isi; slide yang terlalu padat dipecah otomatis menjadi "(lanjutan)". Teks tidak keluar dari slide. Catatan pembicara (`> Catatan:`), nomor halaman, dan footer ditambahkan.
+- Instruksi AI untuk format PPTX dan prompt skill **Presentasi** diperbarui: AI kini diarahkan memakai variasi tata letak, minimal satu slide KPI dan satu grafik bila ada data. Prompt bawaan di database diganti otomatis oleh migrasi, kecuali sudah diubah admin.
+- Tes baru `tests/unit/PresentationTest.php` (pengurai, pemilihan tata letak, angka format Indonesia/Inggris, data grafik, validitas file PPTX beserta grafik dan data tertanamnya).
+
 ## [1.22.1] - 2026-12-27
 
 Hasil audit menyeluruh.
