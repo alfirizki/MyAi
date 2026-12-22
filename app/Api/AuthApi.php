@@ -19,7 +19,9 @@ class AuthApi extends BaseApi
     {
         return ['csrf' => Csrf::token(), 'user' => Auth::publicUser(Auth::user()),
             'app' => ['name' => \App\Libraries\Util::appName(), 'version' => \App\Libraries\Version::current(), 'registration_open' => (bool) \App\Libraries\Settings::get('app.registration_open'),
-                'google_login' => \App\Libraries\GoogleAuth::configured(), 'captcha_site_key' => \App\Libraries\Captcha::siteKey(), 'referral' => \App\Libraries\Referrals::enabled()]];
+                'google_login' => \App\Libraries\GoogleAuth::configured(), 'captcha_site_key' => \App\Libraries\Captcha::siteKey(), 'referral' => \App\Libraries\Referrals::enabled(),
+                'voice' => (bool) \App\Libraries\Settings::get('ai.voice_enabled'), 'memory' => (bool) \App\Libraries\Settings::get('ai.memory_enabled'),
+                'cookie_banner' => (bool) \App\Libraries\Settings::get('privacy.cookie_banner'), 'cookie_text' => (string) \App\Libraries\Settings::get('privacy.cookie_text')]];
     }
 
     public function mailStatus(): array
@@ -142,7 +144,7 @@ class AuthApi extends BaseApi
         $this->db->table('users')->where('id', $user['id'])->update(['password_hash' => Auth::hashPassword($new), 'password_set' => 1, 'updated_at' => Util::now()]);
         Auth::bumpVersion((int) $user['id'], true);
         if (Mailer::configured()) {
-            Mailer::send($user['email'], 'Kata sandi Anda diubah', "Kata sandi akun Chat AI Anda baru saja diubah. Sesi di perangkat lain telah dikeluarkan.\n\nJika ini bukan Anda, segera reset kata sandi dan hubungi admin.");
+            \App\Libraries\EmailTemplates::send($user['email'], 'password_changed', ['email' => $user['email']]);
         }
 
         return ['ok' => true, 'csrf' => Csrf::rotate()];
@@ -212,9 +214,9 @@ class AuthApi extends BaseApi
         ]);
         $link = rtrim(base_url(), '/') . '/#' . $type . '=' . $token;
         if ($type === 'reset') {
-            Mailer::send($user['email'], 'Reset kata sandi ' . \App\Libraries\Util::appName(), "Kami menerima permintaan reset kata sandi.\n\nBuka tautan berikut (berlaku 1 jam, sekali pakai):\n{$link}\n\nAbaikan email ini jika Anda tidak memintanya.");
+            \App\Libraries\EmailTemplates::send($user['email'], 'password_reset', ['email' => $user['email'], 'link' => $link]);
         } else {
-            Mailer::send($user['email'], 'Verifikasi email ' . \App\Libraries\Util::appName(), "Konfirmasi alamat email Anda dengan membuka tautan berikut (berlaku 24 jam):\n{$link}");
+            \App\Libraries\EmailTemplates::send($user['email'], 'verify_email', ['email' => $user['email'], 'link' => $link]);
         }
     }
 

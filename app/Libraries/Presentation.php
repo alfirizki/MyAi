@@ -335,20 +335,29 @@ final class Presentation
         return [array_map(static fn ($r) => mb_substr((string) ($r[0] ?? ''), 0, 40), $rows), array_slice($series, 0, 6, true)];
     }
 
+    /** Tema yang diminta ("Tema: x") atau ditebak dari topik; dipakai juga oleh pembuat Excel & Word. */
+    public static function themeFor(string $wanted, string $topic, string $default = 'indigo'): string
+    {
+        $wanted = mb_strtolower(trim($wanted));
+        $alias = ['blue' => 'biru', 'green' => 'hijau', 'red' => 'merah', 'orange' => 'oranye', 'purple' => 'ungu', 'dark' => 'gelap'];
+        $wanted = $alias[$wanted] ?? $wanted;
+        if (isset(self::THEMES[$wanted])) {
+            return $wanted;
+        }
+        foreach (self::THEME_HINTS as $name => $re) {
+            if (preg_match('/' . $re . '/iu', $topic)) {
+                return $name;
+            }
+        }
+
+        return $default;
+    }
+
     /* ------------------------------------------------------------------ rendering */
 
     private function render(array $deck, string $path): void
     {
-        $theme = $deck['theme'];
-        if (! isset(self::THEMES[$theme])) {
-            $theme = 'indigo';
-            foreach (self::THEME_HINTS as $name => $re) {
-                if (preg_match('/' . $re . '/iu', $deck['title'] . ' ' . $deck['subtitle'])) {
-                    $theme = $name;
-                    break;
-                }
-            }
-        }
+        $theme = self::themeFor($deck['theme'], $deck['title'] . ' ' . $deck['subtitle']);
         [$p, $dark, $soft, $ink, $muted, $series] = self::THEMES[$theme];
         $this->t = ['p' => $p, 'dark' => $dark, 'soft' => $soft, 'ink' => $ink, 'muted' => $muted, 'series' => $series, 'line' => 'E3E6EF', 'body' => '2B3150', 'bg' => 'FFFFFF'];
         $this->deckTitle = $deck['title'];

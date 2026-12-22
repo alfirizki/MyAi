@@ -157,7 +157,8 @@ async function renderApiPage(container) {
     keys.length ? apiUsageCard(keys, credit) : null,
     keys.length ? apiLogCard(keys, credit) : null,
     h('div', { class: 'grid cols-2' }, card('Endpoint', null, endpoint), card('Model tersedia', credit ? 'Harga dalam Rupiah per 1 juta token. Pakai nama model sebagai "model", atau "auto" untuk model utama.' : 'Pakai nama berikut sebagai "model", atau "auto" untuk model utama.', models)),
-    card('Contoh pemakaian', 'Simpan kunci di variabel lingkungan MYAI_API_KEY.', exampleTabs(apiExamples(data.base_url, defaultModel)))));
+    card('Contoh pemakaian', 'Simpan kunci di variabel lingkungan MYAI_API_KEY.', exampleTabs(apiExamples(data.base_url, defaultModel))),
+    await webhookSection().catch((error) => callout('danger', 'circle-exclamation', 'Webhook gagal dimuat', error.message))));
 }
 
 function apiKeyLimitsText(k) {

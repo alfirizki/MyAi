@@ -27,6 +27,11 @@ class AdminApi extends BaseApi
             }
             $u['monthly_token_limit'] = $u['monthly_token_limit'] === null ? null : (int) $u['monthly_token_limit'];
         }
+        unset($u);
+        if ($this->user()['role'] !== 'admin') {
+            // Staf hanya melihat daftar pengguna (tanpa penyedia/model/tarif).
+            return ['users' => $users, 'providers' => [], 'models' => [], 'markup_percent' => 0, 'tariff_providers' => [], 'limited' => true];
+        }
         $providers = $this->db->table('providers')->select('id, name, url, active, last_status, last_error, last_checked_at, api_key_enc IS NOT NULL AS has_key', false)->orderBy('id')->get()->getResultArray();
         foreach ($providers as &$p) {
             $p['id'] = (int) $p['id'];
@@ -62,7 +67,7 @@ class AdminApi extends BaseApi
         $target = $this->target((int) $this->int('id'));
         $role = $this->str('role', 10) ?: $target['role'];
         $active = $this->bool('active') ?? (bool) $target['active'];
-        if (! in_array($role, ['admin', 'user'], true)) {
+        if (! isset(\App\Libraries\Roles::LABELS[$role])) {
             throw new ApiException('Peran tidak valid.', 422);
         }
         if ((int) $target['id'] === (int) $admin['id'] && ($role !== 'admin' || ! $active)) {

@@ -260,6 +260,10 @@ async function adminSystem(ctx) {
       'referral.percent', ['referral.max_reward', { hint: '0 = tanpa batas.' }], 'referral.tokens', 'referral.first_only']),
     section('Pajak (PPN) & faktur', 'Bila aktif, kwitansi menjadi Faktur/Kwitansi berisi DPP dan PPN. Harga dianggap sudah termasuk PPN, jadi nominal yang dibayar tidak berubah. Pelanggan mengisi nama/NPWP/alamat di halaman Workspace.', [
       'billing.tax_enabled', 'billing.tax_rate', ['billing.seller_npwp', { placeholder: '15 atau 16 digit', hint: 'Tampil di kepala faktur. Faktur Pajak resmi (e-Faktur/Coretax) tetap dibuat di sistem DJP.' }]]),
+    section('Privasi & fitur AI', 'Banner persetujuan cookie tampil sekali di landing page dan aplikasi; pilihan pengunjung disimpan di perangkatnya. Aplikasi hanya memakai cookie sesi & keamanan (wajib); cookie lain (mis. analitik) hanya boleh dimuat setelah pengunjung menyetujui.', [
+      'privacy.cookie_banner', ['privacy.cookie_text', { span: true, placeholder: 'Kosong = teks bawaan' }],
+      ['ai.memory_enabled', { hint: 'Pengguna dapat mengisi instruksi khusus dan memori di Akun → Personalisasi AI.' }], ['ai.voice_enabled', { hint: 'Memakai fitur suara bawaan browser; audio tidak dikirim ke server aplikasi.' }],
+      ['api.low_balance_rp', { hint: 'Ambang peristiwa webhook credit.low (maks. sekali per 24 jam per workspace).' }]]),
     section('Halaman legal', 'Tampil di /syarat, /privasi, dan /refund, ditautkan dari landing page dan formulir daftar. Kosongkan untuk memakai teks bawaan. Format: ## Judul, - daftar, **tebal**, [teks](/tautan). Placeholder: {app}, {usaha}, {email}, {alamat}, {situs}.', [
       ['legal.terms', { span: true, rows: 6, placeholder: 'Kosong = teks bawaan (lihat /syarat)' }],
       ['legal.privacy', { span: true, rows: 6, placeholder: 'Kosong = teks bawaan (lihat /privasi)' }],

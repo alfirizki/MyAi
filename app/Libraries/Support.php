@@ -48,6 +48,7 @@ final class Support
         $db->transComplete();
         Audit::log((int) $user['id'], 'support.create', 'ticket', $id, ['number' => $number, 'category' => $category]);
         Alerts::info('Tiket bantuan baru ' . $number . ' (' . self::CATEGORIES[$category] . '): ' . $subject);
+        Notify::staff('tickets', 'ticket_new', 'Tiket baru ' . $number, $subject, '/dashboard/tiket');
 
         return self::find($id);
     }
@@ -61,10 +62,11 @@ final class Support
             'status' => $staff ? 'answered' : 'open', 'last_reply_at' => Util::now(), 'last_reply_staff' => $staff ? 1 : 0, 'updated_at' => Util::now(),
         ]);
         if ($staff) {
-            self::emailCustomer($ticket, 'Balasan tiket ' . $ticket['number'] . ': ' . $ticket['subject'],
-                "Tim dukungan membalas tiket Anda:\n\n" . trim($body) . "\n\nBalas atau lihat riwayat di " . rtrim(base_url(), '/') . '/?view=bantuan');
+            self::emailCustomer($ticket, ['number' => $ticket['number'], 'subject' => $ticket['subject'], 'reply' => trim($body), 'link' => rtrim(base_url(), '/') . '/?view=bantuan']);
+            Notify::user((int) $ticket['user_id'], 'ticket_reply', 'Tiket ' . $ticket['number'] . ' dibalas', mb_substr(trim($body), 0, 200), '/?view=bantuan');
         } else {
             Alerts::info('Balasan pelanggan di tiket ' . $ticket['number'] . ': ' . $ticket['subject']);
+            Notify::staff('tickets', 'ticket_customer_reply', 'Balasan di ' . $ticket['number'], $ticket['subject'], '/dashboard/tiket');
         }
 
         return self::find((int) $ticket['id']);
@@ -114,18 +116,14 @@ final class Support
         }
     }
 
-    private static function emailCustomer(array $ticket, string $subject, string $text): void
+    private static function emailCustomer(array $ticket, array $vars): void
     {
         if (! Mailer::configured()) {
             return;
         }
         $email = db_connect()->table('users')->select('email')->where('id', $ticket['user_id'])->get()->getRow()->email ?? null;
         if ($email) {
-            try {
-                Mailer::send($email, $subject, $text);
-            } catch (\Throwable $e) {
-                log_message('warning', '[support] email gagal: {e}', ['e' => $e->getMessage()]);
-            }
+            EmailTemplates::send($email, 'ticket_reply', $vars);
         }
     }
 }

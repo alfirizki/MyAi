@@ -78,6 +78,8 @@ class AppController extends BaseController
             'billingMode' => \App\Libraries\Credit::mode(),
             'apiEnabled' => \App\Libraries\ApiKeys::enabled(),
             'payment' => ['manual' => $manual, 'midtrans' => $midtrans],
+            'cookieBanner' => (bool) \App\Libraries\Settings::get('privacy.cookie_banner'),
+            'cookieText' => trim((string) \App\Libraries\Settings::get('privacy.cookie_text')),
             'registrationOpen' => (bool) \App\Libraries\Settings::get('app.registration_open', true),
             'supportEmail' => (string) \App\Libraries\Settings::get('app.support_email', ''),
             'yearlyDiscount' => (int) \App\Libraries\Settings::get('billing.yearly_discount_pct'),

@@ -5,10 +5,6 @@ namespace App\Libraries;
 use Config\ChatAI;
 use Dompdf\Dompdf;
 use Dompdf\Options;
-use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
-use PhpOffice\PhpWord\PhpWord;
-use PhpOffice\PhpWord\IOFactory as WordIO;
 
 /** Membuat file TXT, PDF, DOCX, XLSX, PPTX dari jawaban Markdown model. */
 final class DocumentService
@@ -36,13 +32,37 @@ final class DocumentService
         - Variasikan pola antar slide (jangan semua poin), satu gagasan per slide, data harus konsisten dan masuk akal. Akhiri dengan "## Terima kasih" berisi 1 baris ajakan/kontak.
         TXT;
 
+    /** Panduan untuk model: mesin Workbook mengubah pola ini menjadi spreadsheet berformat, berumus, dan bergrafik. */
+    public const XLSX_GUIDE = <<<'TXT'
+        Keluarkan spreadsheet dalam Markdown (tanpa pengantar). Mesin kami membuat file Excel profesional otomatis: format Rupiah/persen/tanggal, rumus hidup, baris total, filter, header beku, dan grafik.
+        - Baris 1: "# Judul workbook"; baris 2 opsional: subjudul singkat; opsional "Tema: biru|hijau|teal|merah|oranye|ungu|indigo|gelap".
+        - Setiap sheet diawali "## Nama sheet" (maks. 31 karakter), berisi satu tabel utama. "### Judul tabel" opsional di atas tabel.
+        - Tabel: baris header jelas dengan satuan di judul kolom (mis. "Harga (Rp)", "Porsi (%)"). Angka boleh 1.250.000 atau 1250000; persen ditulis 12,5%; tanggal 2026-01-31 atau 31/01/2026. Nomor telepon/rekening ditulis apa adanya.
+        - Kolom hasil hitung (Total = Qty × Harga, Sisa = Anggaran − Realisasi, Margin = Laba ÷ Pendapatan) cukup diisi angkanya; mesin mengubahnya menjadi rumus. Rumus juga boleh ditulis langsung, mis. "=B2*C2" atau "=SUM(B2:B6)", dengan anggapan tabel dimulai di sel A1 (header = baris 1). Rumus antar-sheet: "='Nama sheet'!D2".
+        - Akhiri tabel angka dengan baris "Total" (atau "Rata-rata") di kolom pertama; nilainya boleh dikosongkan, mesin mengisi SUM/AVERAGE.
+        - Untuk grafik, tulis "Grafik: kolom|batang|garis|area|pai|donat|tumpuk" (opsional "— judul") tepat di atas tabelnya.
+        - Catatan/asumsi ditulis sebagai paragraf atau "> Catatan: ..." di bawah tabel. Data harus konsisten dan masuk akal.
+        TXT;
+
+    /** Panduan untuk model: mesin WordDocument menata Markdown menjadi dokumen Word profesional. */
+    public const DOCX_GUIDE = <<<'TXT'
+        Tulis dokumen lengkap dalam Markdown tanpa basa-basi pembuka. Mesin kami menatanya otomatis menjadi dokumen Word profesional (judul berwarna, daftar isi untuk dokumen panjang, header/footer bernomor halaman, tabel rapi, grafik).
+        - Laporan/proposal/SOP: mulai dengan "# Judul", baris berikutnya subjudul singkat (instansi/tujuan), lalu bagian "## " dan subbagian "### ". Opsional "Tema: biru|hijau|teal|merah|oranye|ungu|indigo|gelap".
+        - Surat resmi: JANGAN pakai "# "; mulai dari kop/nomor, tiap baris "Nomor: …", "Lampiran: …", "Perihal: …" di baris sendiri, lalu tujuan, salam, isi, "Hormat kami," dan nama penanda tangan **tebal** + jabatan.
+        - Gunakan **tebal**, *miring*, daftar bernomor/berpoin (boleh bertingkat), daftar centang "- [ ] tugas", dan tabel Markdown untuk data (baris "Total" di akhir bila relevan).
+        - Kotak sorotan: "> [!NOTE] …", "> [!TIP] …", "> [!WARNING] …", "> [!IMPORTANT] …" atau "> **Catatan:** …".
+        - Grafik dari data: tulis "Grafik: kolom|batang|garis|area|pai|donat|tumpuk" (opsional "— judul") tepat di atas tabelnya.
+        - Pemisah halaman: baris "\newpage". Isi placeholder yang belum diketahui dengan [kurung siku].
+        TXT;
+
     /** Instruksi sistem tambahan agar model menghasilkan konten yang cocok untuk format. */
     public static function instruction(string $format): string
     {
         return match ($format) {
             'pptx' => self::PPTX_GUIDE,
-            'xlsx' => 'Keluarkan data dalam satu atau beberapa tabel Markdown (baris header + baris data). Beri judul "## Nama sheet" di atas setiap tabel. Angka tanpa pemisah ribuan.',
-            'docx', 'pdf' => 'Tulis dokumen lengkap dan rapi dalam Markdown: judul "# ", subjudul "## ", paragraf, daftar, dan tabel bila perlu. Tanpa basa-basi pembuka.',
+            'xlsx' => self::XLSX_GUIDE,
+            'docx' => self::DOCX_GUIDE,
+            'pdf' => 'Tulis dokumen lengkap dan rapi dalam Markdown: judul "# ", subjudul "## ", paragraf, daftar, dan tabel bila perlu. Tanpa basa-basi pembuka.',
             'txt' => 'Tulis isi dokumen dalam teks yang rapi. Tanpa basa-basi pembuka.',
             'html' => 'Keluarkan SATU dokumen HTML lengkap yang berdiri sendiri (<!doctype html>, <style> inline, JavaScript vanilla bila perlu, tanpa CDN eksternal) di dalam satu blok ```html. Responsif, aksesibel, siap dipakai.',
             default => '',
@@ -115,137 +135,12 @@ final class DocumentService
 
     private static function docx(string $path, string $md, string $title): void
     {
-        $word = new PhpWord();
-        $word->getDocInfo()->setTitle($title)->setCreator(\App\Libraries\Util::appName());
-        $word->setDefaultFontName('Calibri');
-        $word->setDefaultFontSize(11);
-        foreach ([1 => 20, 2 => 16, 3 => 13, 4 => 12] as $level => $size) {
-            $word->addTitleStyle($level, ['size' => $size, 'bold' => true, 'color' => '2A1F9E'], ['spaceBefore' => 240, 'spaceAfter' => 120]);
-        }
-        $word->addTableStyle('md', ['borderSize' => 6, 'borderColor' => 'CFD4E2', 'cellMargin' => 80], ['bgColor' => 'EEF0F8']);
-        $section = $word->addSection();
-        foreach (Markdown::blocks($md) as $b) {
-            switch ($b['type']) {
-                case 'heading':
-                    $section->addTitle(Markdown::plain($b['text']), min(4, $b['level']));
-                    break;
-                case 'list':
-                    foreach ($b['items'] as $it) {
-                        $section->addListItem(Markdown::plain($it['text']), $it['depth'], null, $b['ordered'] ? ['listType' => \PhpOffice\PhpWord\Style\ListItem::TYPE_NUMBER] : null);
-                    }
-                    break;
-                case 'table':
-                    $table = $section->addTable('md');
-                    foreach ($b['rows'] as $r => $cells) {
-                        $table->addRow();
-                        foreach ($cells as $c) {
-                            $table->addCell(2400)->addText(Markdown::plain($c), $r === 0 ? ['bold' => true] : []);
-                        }
-                    }
-                    $section->addTextBreak();
-                    break;
-                case 'code':
-                    foreach (explode("\n", $b['text']) as $l) {
-                        $section->addText($l === '' ? ' ' : $l, ['name' => 'Consolas', 'size' => 9.5], ['spaceAfter' => 0]);
-                    }
-                    break;
-                case 'hr':
-                    $section->addTextBreak();
-                    break;
-                case 'quote':
-                    $section->addText(Markdown::plain($b['text']), ['italic' => true, 'color' => '4A5272'], ['indentation' => ['left' => 400]]);
-                    break;
-                default:
-                    foreach (explode("\n", $b['text']) as $l) {
-                        self::richParagraph($section, $l);
-                    }
-            }
-        }
-        WordIO::createWriter($word, 'Word2007')->save($path);
-    }
-
-    /** Paragraf DOCX dengan dukungan **tebal**. */
-    private static function richParagraph($section, string $line): void
-    {
-        $run = $section->addTextRun(['spaceAfter' => 120]);
-        foreach (preg_split('/(\*\*[^*]+\*\*)/', $line, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
-            $bold = str_starts_with($part, '**') && str_ends_with($part, '**');
-            $run->addText(Markdown::plain($bold ? substr($part, 2, -2) : $part), $bold ? ['bold' => true] : []);
-        }
-    }
-
-    private static function cellValue(string $raw): string|float|int
-    {
-        $v = Markdown::plain(trim($raw));
-        if (preg_match('/^-?\d{1,15}$/', $v)) {
-            return (int) $v;
-        }
-        if (preg_match('/^-?\d+[.,]\d+$/', $v)) {
-            return (float) str_replace(',', '.', $v);
-        }
-        // Cegah formula/CSV injection.
-        return preg_match('/^[=+\-@\t\r]/', $v) ? "'" . $v : $v;
+        WordDocument::build($path, $md, $title);
     }
 
     private static function xlsx(string $path, string $md, string $title): void
     {
-        $book = new Spreadsheet();
-        $book->getProperties()->setTitle($title)->setCreator(\App\Libraries\Util::appName());
-        $book->removeSheetByIndex(0);
-        $pendingName = null;
-        $used = [];
-        $makeSheet = static function (string $name) use ($book, &$used) {
-            $name = mb_substr(preg_replace('/[\\\\\/?*\[\]:]/', ' ', Markdown::plain($name)) ?: 'Sheet', 0, 28);
-            $base = trim($name) ?: 'Sheet';
-            $final = $base;
-            for ($i = 2; isset($used[mb_strtolower($final)]); $i++) {
-                $final = mb_substr($base, 0, 25) . ' ' . $i;
-            }
-            $used[mb_strtolower($final)] = true;
-            $sheet = $book->createSheet();
-            $sheet->setTitle($final);
-
-            return $sheet;
-        };
-        $notes = [];
-        foreach (Markdown::blocks($md) as $b) {
-            if ($b['type'] === 'heading') {
-                $pendingName = $b['text'];
-                continue;
-            }
-            if ($b['type'] === 'table') {
-                $sheet = $makeSheet($pendingName ?? 'Tabel ' . (count($used) + 1));
-                $pendingName = null;
-                foreach ($b['rows'] as $r => $cells) {
-                    foreach (array_values($cells) as $c => $cell) {
-                        $sheet->setCellValue([$c + 1, $r + 1], $r === 0 ? Markdown::plain($cell) : self::cellValue($cell));
-                    }
-                }
-                $cols = count($b['rows'][0]);
-                $last = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($cols);
-                $sheet->getStyle('A1:' . $last . '1')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
-                $sheet->getStyle('A1:' . $last . '1')->getFill()->setFillType('solid')->getStartColor()->setRGB('5B4FF5');
-                $sheet->freezePane('A2');
-                $sheet->setAutoFilter('A1:' . $last . count($b['rows']));
-                for ($c = 1; $c <= $cols; $c++) {
-                    $sheet->getColumnDimensionByColumn($c)->setAutoSize(true);
-                }
-            } else {
-                $notes[] = Markdown::plain($b['text'] ?? implode("\n", array_column($b['items'] ?? [], 'text')));
-            }
-        }
-        if (! $used || array_filter($notes)) {
-            $sheet = $makeSheet($used ? 'Catatan' : 'Dokumen');
-            $row = 1;
-            foreach (array_filter($notes) as $note) {
-                foreach (explode("\n", $note) as $line) {
-                    $sheet->setCellValue([1, $row++], self::cellValue($line));
-                }
-            }
-            $sheet->getColumnDimension('A')->setWidth(100);
-        }
-        $book->setActiveSheetIndex(0);
-        (new Xlsx($book))->save($path);
+        Workbook::build($path, $md, $title);
     }
 
     /** HTML mandiri: pakai blok ```html dari jawaban bila ada; selain itu render Markdown dengan gaya bawaan. */

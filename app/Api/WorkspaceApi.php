@@ -182,7 +182,7 @@ class WorkspaceApi extends BaseApi
         Audit::log((int) $user['id'], 'workspace.invite_create', 'workspace', (int) $ws['id'], ['email' => $email, 'role' => $role]);
         $mailed = false;
         if (Mailer::configured()) {
-            $mailed = Mailer::send($email, 'Undangan workspace ' . $ws['name'], "Anda diundang ke workspace \"{$ws['name']}\" sebagai {$role}.\n\nMasuk atau daftar dengan email ini, buka Akun → Workspace, lalu tempel token berikut:\n\n{$token}\n\nToken berlaku " . round($ttl / 3600) . ' jam.');
+            $mailed = \App\Libraries\EmailTemplates::send($email, 'workspace_invite', ['workspace' => $ws['name'], 'role' => $role, 'token' => $token, 'hours' => (string) round($ttl / 3600)]);
         }
 
         return ['ok' => true, 'invite' => ['token' => $token, 'email' => $email, 'role' => $role, 'expires_at' => time() + $ttl, 'emailed' => $mailed]];

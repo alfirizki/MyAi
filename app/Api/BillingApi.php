@@ -421,7 +421,7 @@ class BillingApi extends BaseApi
             if ($this->db->table('plan_features')->where(['plan_id' => $plan['id'], 'feature_key' => $key])->countAllResults()) {
                 $this->db->table('plan_features')->where(['plan_id' => $plan['id'], 'feature_key' => $key])->update($row);
             } else {
-                $this->db->table('plan_features')->insert($row + ['plan_id' => $plan['id'], 'feature_key' => $key, 'quota_period' => $key === 'members' ? 'total' : 'month']);
+                $this->db->table('plan_features')->insert($row + ['plan_id' => $plan['id'], 'feature_key' => $key, 'quota_period' => in_array($key, ['members', 'storage_mb', 'file_retention_days', 'projects', 'webhooks'], true) ? 'total' : 'month']);
             }
         }
         $this->db->transComplete();

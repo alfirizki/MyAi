@@ -29,24 +29,14 @@ final class AttachmentService
         'jpg'  => ['image/jpeg'], 'jpeg' => ['image/jpeg'], 'png' => ['image/png'], 'gif' => ['image/gif'],
         'webp' => ['image/webp'], 'bmp' => ['image/bmp', 'image/x-ms-bmp'], 'avif' => ['image/avif', 'application/octet-stream'],
     ];
+    /** Teks biasa: hanya untuk basis pengetahuan proyek. */
+    public const TEXT_EXT = ['txt' => ['text/plain'], 'md' => ['text/plain', 'text/markdown', 'text/x-markdown'], 'csv' => ['text/plain', 'text/csv', 'application/csv']];
     private const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif'];
     private const OOXML_MAIN = ['docx' => 'word/document.xml', 'xlsx' => 'xl/workbook.xml', 'pptx' => 'ppt/presentation.xml'];
 
     public static function store(array $user, int $workspaceId, UploadedFile $file): array
     {
-        $cfg = config(ChatAI::class);
-        if (! $file->isValid()) {
-            throw new ApiException('Upload gagal: ' . $file->getErrorString(), 422);
-        }
-        $original = self::safeName($file->getClientName());
-        $ext = strtolower(pathinfo($original, PATHINFO_EXTENSION));
-        if (! in_array($ext, $cfg->attachmentExtensions, true)) {
-            throw new ApiException('Format file tidak didukung. Gunakan PDF, Office, JPEG, PNG, GIF, WebP, BMP, atau AVIF.', 422);
-        }
-        $size = (int) $file->getSize();
-        if ($size < 1 || $size > $cfg->attachmentMaxBytes) {
-            throw new ApiException('Ukuran file wajib 1 B–10 MiB.', 422);
-        }
+        [$original, $ext, $size] = self::precheck($file);
 
         // Entitlement paket: jumlah & total byte lampiran bulan ini.
         [, $start, $end] = Util::monthRange();
@@ -57,12 +47,8 @@ final class AttachmentService
         Entitlements::assert($workspaceId, 'attachments', (int) $month['n'], 1, 'Lampiran');
         Entitlements::assert($workspaceId, 'attachment_bytes', (int) $month['bytes'], $size, 'Ukuran lampiran');
 
-        $tmp = $file->getTempName();
-        $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($tmp) ?: 'application/octet-stream';
-        if (! in_array($mime, self::MIME_MAP[$ext], true)) {
-            throw new ApiException('Isi file tidak sesuai dengan ekstensinya (' . $mime . ').', 422);
-        }
-        self::assertSafe($tmp, $ext);
+        $mime = self::verifyContent($file, $ext);
+        StorageQuota::assert((int) $user['id'], $workspaceId, $size, 'Lampiran');
 
         $dir = UserStorage::dir((int) $user['id'], 'attachments');
         $stored = Util::token(20) . '.' . $ext;
@@ -88,6 +74,44 @@ final class AttachmentService
         ]);
 
         return ['id' => $publicId, 'name' => $original, 'size' => $size, 'kind' => $kind, 'text_extracted' => $text !== '', 'ocr' => $ocrUsed];
+    }
+
+    /**
+     * Validasi nama, ekstensi, dan ukuran file unggahan. @return array{0:string, 1:string, 2:int} nama aman, ekstensi, ukuran
+     */
+    public static function precheck(UploadedFile $file, bool $allowText = false): array
+    {
+        $cfg = config(ChatAI::class);
+        if (! $file->isValid()) {
+            throw new ApiException('Upload gagal: ' . $file->getErrorString(), 422);
+        }
+        $original = self::safeName($file->getClientName());
+        $ext = strtolower(pathinfo($original, PATHINFO_EXTENSION));
+        if (! in_array($ext, $cfg->attachmentExtensions, true) && ! ($allowText && isset(self::TEXT_EXT[$ext]))) {
+            throw new ApiException('Format file tidak didukung. Gunakan PDF, Office, JPEG, PNG, GIF, WebP, BMP, atau AVIF' . ($allowText ? ', TXT, MD, CSV' : '') . '.', 422);
+        }
+        $size = (int) $file->getSize();
+        if ($size < 1 || $size > $cfg->attachmentMaxBytes) {
+            throw new ApiException('Ukuran file wajib 1 B–10 MiB.', 422);
+        }
+
+        return [$original, $ext, $size];
+    }
+
+    /** Cocokkan isi file (MIME) dengan ekstensi dan periksa keamanannya. @return string MIME */
+    public static function verifyContent(UploadedFile $file, string $ext): string
+    {
+        $tmp = $file->getTempName();
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($tmp) ?: 'application/octet-stream';
+        if (! in_array($mime, self::MIME_MAP[$ext] ?? self::TEXT_EXT[$ext] ?? [], true)) {
+            throw new ApiException('Isi file tidak sesuai dengan ekstensinya (' . $mime . ').', 422);
+        }
+        self::assertSafe($tmp, $ext);
+        if (isset(self::TEXT_EXT[$ext]) && ! mb_check_encoding((string) file_get_contents($tmp), 'UTF-8')) {
+            throw new ApiException('File teks wajib berenkode UTF-8.', 422);
+        }
+
+        return $mime;
     }
 
     public static function safeName(string $name): string

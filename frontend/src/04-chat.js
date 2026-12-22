@@ -15,11 +15,12 @@ function docMeta(name) {
 }
 
 async function mountChat() {
-  const [listData, workspaceData, quotaData, skillData] = await Promise.all([
+  const [listData, workspaceData, quotaData, skillData, projectData] = await Promise.all([
     api('list', {}),
     api('workspace_list').catch(() => ({ workspaces: [], current_uuid: null })),
     api('token_status').catch(() => null),
     api('skill_list').catch(() => ({ skills: [] })),
+    api('project_list').catch(() => ({ projects: [], limit: 0 })),
   ]);
 
   const ui = {
@@ -43,7 +44,13 @@ async function mountChat() {
     modelId: null,
     abort: null,
     searchResults: null,
+    projects: projectData.projects || [],
+    projectLimit: projectData.limit,
+    project: null,        // uuid proyek yang sedang dibuka (filter sidebar & percakapan baru)
+    convProject: null,    // proyek percakapan yang sedang dibuka
+    showProjects: localStorage.getItem('chatai.projects_open') !== '0',
   };
+  const notif = notificationCenter();
   {
     const saved = Number(localStorage.getItem(MODEL_KEY) || 0);
     ui.modelId = ui.modelChoice && ui.models.some((m) => m.id === saved) ? saved : null;
@@ -57,7 +64,7 @@ async function mountChat() {
   const quotaBox = h('button', { type: 'button', class: 'quota', title: 'Buka Dasbor saya', 'aria-live': 'polite', onclick: () => navigate('/?view=dasbor') });
   const userChip = h('button', { type: 'button', class: 'user-chip', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
     avatar(state.user.email),
-    h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: state.user.role === 'admin' ? 'Administrator' : 'Pengguna' })),
+    h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: state.user.role_label || (state.user.role === 'admin' ? 'Administrator' : 'Pengguna') })),
     icon('ellipsis-vertical'));
   const sidebar = h('aside', { class: 'sidebar', id: 'chat-sidebar' },
     h('div', { class: 'sidebar-top' },
@@ -111,7 +118,17 @@ async function mountChat() {
     modelBtn.classList.toggle('is-locked', locked);
     modelBtn.title = ui.models.length < 2 ? 'Model AI dipilih otomatis oleh admin' : locked ? 'Pilih model tersedia di paket berbayar' : 'Pilih model AI';
   }
-  const top = h('header', { class: 'chat-top' }, menuToggle, titleEl, h('div', { class: 'spacer' }), modelBtn, convMenuBtn);
+  const projectChip = h('button', { type: 'button', class: 'project-chip', hidden: true, title: 'Basis pengetahuan proyek' });
+  projectChip.addEventListener('click', () => {
+    const p = ui.convProject || ui.projects.find((x) => x.uuid === ui.project);
+    if (p) runBusy(projectChip, () => projectKnowledge(p.uuid, reloadProjects));
+  });
+  const top = h('header', { class: 'chat-top' }, menuToggle, titleEl, projectChip, h('div', { class: 'spacer' }), modelBtn, notif.bell, convMenuBtn);
+  function renderProjectChip() {
+    const p = ui.convProject || (ui.currentUuid ? null : ui.projects.find((x) => x.uuid === ui.project));
+    projectChip.hidden = !p;
+    if (p) projectChip.replaceChildren(h('span', { class: 'pc-dot pc-' + (p.color || 'indigo') }), h('span', { class: 'truncate', text: p.name }), icon('book-open', 'xs'));
+  }
   const messagesInner = h('div', { class: 'messages-inner' });
   const messages = h('div', { class: 'messages', role: 'log', 'aria-live': 'polite', 'aria-label': 'Pesan' }, messagesInner);
   const toBottom = h('button', { type: 'button', class: 'scroll-bottom', 'aria-label': 'Gulir ke pesan terbaru', title: 'Ke pesan terbaru', hidden: true }, icon('arrow-down'));
@@ -122,19 +139,43 @@ async function mountChat() {
   const textarea = h('textarea', { rows: 1, placeholder: 'Tulis pesan untuk asisten AI…', 'aria-label': 'Pesan' });
   const fileInput = input('file', { multiple: true, accept: ATTACHMENT_ACCEPT, hidden: true, 'aria-label': 'Pilih lampiran' });
   const attachBtn = iconBtn('paperclip', 'Lampirkan file', () => fileInput.click());
+  const templateBtn = iconBtn('bookmark', 'Template prompt (ketik / di awal pesan)', () => openPromptMenu(templateBtn, (body) => insertTemplate(textarea, body)));
+  let stopListening = null;
+  const micBtn = Speech.canListen() ? iconBtn('microphone', 'Dikte dengan suara', () => toggleMic()) : null;
+  function toggleMic() {
+    if (stopListening) { stopListening(); return; }
+    const base = textarea.value.trim() ? textarea.value.replace(/\s*$/, ' ') : '';
+    let finalText = '';
+    micBtn.classList.add('is-on');
+    micBtn.setAttribute('aria-pressed', 'true');
+    stopListening = Speech.listen((fin, interim) => {
+      finalText += fin;
+      textarea.value = base + finalText + interim;
+      autosize();
+      updateSend();
+    }, () => {
+      stopListening = null;
+      micBtn.classList.remove('is-on');
+      micBtn.setAttribute('aria-pressed', 'false');
+      textarea.value = (base + finalText).trimEnd();
+      autosize();
+      updateSend();
+      textarea.focus();
+    });
+  }
   const sendBtn = h('button', { type: 'submit', class: 'btn primary send', 'aria-label': 'Kirim pesan', title: 'Kirim (Enter)' }, icon('arrow-up'));
   const stopBtn = h('button', { type: 'button', class: 'btn send stop', 'aria-label': 'Hentikan jawaban', title: 'Hentikan (Esc)', hidden: true }, icon('stop'));
   stopBtn.addEventListener('click', () => ui.abort?.abort());
   const fileList = h('ul', { class: 'composer-files', 'aria-label': 'Lampiran dipilih', hidden: true });
   const statusEl = h('div', { class: 'composer-status', role: 'status', hidden: true });
   const composer = h('form', { class: 'composer' }, fileList, textarea,
-    h('div', { class: 'composer-tools' }, fileInput, attachBtn, h('div', { class: 'spacer' }), stopBtn, sendBtn));
+    h('div', { class: 'composer-tools' }, fileInput, attachBtn, templateBtn, micBtn, h('div', { class: 'spacer' }), stopBtn, sendBtn));
   const composerArea = h('div', { class: 'composer-area' }, h('div', { class: 'composer-inner' }, statusEl, composer,
     h('div', { class: 'composer-foot' },
       h('span', { class: 'cf-hint', text: 'Skill & format file dipilih otomatis dari pesan · Enter kirim · Shift+Enter baris baru' }),
       h('span', { text: 'AI dapat keliru — periksa informasi penting.' }))));
 
-  const main = h('main', { class: 'chat-main' }, top, messages, toBottom, composerArea);
+  const main = h('main', { class: 'chat-main' }, top, notif.bannerHost, messages, toBottom, composerArea);
   const backdrop = h('button', { type: 'button', class: 'backdrop', 'aria-label': 'Tutup menu', onclick: () => setNav(false) });
   const root = h('div', { class: 'chat-layout' }, sidebar, backdrop, main);
   appRoot.replaceChildren(root);
@@ -185,17 +226,18 @@ async function mountChat() {
   userChip.addEventListener('click', () => {
     const pref = getThemePref();
     openMenu(userChip, [
-      { head: { title: state.user.email, sub: (state.user.role === 'admin' ? 'Administrator' : 'Pengguna') + ' · ' + appName() + (appVersion() ? ' ' + appVersion() : '') } },
+      { head: { title: state.user.email, sub: (state.user.role_label || (state.user.role === 'admin' ? 'Administrator' : 'Pengguna')) + ' · ' + appName() + (appVersion() ? ' ' + appVersion() : '') } },
       { sep: true },
       { label: 'Dasbor saya', icon: 'chart-pie', onClick: () => navigate('/?view=dasbor') },
       { label: 'Pengaturan akun', icon: 'user-gear', onClick: () => navigate('/?view=akun') },
+      state.app?.memory !== false ? { label: 'Personalisasi AI & memori', icon: 'brain', onClick: () => navigate('/?view=akun&tab=personal') } : null,
       { label: 'Berkas saya', icon: 'folder-open', onClick: () => navigate('/?view=berkas') },
       { label: 'Toko · beli paket & token', icon: 'store', onClick: () => navigate('/?view=toko') },
       { label: 'Kelola workspace', icon: 'users', onClick: () => navigate('/?view=workspace') },
       { label: 'API & developer', icon: 'key', onClick: () => navigate('/?view=api') },
       { label: 'Bantuan & tiket', icon: 'life-ring', onClick: () => navigate('/?view=bantuan') },
       state.app?.referral ? { label: 'Ajak teman (referral)', icon: 'gift', onClick: () => navigate('/?view=referral') } : null,
-      state.user.role === 'admin' ? { label: 'Dashboard admin', icon: 'gauge-high', onClick: () => navigate('/dashboard') } : null,
+      state.user.staff ? { label: state.user.role === 'admin' ? 'Dashboard admin' : 'Dashboard staf', icon: 'gauge-high', onClick: () => navigate('/dashboard') } : null,
       { sep: true },
       { heading: 'Tema' },
       { label: 'Terang', icon: 'sun', checked: pref === 'light', onClick: () => setTheme('light') },
@@ -261,6 +303,7 @@ async function mountChat() {
       { label: 'Bagikan tautan', icon: 'share-nodes', onClick: () => shareConv(conv) },
       { label: 'Salin tautan pribadi', icon: 'link', onClick: () => copyText(location.origin + conversationUrl(conv.uuid), 'Tautan disalin (hanya dapat dibuka oleh Anda).') },
       { label: 'Ekspor Markdown', icon: 'file-arrow-down', onClick: () => exportConv(conv) },
+      { label: conv.project_uuid ? 'Pindahkan / keluarkan dari proyek' : 'Pindahkan ke proyek', icon: 'folder-tree', onClick: () => moveConv(conv) },
       { sep: true },
       { label: 'Hapus', icon: 'trash-can', danger: true, onClick: () => deleteConv(conv) },
     ];
@@ -270,7 +313,8 @@ async function mountChat() {
     const active = uuid && uuid === ui.currentUuid;
     const row = h('div', { class: 'conv' + (active ? ' is-active' : '') });
     const open = h('button', { type: 'button', class: 'conv-open', title: conv.title, 'aria-current': active ? 'page' : null },
-      icon(Number(conv.pinned) ? 'thumbtack' : Number(conv.archived) ? 'box-archive' : 'message'), h('span', { text: conv.title || 'Tanpa judul' }));
+      conv.project_uuid && !ui.project ? h('span', { class: 'pc-dot sm pc-' + (conv.project_color || 'indigo'), title: conv.project_name || 'Proyek' })
+        : icon(Number(conv.pinned) ? 'thumbtack' : Number(conv.archived) ? 'box-archive' : 'message'), h('span', { text: conv.title || 'Tanpa judul' }));
     open.addEventListener('click', () => {
       if (!isUuid(conv.uuid)) return toast('UUID percakapan tidak tersedia.', 'error');
       setNav(false);
@@ -285,6 +329,89 @@ async function mountChat() {
     row.append(open, more);
     return row;
   }
+  /* ---------- proyek */
+  async function reloadProjects() {
+    const d = await api('project_list').catch(() => null);
+    if (d) { ui.projects = d.projects || []; ui.projectLimit = d.limit; }
+    if (ui.project && !ui.projects.some((p) => p.uuid === ui.project)) ui.project = null;
+    renderConvs();
+    renderProjectChip();
+  }
+  async function reloadList() {
+    const data = await api('list', ui.project ? { project: ui.project } : {});
+    ui.convs = data.conversations || [];
+    ui.hasMore = Boolean(data.has_more);
+    ui.nextOffset = data.next_offset ?? null;
+    renderConvs();
+  }
+  async function openProject(uuid) {
+    ui.project = uuid;
+    await reloadList();
+    if (ui.currentUuid) { setConversationUrl(null); await openFromUrl(); }
+    else { renderProjectChip(); messagesInner.replaceChildren(welcome()); }
+    setNav(false);
+  }
+  function projectMenu(p) {
+    return [
+      { label: 'Basis pengetahuan (file)', icon: 'book-open', onClick: () => projectKnowledge(p.uuid, reloadProjects) },
+      { label: 'Pengaturan proyek', icon: 'gear', onClick: () => projectEditor(p, () => reloadProjects()) },
+      { sep: true },
+      { label: 'Hapus proyek', icon: 'trash-can', danger: true, onClick: async () => {
+        const ok = await confirmDialog({ title: 'Hapus proyek "' + p.name + '"?', text: 'File basis pengetahuan proyek dihapus permanen. Percakapan di dalamnya tetap ada (dikeluarkan dari proyek).', confirmLabel: 'Hapus proyek', danger: true });
+        if (!ok) return;
+        await api('project_delete', { uuid: p.uuid });
+        if (ui.project === p.uuid) { ui.project = null; await reloadList(); }
+        ui.convs.forEach((c) => { if (c.project_uuid === p.uuid) c.project_uuid = null; });
+        await reloadProjects();
+        toast('Proyek dihapus.', 'success');
+      } },
+    ];
+  }
+  function projectsGroup() {
+    const add = iconBtn('plus', 'Proyek baru', () => {
+      if (ui.projectLimit !== null && ui.projectLimit !== undefined && ui.projects.length >= ui.projectLimit) {
+        return storePrompt(ui.projectLimit === 0 ? 'Proyek belum termasuk paket workspace Anda.' : 'Batas ' + ui.projectLimit + ' proyek untuk paket Anda tercapai. Tingkatkan paket untuk menambah proyek.');
+      }
+      projectEditor(null, async (p) => { await reloadProjects(); await openProject(p.uuid); });
+    }, 'sm');
+    const toggle = h('button', { type: 'button', class: 'link-btn small', text: ui.showProjects ? 'Sembunyikan' : 'Tampilkan (' + ui.projects.length + ')' });
+    toggle.addEventListener('click', () => { ui.showProjects = !ui.showProjects; localStorage.setItem('chatai.projects_open', ui.showProjects ? '1' : '0'); renderConvs(); });
+    const rows = ui.projects.map((p) => {
+      const active = ui.project === p.uuid;
+      const row = h('div', { class: 'conv project-row' + (active ? ' is-active' : '') });
+      const open = h('button', { type: 'button', class: 'conv-open', title: p.description || p.name, 'aria-current': active ? 'true' : null },
+        h('span', { class: 'pc-dot pc-' + (p.color || 'indigo') }), h('span', { text: p.name }), h('small', { class: 'conv-count', text: p.conversations ? String(p.conversations) : '' }));
+      open.addEventListener('click', () => openProject(active ? null : p.uuid).catch(reportError));
+      const more = iconBtn('ellipsis', 'Opsi proyek ' + p.name, (event) => {
+        row.classList.add('menu-open');
+        openMenu(event.currentTarget, projectMenu(p), { onClose: () => row.classList.remove('menu-open') });
+      }, 'sm');
+      row.append(open, more);
+      return row;
+    });
+    return h('div', { class: 'conv-group' }, h('div', { class: 'conv-group-title' }, icon('folder-tree'), 'Proyek', h('span', { class: 'spacer' }), ui.projects.length ? toggle : null, add),
+      ui.showProjects ? rows : null,
+      !ui.projects.length ? h('small', { class: 'sidebar-hint', text: 'Kelompokkan percakapan dengan instruksi & file bersama.' }) : null);
+  }
+  async function moveConv(conv) {
+    if (!ui.projects.length) return toast('Buat proyek dulu dari tombol + di bagian Proyek.', 'info');
+    const sel = selectEl([['', '— Tanpa proyek —'], ...ui.projects.map((p) => [p.uuid, p.name])], conv.project_uuid || '');
+    openModal({
+      title: 'Pindahkan ke proyek', icon: 'folder-tree', desc: conv.title,
+      body: field('Proyek', sel, 'Percakapan memakai instruksi & basis pengetahuan proyek tujuan mulai pesan berikutnya.'),
+      actions: [{ label: 'Batal', class: 'ghost' }, { label: 'Pindahkan', class: 'primary', submit: true, onClick: async () => {
+        const r = await api('conversation_move', { conversation: conv.uuid, uuid: sel.value });
+        conv.project_uuid = r.project?.uuid || null;
+        conv.project_name = r.project?.name || null;
+        conv.project_color = r.project?.color || null;
+        if (String(conv.uuid).toLowerCase() === ui.currentUuid) { ui.convProject = r.project; renderProjectChip(); }
+        if (ui.project && conv.project_uuid !== ui.project) ui.convs = ui.convs.filter((c) => c !== conv);
+        await reloadProjects();
+        toast(r.project ? 'Dipindahkan ke ' + r.project.name + '.' : 'Dikeluarkan dari proyek.', 'success');
+      } }],
+    });
+  }
+
   function renderConvs() {
     const q = ui.search.trim().toLowerCase();
     const local = ui.convs.filter((conv) => !q || String(conv.title || '').toLowerCase().includes(q));
@@ -293,9 +420,15 @@ async function mountChat() {
     const pinned = items.filter((c) => Number(c.pinned) && !Number(c.archived));
     const recent = items.filter((c) => !Number(c.pinned) && !Number(c.archived));
     const archived = items.filter((c) => Number(c.archived));
-    convScroll.replaceChildren();
+    convScroll.replaceChildren(projectsGroup());
+    const activeProject = ui.projects.find((p) => p.uuid === ui.project);
+    if (activeProject) {
+      convScroll.append(h('div', { class: 'project-filter' }, h('span', { class: 'pc-dot pc-' + activeProject.color }), h('strong', { class: 'truncate', text: activeProject.name }),
+        iconBtn('book-open', 'Basis pengetahuan', () => projectKnowledge(activeProject.uuid, reloadProjects), 'sm'),
+        iconBtn('xmark', 'Tampilkan semua percakapan', () => openProject(null), 'sm')));
+    }
     if (!items.length) {
-      convScroll.append(h('div', { class: 'sidebar-empty' }, q ? 'Tidak ada percakapan yang cocok dengan "' + ui.search + '".' : 'Belum ada percakapan. Mulai dengan menulis pesan.'));
+      convScroll.append(h('div', { class: 'sidebar-empty' }, q ? 'Tidak ada percakapan yang cocok dengan "' + ui.search + '".' : activeProject ? 'Belum ada percakapan di proyek ini. Tulis pesan untuk memulai.' : 'Belum ada percakapan. Mulai dengan menulis pesan.'));
     }
     if (pinned.length) convScroll.append(h('div', { class: 'conv-group' }, h('div', { class: 'conv-group-title' }, icon('thumbtack'), 'Disematkan'), pinned.map(convRow)));
     if (recent.length) convScroll.append(h('div', { class: 'conv-group' }, h('div', { class: 'conv-group-title' }, icon('clock-rotate-left'), 'Terbaru'), recent.map(convRow)));
@@ -307,7 +440,7 @@ async function mountChat() {
     if (ui.hasMore && !q) {
       convScroll.append(h('div', { class: 'conv-more' }, btn('Muat lebih banyak', {
         icon: 'angles-down', class: 'ghost sm', onClick: async () => {
-          const more = await api('list', { offset: ui.nextOffset });
+          const more = await api('list', { offset: ui.nextOffset, ...(ui.project ? { project: ui.project } : {}) });
           const known = new Set(ui.convs.map((c) => c.uuid));
           ui.convs.push(...(more.conversations || []).filter((c) => !known.has(c.uuid)));
           ui.hasMore = Boolean(more.has_more);
@@ -445,8 +578,13 @@ async function mountChat() {
     if (content) bar.append(iconBtn('copy', 'Salin pesan', () => copyText(content, 'Pesan disalin.'), 'sm'));
     if (!extra.id) return bar;
     if (isUser) {
+      bar.append(iconBtn('bookmark', 'Simpan sebagai template', () => promptEditor(null, null, content), 'sm'));
       bar.append(iconBtn('pen', 'Edit pesan', () => startEdit(article, content), 'sm edit-btn'));
       return bar;
+    }
+    if (Speech.canSpeak() && content) {
+      const speak = iconBtn('volume-high', 'Bacakan jawaban', () => Speech.toggle(content, speak), 'sm speak-btn');
+      bar.append(speak);
     }
     const up = iconBtn('thumbs-up', 'Jawaban membantu', () => sendFeedback(1), 'sm fb-btn');
     const down = iconBtn('thumbs-down', 'Jawaban kurang membantu', () => sendFeedback(-1), 'sm fb-btn');
@@ -541,6 +679,16 @@ async function mountChat() {
       ['file-pdf', 'Ringkas dokumen PDF yang saya lampirkan', true],
       ['lightbulb', 'Jelaskan perbedaan machine learning dan deep learning'],
     ];
+    const proj = ui.projects.find((p) => p.uuid === ui.project);
+    if (proj) {
+      return h('div', { class: 'welcome' },
+        h('span', { class: 'logo-mark pc-bg-' + proj.color }, icon('folder-tree')),
+        h('h2', { text: proj.name }),
+        h('p', { text: (proj.description ? proj.description + ' · ' : '') + 'Percakapan baru di proyek ini memakai instruksi proyek' + (proj.files ? ' dan ' + proj.files + ' file basis pengetahuan.' : '. Tambahkan file agar AI bisa menjawab dari dokumen Anda.') }),
+        h('div', { class: 'row wrap center' },
+          btn('Basis pengetahuan', { icon: 'book-open', class: 'sm', onClick: () => projectKnowledge(proj.uuid, reloadProjects) }),
+          btn('Pengaturan proyek', { icon: 'gear', class: 'sm ghost', onClick: () => projectEditor(proj, () => reloadProjects()) })));
+    }
     return h('div', { class: 'welcome' },
       h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')),
       h('h2', { text: 'Apa yang bisa saya bantu hari ini?' }),
@@ -580,6 +728,8 @@ async function mountChat() {
       setComposerEnabled(false);
       return;
     }
+    ui.convProject = null;
+    renderProjectChip();
     if (!uuid) {
       messagesInner.replaceChildren(welcome());
       document.title = appName();
@@ -589,6 +739,8 @@ async function mountChat() {
     try {
       const result = await api('messages', { uuid });
       if (token !== loadToken) return;
+      ui.convProject = result.conversation?.project || null;
+      renderProjectChip();
       const byMessage = new Map();
       for (const att of result.attachments || []) {
         const key = String(att.message_id);
@@ -698,7 +850,11 @@ async function mountChat() {
     fileInput.value = '';
     addFiles(files);
   });
-  textarea.addEventListener('input', () => { autosize(); updateSend(); });
+  textarea.addEventListener('input', () => {
+    autosize();
+    updateSend();
+    if (textarea.value === '/') openPromptMenu(templateBtn, (body) => insertTemplate(textarea, body)).catch(reportError);
+  });
   textarea.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && ui.abort) { event.preventDefault(); ui.abort.abort(); return; }
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -897,13 +1053,17 @@ async function mountChat() {
     ui.attachments = ui.attachments.filter((item) => item.state === 'error');
     renderFiles();
     const usedSkill = null;
-    const adoptConversation = (id, rawUuid) => {
+    const adoptConversation = (id, rawUuid, project = null) => {
       if (!isUuid(rawUuid)) return;
       const uuid = rawUuid.toLowerCase();
       if (!wasNew || ui.currentUuid === uuid) return;
       const title = Array.from(content || outgoing[0]?.server?.name || 'Percakapan dengan lampiran').slice(0, 60).join('');
-      ui.convs.unshift({ id: Number(id), uuid, title, pinned: 0, archived: 0 });
+      const proj = project || (ui.project ? ui.projects.find((p) => p.uuid === ui.project) : null);
+      ui.convs.unshift({ id: Number(id), uuid, title, pinned: 0, archived: 0, project_uuid: proj?.uuid || null, project_name: proj?.name || null, project_color: proj?.color || null });
       ui.currentUuid = uuid;
+      ui.convProject = proj || null;
+      renderProjectChip();
+      if (proj) { const p = ui.projects.find((x) => x.uuid === proj.uuid); if (p) p.conversations = (p.conversations || 0) + 1; }
       setConversationUrl(uuid);
       titleEl.textContent = title;
       convMenuBtn.hidden = false;
@@ -919,8 +1079,13 @@ async function mountChat() {
     try {
       const payload = { ...basePayload(usedSkill), text: content, attachment_ids: outgoing.map((item) => item.server.id) };
       if (ui.currentUuid) payload.uuid = ui.currentUuid;
+      else if (ui.project) payload.project = ui.project;
       const result = await streamAnswer(payload, typing, usedSkill?.code, {
-        onMeta: (data) => { adoptConversation(data.id, data.uuid); adoptUserId(data.user_message_id); },
+        onMeta: (data) => {
+          adoptConversation(data.id, data.uuid, data.project);
+          adoptUserId(data.user_message_id);
+          if (data.memory_saved) toast('Diingat: ' + data.memory_saved, 'success', 'Memori');
+        },
       });
       adoptConversation(result.id, result.uuid);
       adoptUserId(result.user_message_id);
@@ -953,6 +1118,7 @@ async function mountChat() {
   renderModel();
   renderQuota();
   renderConvs();
+  renderProjectChip();
   updateSend();
 
   return { root, openFromUrl };

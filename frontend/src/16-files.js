@@ -12,6 +12,7 @@ async function showFilesPage() {
   const body = pageShell('Berkas saya', 'Kembali ke chat', '/');
   const st = { type: 'all', q: '', page: 1, items: [], selected: new Map() };
   const usageBox = h('div', { class: 'files-usage' });
+  const quotaHost = h('div');
   const list = h('div', { class: 'stack' });
   const bulk = h('div', { class: 'files-bulk', hidden: true });
   const seg = h('div', { class: 'seg', role: 'tablist', 'aria-label': 'Jenis berkas' });
@@ -69,6 +70,7 @@ async function showFilesPage() {
     folder = data.folder;
     st.items = append ? st.items.concat(data.items) : data.items;
     renderUsage(data.usage);
+    quotaHost.replaceChildren(storageQuotaBox(data.quota) || '');
     renderList(data.has_more);
   };
 
@@ -95,6 +97,7 @@ async function showFilesPage() {
     h('div', { class: 'section-title' }, h('div', null, h('h2', { text: 'Berkas saya' }),
       h('p', { text: 'Folder pribadi akun Anda: lampiran yang Anda unggah serta dokumen dan gambar yang dibuat AI. Folder ini terpisah dari akun lain dan hanya bisa diakses oleh Anda.' }))),
     usageBox,
+    quotaHost,
     card(null, null, h('div', { class: 'stack' }, h('div', { class: 'files-controls' }, seg, search), bulk, list))));
   await load();
 }

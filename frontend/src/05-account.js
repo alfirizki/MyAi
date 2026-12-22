@@ -17,12 +17,15 @@ const ACCOUNT_TABS = [
   ['profil', 'Profil', 'user'],
   ['keamanan', 'Keamanan', 'shield-halved'],
   ['sesi', 'Sesi & perangkat', 'laptop'],
+  ['personal', 'Personalisasi AI', 'brain'],
+  ['template', 'Template prompt', 'bookmark'],
   ['privasi', 'Privasi & data', 'user-shield'],
 ];
 
 async function showAccountPage() {
   const body = pageShell('Pengaturan akun', 'Kembali ke chat', '/');
-  await renderAccountSettings(body);
+  const tab = new URL(location.href).searchParams.get('tab');
+  await renderAccountSettings(body, ACCOUNT_TABS.some(([key]) => key === tab) ? tab : 'profil');
 }
 
 async function renderAccountSettings(container, initialTab = 'profil') {
@@ -38,7 +41,7 @@ async function renderAccountSettings(container, initialTab = 'profil') {
       onclick: () => select(key),
     }, icon(ic), label)));
     content.replaceChildren(skeletonRows(5));
-    const renderers = { profil: accountProfile, keamanan: accountSecurity, sesi: accountSessions, privasi: accountPrivacy };
+    const renderers = { profil: accountProfile, keamanan: accountSecurity, sesi: accountSessions, privasi: accountPrivacy, personal: accountPersonal, template: accountPrompts };
     try {
       const nodes = await renderers[tab]();
       if (active === tab) content.replaceChildren(...[nodes].flat());
@@ -310,16 +313,22 @@ const FEATURE_LABELS = {
   web_research: ['Riset web', 'magnifying-glass-chart'],
   api_access: ['Akses API (request)', 'key'],
   model_choice: ['Pilih model AI', 'microchip'],
+  storage_mb: ['Penyimpanan file', 'database'],
+  file_retention_days: ['Masa simpan file', 'clock-rotate-left'],
+  projects: ['Proyek & basis pengetahuan', 'folder-tree'],
+  webhooks: ['Webhook API', 'satellite-dish'],
 };
 function featureText(f) {
   const [label] = FEATURE_LABELS[f.feature_key] || [f.feature_key];
   if (!Number(f.enabled)) return label;
+  if (f.feature_key === 'file_retention_days' && (f.quota_limit === null || f.quota_limit === undefined)) return label + ' · selamanya';
   if (f.quota_limit === null || f.quota_limit === undefined) return label + (['conversation_share', 'chat', 'model_choice'].includes(f.feature_key) ? '' : ' · tanpa batas');
-  const value = f.feature_key === 'attachment_bytes' ? fmtBytes(Number(f.quota_limit)) : fmtNum(f.quota_limit);
+  const value = f.feature_key === 'attachment_bytes' ? fmtBytes(Number(f.quota_limit)) : f.feature_key === 'storage_mb' ? fmtBytes(Number(f.quota_limit) * 1048576)
+    : f.feature_key === 'file_retention_days' ? fmtNum(f.quota_limit) + ' hari' : fmtNum(f.quota_limit);
   return label + ' · ' + value + (f.quota_period === 'month' && f.feature_key !== 'members' ? '/bulan' : '');
 }
 function planCard(plan, currentCode, footer = null) {
-  const order = ['tokens', 'chat', 'attachments', 'attachment_bytes', 'ocr', 'generated_documents', 'image_generation', 'web_research', 'model_choice', 'api_access', 'members', 'conversation_share'];
+  const order = ['tokens', 'chat', 'attachments', 'attachment_bytes', 'ocr', 'generated_documents', 'image_generation', 'web_research', 'storage_mb', 'file_retention_days', 'projects', 'model_choice', 'api_access', 'webhooks', 'members', 'conversation_share'];
   const features = (plan.features || []).slice().sort((a, b) => order.indexOf(a.feature_key) - order.indexOf(b.feature_key));
   const price = Number(plan.price_minor) > 0 ? fmtMoney(plan.price_minor, plan.currency) : 'Gratis';
   return h('article', { class: 'plan' + (plan.code === currentCode ? ' is-current' : '') },

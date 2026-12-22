@@ -14,6 +14,7 @@ const ADMIN_PAGES = [
   { group: 'Analitik & bisnis' },
   { page: 'report', label: 'Laporan token', icon: 'chart-column', desc: 'Pemakaian token aktual per pengguna, provider, dan model (UTC).' },
   { page: 'store', label: 'Toko', icon: 'store', desc: 'Katalog paket token, penjualan bulan ini, dan saldo token tambahan per workspace.' },
+  { page: 'announcements', label: 'Pengumuman', icon: 'bullhorn', desc: 'Pesan siaran ke pengguna: banner di aplikasi, pusat notifikasi, dan email opsional. Bisa dijadwalkan dan ditargetkan per paket.' },
   { page: 'tickets', label: 'Tiket bantuan', icon: 'life-ring', desc: 'Pertanyaan & keluhan pelanggan: balas, tutup, dan lacak status.' },
   { page: 'payments', label: 'Pembayaran', icon: 'qrcode', desc: 'Verifikasi bukti bayar QRIS / transfer bank lalu aktifkan paket pelanggan.' },
   { page: 'billing', label: 'Billing', icon: 'credit-card', desc: 'Paket, langganan workspace, invoice, dan event pembayaran.' },
@@ -21,6 +22,7 @@ const ADMIN_PAGES = [
   { page: 'audit', label: 'Audit & operasi', icon: 'clipboard-list', desc: 'Health, backup & uji restore, verifikasi, metrics, migrasi, dan audit log admin.' },
   { page: 'content', label: 'Audit konten', icon: 'user-shield', desc: 'Isi chat & prompt API per pengguna dan keseluruhan, penanda indikasi kejahatan siber, arsip yang dihapus, dan ekspor bukti. Setiap akses tercatat.' },
   { page: 'update', label: 'Pembaruan', icon: 'cloud-arrow-down', desc: 'Versi baru dari GitHub: daftar perubahan, update sekali klik dengan backup database dan rollback.' },
+  { page: 'emails', label: 'Template email', icon: 'envelope-open-text', desc: 'Subjek dan isi email otomatis (verifikasi, reset sandi, undangan, pembayaran, tiket, pengumuman) dengan pratinjau dan uji kirim.' },
   { page: 'system', label: 'Pengaturan sistem', icon: 'sliders', desc: 'Email SMTP, pembayaran, riset web, gambar, alert, metrics, dan registrasi.' },
   { page: 'account', label: 'Pengaturan akun', icon: 'user-gear', desc: 'Profil, keamanan, dan sesi akun admin Anda.' },
 ];
@@ -30,8 +32,46 @@ async function adminData(force = false) {
   return state.adminData;
 }
 
+/** Halaman yang boleh dibuka pengguna ini (null = semua, untuk administrator). */
+function adminAllowed(page) {
+  const pages = state.user?.staff_pages;
+  return state.user?.role === 'admin' || page === 'overview' || (Array.isArray(pages) && pages.includes(page));
+}
+
+/** Daftar menu sesuai peran; judul grup hanya tampil bila ada halaman yang boleh dibuka di bawahnya. */
+function visibleAdminPages() {
+  const out = [];
+  let group = null;
+  for (const item of ADMIN_PAGES) {
+    if (item.group) { group = item; continue; }
+    if (!adminAllowed(item.page)) continue;
+    if (group) { out.push(group); group = null; }
+    out.push(item);
+  }
+  return out;
+}
+
+/** Beranda dashboard untuk staf (bukan administrator). */
+async function staffHome() {
+  const d = await api('admin_staff_home');
+  const tiles = [];
+  if (d.tickets_open !== undefined) tiles.push(['Tiket terbuka', fmtNum(d.tickets_open), 'life-ring', 'tickets']);
+  if (d.payments_pending !== undefined) tiles.push(['Bukti bayar menunggu', fmtNum(d.payments_pending), 'qrcode', 'payments']);
+  if (d.flags_open !== undefined) tiles.push(['Penanda konten terbuka', fmtNum(d.flags_open), 'user-shield', 'content']);
+  return [
+    callout('info', 'id-badge', 'Anda masuk sebagai ' + d.role_label, 'Menu di samping hanya menampilkan bagian yang sesuai peran Anda. Hubungi administrator bila butuh akses lain.'),
+    h('div', { class: 'grid cols-3' }, tiles.map(([label, value, ic, page]) => {
+      const tile = kpi(label, value, 'Buka', ic);
+      tile.classList.add('is-link');
+      tile.addEventListener('click', () => navigate(adminPath(page)));
+      return tile;
+    })),
+  ];
+}
+
 async function showAdmin(page) {
-  if (state.user?.role !== 'admin') return navigate('/', true);
+  if (!state.user?.staff) return navigate('/', true);
+  if (!adminAllowed(page)) return navigate('/dashboard', true);
   if (!adminUI || !adminUI.root.isConnected) adminUI = mountAdmin();
   await adminUI.show(page);
 }
@@ -51,19 +91,19 @@ function mountAdmin() {
   let current = null;
   function renderNav() {
     const data = state.adminData;
-    const counts = data ? { users: data.users.length, providers: data.providers.length, models: data.models.filter((m) => Number(m.active)).length + '/' + data.models.length } : {};
+    const counts = data && !data.limited ? { users: data.users.length, providers: data.providers.length, models: data.models.filter((m) => Number(m.active)).length + '/' + data.models.length } : {};
     const upd = state.updateStatus;
     if (state.ticketsOpen) counts.tickets = String(state.ticketsOpen);
     if (upd?.available) counts.update = upd.check?.behind ? String(upd.check.behind) : 'baru';
     nav.replaceChildren(
-      h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), h('div', null, appName(), h('small', { text: 'Pusat kendali admin' + (appVersion() ? ' · ' + appVersion() : '') }))),
-      ...ADMIN_PAGES.map((item) => item.group ? h('div', { class: 'nav-group', text: item.group }) :
+      h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), h('div', null, appName(), h('small', { text: (state.user.role === 'admin' ? 'Pusat kendali admin' : 'Dashboard staf') + (appVersion() ? ' · ' + appVersion() : '') }))),
+      ...visibleAdminPages().map((item) => item.group ? h('div', { class: 'nav-group', text: item.group }) :
         h('button', {
           type: 'button', class: 'nav-link' + (item.page === current ? ' is-active' : ''), 'aria-current': item.page === current ? 'page' : null,
           onclick: () => { setNav(false); navigate(adminPath(item.page)); },
         }, icon(item.icon), item.label, counts[item.page] !== undefined ? h('span', { class: 'nav-count' + (item.page === 'update' ? ' is-alert' : ''), text: String(counts[item.page]) }) : null)),
       h('div', { class: 'nav-bottom' },
-        h('div', { class: 'user-chip' }, avatar(state.user.email, 'sm'), h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: 'Administrator' }))),
+        h('div', { class: 'user-chip' }, avatar(state.user.email, 'sm'), h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: state.user.role_label || 'Administrator' }))),
         btn('Keluar', { icon: 'right-from-bracket', class: 'ghost block', onClick: logout })));
   }
 
@@ -74,7 +114,8 @@ function mountAdmin() {
     document.title = meta.label + ' · Admin · ' + appName();
     renderNav();
     content.replaceChildren(h('div', { class: 'section-title' }, h('div', null, h('h2', { text: meta.label }), h('p', { text: meta.desc }))), skeletonRows(6));
-    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills, api: adminApiKeys, update: adminUpdate, store: adminStore, tickets: adminTickets, content: adminContentAudit };
+    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills, api: adminApiKeys, update: adminUpdate, store: adminStore, tickets: adminTickets, content: adminContentAudit, announcements: adminAnnouncementsPage, emails: adminEmailTemplatesPage };
+    if (state.user.role !== 'admin') renderers.overview = staffHome;
     try {
       await adminData();
       renderNav();
@@ -99,7 +140,7 @@ function mountAdmin() {
     const head = content.querySelector(':scope > .section-title');
     if (head && !content.querySelector('.skeleton')) head.after(updateBanner(s));
   }
-  refreshUpdateStatus(true);
+  if (state.user.role === 'admin') refreshUpdateStatus(true);
   return { root, show, refreshUpdateNotice };
 }
 
@@ -254,12 +295,12 @@ async function adminUsers(ctx) {
   const seg = h('div', { class: 'seg' });
   const holder = h('div');
   function renderSeg() {
-    seg.replaceChildren(...[['all', 'Semua'], ['admin', 'Admin'], ['user', 'User'], ['inactive', 'Nonaktif']].map(([v, l]) =>
+    seg.replaceChildren(...[['all', 'Semua'], ['admin', 'Admin'], ['staff', 'Staf'], ['user', 'User'], ['inactive', 'Nonaktif']].map(([v, l]) =>
       h('button', { type: 'button', class: filter === v ? 'is-active' : '', onclick: () => { filter = v; renderSeg(); render(); } }, l)));
   }
   function render() {
     const list = data.users.filter((u) => (!query || u.email.toLowerCase().includes(query)) &&
-      (filter === 'all' || (filter === 'inactive' ? !Number(u.active) : u.role === filter && Number(u.active))));
+      (filter === 'all' || (filter === 'inactive' ? !Number(u.active) : filter === 'staff' ? ['support', 'finance', 'moderator'].includes(u.role) && Number(u.active) : u.role === filter && Number(u.active))));
     holder.replaceChildren(list.length ? table([
       { label: 'Pengguna', render: (u) => h('div', { class: 'cell-user' }, avatar(u.email, 'sm'), h('span', { class: 'truncate', text: u.email }), Number(u.id) === Number(state.user.id) ? badge('Anda', 'accent', true) : null) },
       { label: 'Peran', render: (u) => u.ctlRole },
@@ -280,7 +321,8 @@ async function adminUsers(ctx) {
   for (const u of data.users) {
     const own = Number(u.id) === Number(state.user.id);
     const original = { role: u.role, active: Number(u.active), quota: u.monthly_token_limit ?? '' };
-    u.ctlRole = selectEl([['user', 'User'], ['admin', 'Admin']], u.role, { class: 'role-select', disabled: own, 'aria-label': 'Peran ' + u.email });
+    u.ctlRole = selectEl([['user', 'Pengguna'], ['support', 'Staf dukungan'], ['finance', 'Staf keuangan'], ['moderator', 'Moderator'], ['admin', 'Admin']], u.role,
+      { class: 'role-select', disabled: own || state.user.role !== 'admin', 'aria-label': 'Peran ' + u.email });
     u.ctlActive = switchEl(Number(u.active), null, null, { disabled: own, ariaLabel: 'Akun aktif ' + u.email });
     u.ctlQuota = input('number', { min: 0, step: 1000, inputMode: 'numeric', placeholder: 'Tak terbatas', value: u.monthly_token_limit ? String(u.monthly_token_limit) : '', class: 'quota-input', 'aria-label': 'Batas token ' + u.email });
     u.ctlSave = btn('Simpan', { icon: 'floppy-disk', class: 'sm primary', disabled: true, onClick: async () => {
@@ -290,6 +332,7 @@ async function adminUsers(ctx) {
       if (quotaRaw !== '' && (!Number.isInteger(Number(quotaRaw)) || Number(quotaRaw) < 0)) throw Error('Batas token harus bilangan bulat ≥ 0.');
       if (!own && (role !== original.role || active !== original.active)) {
         if (role === 'admin' && original.role !== 'admin' && !await confirmDialog({ title: 'Jadikan admin?', text: u.email + ' akan mendapat akses penuh ke dashboard admin.', confirmLabel: 'Jadikan admin' })) return;
+        if (['support', 'finance', 'moderator'].includes(role) && role !== original.role && !await confirmDialog({ title: 'Jadikan staf?', text: u.email + ' dapat membuka bagian dashboard: ' + ({ support: 'tiket bantuan, daftar pengguna, pengumuman', finance: 'pembayaran, billing, toko, laporan token', moderator: 'audit konten, pengumuman' }[role]) + '.', confirmLabel: 'Simpan peran' })) return;
         await api('user_update', { id: u.id, role, active });
         Object.assign(original, { role, active });
         u.role = role; u.active = active;

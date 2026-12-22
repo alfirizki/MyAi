@@ -13,7 +13,7 @@ final class Settings
     /** Teks panjang multi-baris (Markdown halaman legal). */
     public const LONG_TEXT = ['legal.terms' => 30000, 'legal.privacy' => 30000, 'legal.refund' => 30000];
 
-    public const MAX_LENGTH = ['app.name' => 40, 'app.tagline' => 160, 'research.country' => 2, 'research.searxng_engines' => 200];
+    public const MAX_LENGTH = ['privacy.cookie_text' => 300, 'app.name' => 40, 'app.tagline' => 160, 'research.country' => 2, 'research.searxng_engines' => 200];
 
     /** key => [label, type(text|secret|bool|int|select), default, options?] */
     public const SCHEMA = [
@@ -109,6 +109,11 @@ final class Settings
         'api.log_days'                => ['Simpan riwayat permintaan API (hari)', 'int', 30],
         'api.topup_min'               => ['Top up saldo minimum (Rp)', 'int', 10000],
         'api.topup_max'               => ['Top up saldo maksimum per invoice (Rp)', 'int', 10000000],
+        'api.low_balance_rp'          => ['Kirim webhook credit.low bila saldo API di bawah (Rp)', 'int', 10000],
+        'privacy.cookie_banner'       => ['Tampilkan banner persetujuan cookie', 'bool', true],
+        'privacy.cookie_text'         => ['Teks banner cookie (kosong = teks bawaan)', 'text', ''],
+        'ai.memory_enabled'           => ['Fitur memori & instruksi khusus AI aktif', 'bool', true],
+        'ai.voice_enabled'            => ['Input suara & "Bacakan" di chat aktif', 'bool', true],
         'update.github_token'         => ['Token GitHub untuk pembaruan (fine-grained, Contents: Read-only)', 'secret', ''],
         'update.auto_check'           => ['Cek pembaruan otomatis (tiap 6 jam saat admin membuka dashboard)', 'bool', true],
         'alerts.webhook_url'          => ['Webhook alert (Slack/Discord/Telegram-compatible JSON)', 'secret', ''],

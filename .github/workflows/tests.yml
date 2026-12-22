@@ -98,6 +98,9 @@ jobs:
       - name: Tes alur akun, workspace, tagihan & admin
         run: python3 tests/api/flows_test.py
 
+      - name: Tes modul 1.24 (memori, template, proyek, notifikasi, peran staf, webhook, Excel/Word)
+        run: python3 tests/api/modules_test.py
+
       - name: Self-test aplikasi
         run: php spark chatai:verify
 

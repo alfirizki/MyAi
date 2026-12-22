@@ -13,7 +13,7 @@ use CodeIgniter\HTTP\ResponseInterface;
 /**
  * Router API `?action=...` (kontrak identik dengan frontend).
  * - GET hanya untuk session & mail_status; aksi lain wajib POST + header X-CSRF-Token.
- * - Akses: public | user | admin.
+ * - Akses: public | user | admin (admin = administrator atau staf yang perannya mengizinkan aksi itu, lihat Roles).
  */
 final class Dispatcher
 {
@@ -171,6 +171,46 @@ final class Dispatcher
         'admin_voucher_delete'          => [StoreApi::class, 'voucherDelete', 'admin', 'POST'],
         'admin_payment_receipt'         => [BillingApi::class, 'adminReceipt', 'admin', 'POST'],
         'credit_topup'                  => [BillingApi::class, 'topup', 'user', 'POST'],
+
+        // 1.24.0
+        'me_profile'                    => [PersonalApi::class, 'profile', 'user', 'POST'],
+        'me_profile_save'               => [PersonalApi::class, 'profileSave', 'user', 'POST'],
+        'memory_list'                   => [PersonalApi::class, 'memoryList', 'user', 'POST'],
+        'memory_save'                   => [PersonalApi::class, 'memorySave', 'user', 'POST'],
+        'memory_delete'                 => [PersonalApi::class, 'memoryDelete', 'user', 'POST'],
+        'memory_clear'                  => [PersonalApi::class, 'memoryClear', 'user', 'POST'],
+        'prompt_list'                   => [PersonalApi::class, 'promptList', 'user', 'POST'],
+        'prompt_save'                   => [PersonalApi::class, 'promptSave', 'user', 'POST'],
+        'prompt_delete'                 => [PersonalApi::class, 'promptDelete', 'user', 'POST'],
+        'prompt_use'                    => [PersonalApi::class, 'promptUse', 'user', 'POST'],
+        'notification_list'             => [PersonalApi::class, 'notifications', 'user', 'POST'],
+        'notification_read'             => [PersonalApi::class, 'notificationRead', 'user', 'POST'],
+        'announcement_dismiss'          => [PersonalApi::class, 'announcementDismiss', 'user', 'POST'],
+        'storage_status'                => [PersonalApi::class, 'storage', 'user', 'POST'],
+        'project_list'                  => [ProjectApi::class, 'list', 'user', 'POST'],
+        'project_get'                   => [ProjectApi::class, 'get', 'user', 'POST'],
+        'project_save'                  => [ProjectApi::class, 'save', 'user', 'POST'],
+        'project_delete'                => [ProjectApi::class, 'delete', 'user', 'POST'],
+        'project_file_upload'           => [ProjectApi::class, 'fileUpload', 'user', 'POST'],
+        'project_file_delete'           => [ProjectApi::class, 'fileDelete', 'user', 'POST'],
+        'project_search'                => [ProjectApi::class, 'search', 'user', 'POST'],
+        'conversation_move'             => [ProjectApi::class, 'move', 'user', 'POST'],
+        'webhook_list'                  => [WebhookApi::class, 'list', 'user', 'POST'],
+        'webhook_save'                  => [WebhookApi::class, 'save', 'user', 'POST'],
+        'webhook_delete'                => [WebhookApi::class, 'delete', 'user', 'POST'],
+        'webhook_test'                  => [WebhookApi::class, 'test', 'user', 'POST'],
+        'webhook_rotate'                => [WebhookApi::class, 'rotate', 'user', 'POST'],
+        'webhook_deliveries'            => [WebhookApi::class, 'deliveries', 'user', 'POST'],
+        'webhook_redeliver'             => [WebhookApi::class, 'redeliver', 'user', 'POST'],
+        'admin_announcement_list'       => [StaffApi::class, 'announcementList', 'admin', 'POST'],
+        'admin_announcement_save'       => [StaffApi::class, 'announcementSave', 'admin', 'POST'],
+        'admin_announcement_delete'     => [StaffApi::class, 'announcementDelete', 'admin', 'POST'],
+        'admin_email_templates'         => [StaffApi::class, 'emailTemplates', 'admin', 'POST'],
+        'admin_email_template_save'     => [StaffApi::class, 'emailTemplateSave', 'admin', 'POST'],
+        'admin_email_template_reset'    => [StaffApi::class, 'emailTemplateReset', 'admin', 'POST'],
+        'admin_email_template_preview'  => [StaffApi::class, 'emailTemplatePreview', 'admin', 'POST'],
+        'admin_email_template_test'     => [StaffApi::class, 'emailTemplateTest', 'admin', 'POST'],
+        'admin_staff_home'              => [StaffApi::class, 'home', 'admin', 'POST'],
     ];
 
     /** Aksi yang tetap boleh saat maintenance (agar admin bisa melihat status). */
@@ -200,8 +240,8 @@ final class Dispatcher
                 if (! $user) {
                     throw new ApiException('Silakan masuk terlebih dahulu.', 401);
                 }
-                if ($access === 'admin' && $user['role'] !== 'admin') {
-                    throw new ApiException('Akses khusus admin.', 403);
+                if ($access === 'admin' && ! \App\Libraries\Roles::can($user, $action)) {
+                    throw new ApiException(\App\Libraries\Roles::isStaff($user) ? 'Peran Anda tidak memiliki akses ke fitur ini.' : 'Akses khusus admin.', 403);
                 }
             }
             if (Ops::maintenance() && ! in_array($action, self::MAINTENANCE_ALLOW, true) && ($user['role'] ?? (Auth::user()['role'] ?? null)) !== 'admin') {

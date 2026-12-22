@@ -17,7 +17,7 @@ async function renderRoute() {
   if (!state.user) return showAuth(path === AUTH_PATHS.register ? 'register' : 'login');
   if (isAuthPath(path)) history.replaceState(null, '', '/');
   if (adminPage) {
-    if (state.user.role !== 'admin') return navigate('/', true);
+    if (!state.user.staff) return navigate('/', true);
     chatUI = null;
     return showAdmin(adminPage);
   }
@@ -44,6 +44,7 @@ async function start() {
   const hash = new URL(location.href).hash;
   const verify = hash.match(/^#verify=([a-f0-9]{64})$/);
   const reset = hash.match(/^#reset=([a-f0-9]{64})$/);
+  cookieConsent();
   if (!state.user && verify) return showEmailToken('verify', verify[1]);
   if (!state.user && reset) return showEmailToken('reset', reset[1]);
   // Hasil kembali dari login Google (/auth/google/callback).
@@ -59,6 +60,7 @@ async function start() {
     return;
   }
   await renderRoute();
+  cookieConsent();
 }
 
 window.addEventListener('popstate', () => {

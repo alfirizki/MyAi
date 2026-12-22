@@ -18,6 +18,20 @@
   }
 
   document.documentElement.classList.add('js');
+
+  // Persetujuan cookie (kunci sama dengan aplikasi).
+  const cookieBar = document.getElementById('cookie-bar');
+  if (cookieBar) {
+    let seen = false;
+    try { seen = Boolean(localStorage.getItem('chatai.cookie_consent')); } catch { seen = true; }
+    if (!seen) cookieBar.hidden = false;
+    cookieBar.addEventListener('click', (event) => {
+      const choice = event.target.closest('[data-consent]')?.dataset.consent;
+      if (!choice) return;
+      try { localStorage.setItem('chatai.cookie_consent', JSON.stringify({ v: choice, at: new Date().toISOString() })); } catch { /* mode privat */ }
+      cookieBar.remove();
+    });
+  }
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

@@ -40,7 +40,7 @@ class ChatApi extends BaseApi
         UserStorage::deleteUser($userId);
     }
 
-    private static function deleteConversationFiles(int $conversationId): void
+    public static function deleteConversationFiles(int $conversationId): void
     {
         $db = db_connect();
         $att = $db->table('attachments a')->select('a.user_id, a.stored_name')->join('messages m', 'm.id = a.message_id')->where('m.conversation_id', $conversationId)->get()->getResultArray();
@@ -83,17 +83,22 @@ class ChatApi extends BaseApi
         $user = $this->user();
         $ws = $this->workspace();
         $offset = max(0, (int) $this->int('offset', 0));
-        $builder = $this->db->table('conversations')->select('id, uuid, title, pinned, archived, updated_at')
-            ->where('user_id', $user['id'])->where('workspace_id', $ws['id']);
+        $builder = $this->db->table('conversations')->select('conversations.id, conversations.uuid, conversations.title, conversations.pinned, conversations.archived, conversations.updated_at, p.uuid AS project_uuid, p.name AS project_name, p.color AS project_color')
+            ->join('projects p', 'p.id = conversations.project_id', 'left')
+            ->where('conversations.user_id', $user['id'])->where('conversations.workspace_id', $ws['id']);
+        $projectUuid = $this->str('project', 36);
+        if ($projectUuid !== '') {
+            $builder->where('p.uuid', $projectUuid)->where('p.user_id', $user['id']);
+        }
         $q = trim($this->str('q', 100));
         if ($q !== '') {
             // Judul ATAU isi pesan (LIKE dengan escape wildcard).
             $like = '%' . $this->db->escapeLikeString($q) . '%';
-            $builder->groupStart()->like('title', $q)
+            $builder->groupStart()->like('conversations.title', $q)
                 ->orWhere('EXISTS (SELECT 1 FROM messages mm WHERE mm.conversation_id = conversations.id AND mm.content LIKE ' . $this->db->escape($like) . " ESCAPE '!')", null, false)
                 ->groupEnd();
         }
-        $rows = $builder->orderBy('pinned', 'DESC')->orderBy('updated_at', 'DESC')->orderBy('id', 'DESC')
+        $rows = $builder->orderBy('conversations.pinned', 'DESC')->orderBy('conversations.updated_at', 'DESC')->orderBy('conversations.id', 'DESC')
             ->limit(self::PAGE + 1, $offset)->get()->getResultArray();
         $more = count($rows) > self::PAGE;
         $rows = array_slice($rows, 0, self::PAGE);
@@ -116,6 +121,7 @@ class ChatApi extends BaseApi
             ->join('messages m', 'm.id = a.message_id')->where('m.conversation_id', $conv['id'])->orderBy('a.id')->get()->getResultArray();
         $documents = $this->db->table('generated_documents d')->select('d.message_id, d.name, d.kind, d.size')
             ->join('messages m', 'm.id = d.message_id')->where('m.conversation_id', $conv['id'])->get()->getResultArray();
+        $project = $conv['project_id'] ? $this->db->table('projects')->select('uuid, name, color')->where(['id' => $conv['project_id'], 'user_id' => $user['id']])->get()->getRowArray() : null;
         $share = $this->db->table('conversation_shares')->select('expires_at')->where(['conversation_id' => $conv['id'], 'revoked_at' => null])
             ->where('expires_at >', Util::now())->orderBy('id', 'DESC')->get()->getRowArray();
         foreach ($messages as &$m) {
@@ -137,7 +143,8 @@ class ChatApi extends BaseApi
         }
 
         return [
-            'conversation' => ['id' => (int) $conv['id'], 'uuid' => $conv['uuid'], 'title' => $conv['title'], 'pinned' => (int) $conv['pinned'], 'archived' => (int) $conv['archived'], 'shared_until' => $share['expires_at'] ?? null],
+            'conversation' => ['id' => (int) $conv['id'], 'uuid' => $conv['uuid'], 'title' => $conv['title'], 'pinned' => (int) $conv['pinned'], 'archived' => (int) $conv['archived'], 'shared_until' => $share['expires_at'] ?? null,
+                'project' => $project ? ['uuid' => $project['uuid'], 'name' => $project['name'], 'color' => $project['color']] : null],
             'messages' => $messages, 'attachments' => $attachments, 'documents' => $documents,
         ];
     }
@@ -399,6 +406,15 @@ class ChatApi extends BaseApi
         $conv = isset($this->input['uuid']) && $this->input['uuid'] !== '' ? $this->conversation($user) : null;
         $ws = $conv && $conv['workspace_id'] ? ['id' => (int) $conv['workspace_id']] : $this->workspace();
         $wsId = (int) $ws['id'];
+        $project = null;
+        if ($conv && $conv['project_id']) {
+            $project = $this->db->table('projects')->where(['id' => $conv['project_id'], 'user_id' => $user['id']])->get()->getRowArray();
+        } elseif (! $conv && ($pu = $this->str('project', 36)) !== '') {
+            $project = $this->db->table('projects')->where(['uuid' => $pu, 'user_id' => $user['id']])->get()->getRowArray();
+            if (! $project) {
+                throw new ApiException('Proyek tidak ditemukan.', 404);
+            }
+        }
 
         // Buat ulang / edit: pakai pesan pengguna yang sudah ada; jawaban sesudahnya diganti setelah berhasil.
         $reuse = null;
@@ -483,8 +499,11 @@ class ChatApi extends BaseApi
                 ->where('d.created_at >=', $start)->where('d.created_at <', $end)->countAllResults();
             Entitlements::assert($wsId, 'generated_documents', $docsUsed, 1, 'Pembuatan dokumen');
         }
+        if ($format !== '' || $capability === 'image') {
+            \App\Libraries\StorageQuota::assert((int) $user['id'], $wsId, 64 * 1024, $capability === 'image' ? 'Gambar' : 'Dokumen');
+        }
 
-        $ctx = compact('user', 'text', 'format', 'skill', 'capability', 'ids', 'attachments', 'conv', 'wsId', 'model', 'fallbacks', 'reuse');
+        $ctx = compact('user', 'text', 'format', 'skill', 'capability', 'ids', 'attachments', 'conv', 'wsId', 'model', 'fallbacks', 'reuse', 'project');
         $ctx['editText'] = $editId ? $text : null;
         $ctx['autoSkill'] = $autoSkill;
         $ctx['sources'] = [];
@@ -499,6 +518,27 @@ class ChatApi extends BaseApi
 
         // Susun prompt.
         $system = 'Anda adalah asisten AI yang membantu dalam Bahasa Indonesia kecuali pengguna memakai bahasa lain. Jawab akurat, ringkas, dan gunakan Markdown bila membantu. Tanggal hari ini (UTC): ' . gmdate('Y-m-d') . '.';
+        if (Settings::get('ai.memory_enabled')) {
+            if (! $reuse && ($fact = \App\Libraries\Memory::extractRemember($text)) !== null && (int) ($user['memory_enabled'] ?? 1) === 1) {
+                \App\Libraries\Memory::add((int) $user['id'], $fact, 'chat');
+                $ctx['memory_saved'] = $fact;
+            }
+            if (($personal = \App\Libraries\Memory::prompt($user)) !== null) {
+                $system .= "\n\n" . $personal;
+            }
+        }
+        if ($project) {
+            $system .= "\n\n## Proyek: " . $project['name'] . ($project['description'] ? ' — ' . $project['description'] : '');
+            if (trim((string) $project['instructions']) !== '') {
+                $system .= "\nInstruksi proyek dari pengguna:\n" . trim($project['instructions']);
+            }
+            if ($emit) {
+                $emit('status', 'Mencari di basis pengetahuan proyek…');
+            }
+            if (($kb = \App\Libraries\Knowledge::context((int) $project['id'], $text)) !== null) {
+                $system .= "\n\n" . $kb;
+            }
+        }
         if ($skill) {
             $system .= "\n\n## Skill aktif: " . $skill['name'] . "\n" . $skill['system_prompt'];
         }
@@ -579,7 +619,7 @@ class ChatApi extends BaseApi
             if ($isNew) {
                 $title = Util::title($text !== '' ? $text : ($attachments[0]['original_name'] ?? 'Percakapan dengan lampiran'), 60) ?: 'Percakapan baru';
                 $this->db->table('conversations')->insert([
-                    'uuid' => Util::uuid4(), 'user_id' => $user['id'], 'workspace_id' => $wsId, 'title' => $title,
+                    'uuid' => Util::uuid4(), 'user_id' => $user['id'], 'workspace_id' => $wsId, 'title' => $title, 'project_id' => $ctx['project']['id'] ?? null,
                     'created_at' => Util::now(), 'updated_at' => Util::now(),
                 ]);
                 $conv = $this->db->table('conversations')->where('id', $this->db->insertID())->get()->getRowArray();
@@ -594,6 +634,7 @@ class ChatApi extends BaseApi
             }
             if ($emit) {
                 $emit('meta', ['id' => (int) $conv['id'], 'uuid' => $conv['uuid'], 'title' => $conv['title'], 'skill' => $skill['code'] ?? null,
+                    'memory_saved' => $ctx['memory_saved'] ?? null, 'project' => isset($ctx['project']) ? ['uuid' => $ctx['project']['uuid'], 'name' => $ctx['project']['name'], 'color' => $ctx['project']['color']] : null,
                     'user_message_id' => $userMessageId, 'replaces_after' => $reuse ? (int) $reuse['id'] : null, 'model' => $model['name'],
                     'skill_name' => $skill['name'] ?? null, 'capability' => $capability, 'format' => $format ?: null, 'auto' => (bool) ($ctx['autoSkill'] ?? false)]);
             }

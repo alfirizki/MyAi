@@ -47,6 +47,7 @@ class FilesApi extends BaseApi
 
         return [
             'page' => $page, 'has_more' => count($rows) > self::PER, 'usage' => UserStorage::usage($uid), 'folder' => UserStorage::folderName($uid),
+            'quota' => \App\Libraries\StorageQuota::status($uid, (int) $this->workspace()['id']),
             'items' => array_map(static fn ($r) => [
                 'key' => $r['type'] . '-' . $r['id'], 'type' => $r['type'], 'id' => (int) $r['id'], 'name' => $r['name'], 'mime' => $r['mime'],
                 'size' => (int) $r['size'], 'kind' => $r['kind'], 'created_at' => $r['created_at'],

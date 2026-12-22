@@ -266,15 +266,23 @@ final class ManualPayment
         ]);
         $db->transComplete();
         Tax::afterPaid($inv);
+        Webhooks::dispatch((int) $inv['workspace_id'], 'invoice.paid', ['invoice' => $inv['invoice_number'], 'kind' => $kind, 'amount' => (int) $inv['amount_minor'],
+            'currency' => 'IDR', 'method' => $inv['pay_method'], 'paid_at' => Util::now()]);
+        if ($kind === 'subscription') {
+            $planCode = db_connect()->table('plans')->select('code')->where('id', $inv['plan_id'])->get()->getRow()->code ?? null;
+            Webhooks::dispatch((int) $inv['workspace_id'], 'subscription.updated', ['plan' => $planCode, 'status' => 'active', 'current_period_end' => $period['current_period_end'] ?? null]);
+        }
+        if (! empty($inv['created_by'])) {
+            Notify::user((int) $inv['created_by'], 'payment_paid', 'Pembayaran ' . $inv['invoice_number'] . ' diterima', 'Rp ' . number_format((int) $inv['amount_minor'], 0, ',', '.') . ' telah kami terima. Terima kasih!', '/?view=workspace');
+        }
         Audit::log($actorId, $provider === 'manual' ? 'billing.manual_confirm' : 'billing.' . $provider . '_paid', 'workspace', (int) $inv['workspace_id'],
             ['invoice' => $inv['invoice_number'], 'amount' => (int) $inv['amount_minor']]);
-        self::notifyCustomer($inv, 'Pembayaran diterima — ' . $inv['invoice_number'],
-            "Terima kasih! Pembayaran invoice {$inv['invoice_number']} sebesar Rp " . number_format((int) $inv['amount_minor'], 0, ',', '.') . " telah kami terima.\n\n"
-            . match ($kind) {
+        self::notifyCustomer($inv, 'payment_received', ['invoice' => $inv['invoice_number'], 'amount' => 'Rp ' . number_format((int) $inv['amount_minor'], 0, ',', '.'),
+            'detail' => match ($kind) {
                 'topup'  => 'Saldo API workspace Anda sekarang ' . Credit::format((int) $period['balance_micros']) . '.',
                 'tokens' => number_format((int) $inv['tokens'], 0, ',', '.') . ' token sudah ditambahkan. Saldo token tambahan workspace Anda sekarang ' . number_format((int) $period['tokens_balance'], 0, ',', '.') . ' token.',
                 default  => 'Paket Anda aktif hingga ' . $period['current_period_end'] . ' UTC.',
-            });
+            }]);
 
         return $period;
     }
@@ -288,22 +296,20 @@ final class ManualPayment
         ]);
         self::deleteProof($inv['proof_stored']);
         Audit::log((int) $admin['id'], 'billing.manual_reject', 'workspace', (int) $inv['workspace_id'], ['invoice' => $inv['invoice_number'], 'reason' => $reason]);
-        self::notifyCustomer($inv, 'Bukti bayar perlu diperbaiki — ' . $inv['invoice_number'],
-            "Bukti bayar untuk invoice {$inv['invoice_number']} belum dapat kami verifikasi.\n\nAlasan: {$reason}\n\nSilakan unggah ulang bukti yang benar dari halaman Workspace → Tagihan.");
+        self::notifyCustomer($inv, 'payment_rejected', ['invoice' => $inv['invoice_number'], 'reason' => $reason]);
+        if (! empty($inv['created_by'])) {
+            Notify::user((int) $inv['created_by'], 'payment_rejected', 'Bukti bayar ' . $inv['invoice_number'] . ' ditolak', 'Alasan: ' . $reason . '. Unggah ulang bukti yang benar.', '/?view=workspace');
+        }
     }
 
-    private static function notifyCustomer(array $inv, string $subject, string $body): void
+    private static function notifyCustomer(array $inv, string $template, array $vars): void
     {
         if (! Mailer::configured() || ! $inv['created_by']) {
             return;
         }
         $email = db_connect()->table('users')->select('email')->where('id', $inv['created_by'])->get()->getRowArray()['email'] ?? null;
         if ($email) {
-            try {
-                Mailer::send($email, $subject, $body);
-            } catch (\Throwable $e) {
-                log_message('warning', '[billing] email pelanggan gagal: {e}', ['e' => $e->getMessage()]);
-            }
+            EmailTemplates::send($email, $template, $vars);
         }
     }
 }

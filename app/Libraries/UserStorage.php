@@ -9,6 +9,7 @@ use Config\ChatAI;
  *
  *   writable/uploads/users/u{ID}/attachments/   ← lampiran yang diunggah pengguna
  *   writable/uploads/users/u{ID}/documents/     ← dokumen & gambar hasil AI
+ *   writable/uploads/users/u{ID}/knowledge/     ← file basis pengetahuan proyek
  *
  * Folder berada di luar public/ (tidak bisa diakses langsung lewat URL); file hanya diunduh lewat API setelah
  * kepemilikan dicek. File lama di folder bersama (uploads/attachments, uploads/documents) dipindahkan oleh
@@ -16,7 +17,7 @@ use Config\ChatAI;
  */
 final class UserStorage
 {
-    public const KINDS = ['attachments', 'documents'];
+    public const KINDS = ['attachments', 'documents', 'knowledge'];
 
     public static function root(): string
     {
@@ -98,14 +99,16 @@ final class UserStorage
         @rmdir($base);
     }
 
-    /** Total pemakaian penyimpanan akun (byte) menurut database. @return array{attachments:int, documents:int, total:int, files:int} */
+    /** Total pemakaian penyimpanan akun (byte) menurut database. @return array{attachments:int, documents:int, knowledge:int, total:int, files:int} */
     public static function usage(int $userId): array
     {
         $db = db_connect();
         $a = $db->table('attachments')->select('COUNT(*) AS n, COALESCE(SUM(size),0) AS b')->where('user_id', $userId)->get()->getRow();
         $d = $db->table('generated_documents')->select('COUNT(*) AS n, COALESCE(SUM(size),0) AS b')->where('user_id', $userId)->get()->getRow();
+        $k = $db->tableExists('project_files') ? $db->table('project_files')->select('COUNT(*) AS n, COALESCE(SUM(size),0) AS b')->where('user_id', $userId)->get()->getRow() : (object) ['n' => 0, 'b' => 0];
 
-        return ['attachments' => (int) $a->b, 'documents' => (int) $d->b, 'total' => (int) $a->b + (int) $d->b, 'files' => (int) $a->n + (int) $d->n];
+        return ['attachments' => (int) $a->b, 'documents' => (int) $d->b, 'knowledge' => (int) $k->b, 'total' => (int) $a->b + (int) $d->b + (int) $k->b,
+            'files' => (int) $a->n + (int) $d->n + (int) $k->n];
     }
 
     /**

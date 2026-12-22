@@ -113,5 +113,6 @@ class ChatAI extends BaseConfig
         'update_check'   => [20, 300],
         'test_email'     => [5, 600],
         'voucher'        => [20, 600],
+        'webhook_test'   => [10, 300],
     ];
 }

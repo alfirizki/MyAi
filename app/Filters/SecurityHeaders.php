@@ -31,7 +31,7 @@ class SecurityHeaders implements FilterInterface
         }
         $response->setHeader('X-Content-Type-Options', 'nosniff');
         $response->setHeader('Referrer-Policy', 'same-origin');
-        $response->setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+        $response->setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(), payment=()');
         $response->setHeader('Cross-Origin-Opener-Policy', 'same-origin');
         if ($request instanceof \CodeIgniter\HTTP\IncomingRequest && $request->isSecure()) {
             $response->setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');

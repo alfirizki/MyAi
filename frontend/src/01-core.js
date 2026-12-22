@@ -60,6 +60,8 @@ const ADMIN_ROUTES = Object.freeze({
   '/dashboard/tiket': 'tickets',
   '/dashboard/audit-konten': 'content',
   '/dashboard/pengaturan-akun': 'account',
+  '/dashboard/pengumuman': 'announcements',
+  '/dashboard/template-email': 'emails',
 });
 
 /* ---------------------------------------------------------------- state */

@@ -94,6 +94,9 @@ final class Credit
             $db->table('token_usage')->where('id', $usageId)->update(['charged' => 2]);
         }
         $db->transComplete();
+        if ($row && (int) $row['charged'] === 1) {
+            Webhooks::creditLow((int) $row['workspace_id'], self::balance((int) $row['workspace_id']));
+        }
     }
 
     /** Batalkan: seluruh hold dikembalikan, biaya 0. */

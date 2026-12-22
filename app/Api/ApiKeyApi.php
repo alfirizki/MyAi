@@ -62,7 +62,10 @@ final class ApiKeyApi extends BaseApi
         $created = ApiKeys::create($user, (int) $ws['id'], $this->str('name', 200), $opts);
         $row = $created['row'] + ['workspace_name' => $ws['name'], 'workspace_uuid' => $ws['uuid'], 'last_used_at' => null, 'last_ip' => null, 'revoked_at' => null, 'expires_at' => $opts['expires_at'] ?? null];
 
-        return ['key' => $created['key'], 'item' => ApiKeys::publicView($row)];
+        $view = ApiKeys::publicView($row);
+        \App\Libraries\Webhooks::dispatch((int) $ws['id'], 'api_key.created', ['id' => $view['id'] ?? null, 'name' => $view['name'] ?? null, 'prefix' => $view['prefix'] ?? null, 'expires_at' => $opts['expires_at'] ?? null]);
+
+        return ['key' => $created['key'], 'item' => $view];
     }
 
     /** Batas & pembatasan kunci dari input (dipakai saat membuat dan mengubah). */
@@ -218,6 +221,7 @@ final class ApiKeyApi extends BaseApi
             throw new ApiException('API key tidak ditemukan.', 404);
         }
         ApiKeys::revoke((int) $key['id'], (int) $user['id']);
+        \App\Libraries\Webhooks::dispatch((int) $key['workspace_id'], 'api_key.revoked', ['id' => $key['public_id'], 'name' => $key['name'], 'prefix' => $key['key_prefix']]);
 
         return ['ok' => true];
     }

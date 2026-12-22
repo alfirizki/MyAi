@@ -478,5 +478,12 @@ stream = client.chat.completions.create(
   </div>
 </footer>
 <button type="button" class="to-top" id="to-top" aria-label="Kembali ke atas" hidden><?= $icon('arrow-up') ?></button>
+<?php if (! empty($cookieBanner)): ?>
+<div class="cookie-bar" id="cookie-bar" role="dialog" aria-label="Persetujuan cookie" hidden>
+  <?= $icon('cookie-bite') ?>
+  <p><?= esc($cookieText !== '' ? $cookieText : 'Kami memakai cookie yang diperlukan agar Anda tetap masuk dan aplikasi aman. Cookie opsional (mis. analitik) hanya dipakai bila Anda setuju.') ?> <a href="/privasi">Kebijakan privasi</a></p>
+  <div class="cookie-actions"><button type="button" class="btn ghost sm" data-consent="necessary">Hanya yang diperlukan</button><button type="button" class="btn primary sm" data-consent="all">Terima semua</button></div>
+</div>
+<?php endif ?>
 </body>
 </html>
