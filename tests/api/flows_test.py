@@ -355,6 +355,12 @@ def run(A):
     check(code in (200, 422), 'profil penagihan workspace', (code, j))
 
     # ------------------------------------------------------------------ tagihan langganan
+    # Seeder membuat paket Pro berharga 0 (admin wajib mengisi harga); di database baru beri harga dulu agar bisa dibeli.
+    code, j = A.call('billing_status')
+    pro = next((p for p in j.get('plans', []) if p.get('code') == 'pro'), {})
+    if int(pro.get('price_minor') or 0) <= 0:
+        code, j = A.call('admin_plan_save', {'code': 'pro', 'price_minor': 99000})
+        check(code == 200, 'admin mengisi harga paket Pro', j)
     code, j = U.call('billing_checkout', {'plan_code': 'pro', 'months': 1})
     inv = j.get('invoice') or {}
     number = inv.get('invoice_number') or j.get('invoice_number')
