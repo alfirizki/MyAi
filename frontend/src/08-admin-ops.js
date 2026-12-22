@@ -179,6 +179,22 @@ async function adminSystem(ctx) {
   const alertExtra = h('div', { class: 'stack' }, callout('info', 'bell', 'Alert otomatis', 'Cron "php spark chatai:alert" tiap 5 menit mengirim alert saat health menurun, error rate ≥ 5%, provider gagal, atau uji restore > 35 hari.'));
   alertExtra.actions = [alertBtn];
 
+  const ip = data.ip_info || {};
+  const hosts = data.hosts || {};
+  const netExtra = h('div', { class: 'stack' },
+    callout(ip.remote && ip.ip === ip.remote && /^(127\.|::1$|10\.|192\.168\.)/.test(ip.ip) ? 'warning' : 'success', 'location-dot', 'IP Anda terbaca: ' + (ip.ip || '—'),
+      'Koneksi dari ' + (ip.remote || '—') + (ip.via === 'cf-connecting-ip' ? ' · diambil dari header CF-Connecting-IP (Cloudflare).' : ip.via === 'x-forwarded-for' ? ' · diambil dari header X-Forwarded-For.' : ' · tanpa header proxy.')
+      + (ip.remote && ip.ip === ip.remote && /^(127\.|::1$|10\.|192\.168\.)/.test(ip.ip) ? ' Bila ini bukan IP Anda yang sebenarnya, server berada di belakang proxy yang tidak mengirim header IP; tambahkan IP proxy di bawah.' : '')),
+    callout('info', 'globe', 'Domain', 'Utama: ' + (hosts.base || '—') + ' · Tambahan: ' + ((hosts.extra || []).join(', ') || 'belum ada') + '. Tambah domain lewat .env: app.extraHostnames = \'ai.domainlain.com\' lalu daftarkan juga redirect URI Google untuk domain itu.'));
+
+  const remoteOut = h('div');
+  const remoteTest = btn('Uji salinan backup', { icon: 'cloud-arrow-up', onClick: async () => {
+    const r = await api('admin_backup_remote_test');
+    remoteOut.replaceChildren(callout(r.ok ? 'success' : 'danger', r.ok ? 'circle-check' : 'circle-xmark', r.ok ? 'Berhasil' : 'Gagal', r.detail));
+  } });
+  const remoteExtra = h('div', { class: 'stack' }, callout('info', 'cloud', 'Kapan disalin', 'Setiap backup dari cron "php spark chatai:backup" atau tombol Buat backup langsung disalin. Telegram memakai bot & chat ID di bagian Alert (maks. 49 MB). Untuk R2/S3, buat bucket privat dan kunci yang hanya boleh menulis ke bucket itu.'), remoteOut);
+  remoteExtra.actions = [remoteTest];
+
   const testProvider = selectEl(Object.entries(RESEARCH_LABELS).filter(([k]) => k !== 'none'), byKey.get('research.provider')?.value !== 'none' ? byKey.get('research.provider')?.value : 'wikipedia');
   const testQuery = input('text', { value: 'berita teknologi terbaru', 'aria-label': 'Kata kunci uji' });
   const testOut = h('div', { class: 'stack' });
@@ -228,6 +244,9 @@ async function adminSystem(ctx) {
       ['billing.business_address', { span: true, rows: 2, placeholder: 'Jl. Contoh No. 1, Jakarta · 0812-xxxx · halo@contoh.id' }],
       ['billing.reminders', { span: true, hint: 'Paket langganan & token Toko akan berakhir, paket masuk masa tenggang/berakhir, dan kuota token bulanan 90%.' }]]),
     section('Midtrans (opsional)', 'Checkout otomatis via Midtrans Snap — dipakai bila metode pembayaran = Midtrans.', ['billing.midtrans_production', 'billing.midtrans_server_key', 'billing.midtrans_client_key'], midtransExtra),
+    section('Jaringan, IP & domain', 'Menentukan IP asli pengunjung untuk batas percobaan login, rate limit, IP per API key, dan audit log. Di belakang Cloudflare Tunnel atau Nginx, IP asli dibaca dari header proxy; header hanya dipercaya dari jaringan lokal, rentang IP Cloudflare, atau daftar di bawah.', [
+      ['security.proxy_mode', { labels: { auto: 'Otomatis (Cloudflare lalu X-Forwarded-For)', cloudflare: 'Cloudflare saja (CF-Connecting-IP)', forwarded: 'Proxy biasa (X-Forwarded-For)', none: 'Tanpa proxy (server langsung terbuka)' }, hint: 'Pilih "Tanpa proxy" bila server diakses langsung tanpa Cloudflare/Nginx di depannya.' }],
+      ['security.trusted_proxies', { rows: 2, placeholder: 'mis. 203.0.113.10 atau 10.8.0.0/16', hint: 'Jaringan lokal & rentang Cloudflare sudah otomatis tepercaya.' }]], netExtra),
     section('Keamanan: anti-robot', 'Formulir daftar, masuk, dan lupa kata sandi selalu memakai honeypot dan menolak email sekali pakai. Tambahkan Cloudflare Turnstile (gratis) untuk perlindungan lebih kuat: dash.cloudflare.com → Turnstile → Add widget (domain situs Anda), lalu salin Site key & Secret key.', [
       ['security.turnstile_site_key', { span: true, placeholder: '0x4AAAAAAA…' }], ['security.turnstile_secret', { span: true }],
       ['security.blocked_email_domains', { span: true, rows: 2, placeholder: 'contoh-spam.com, domain-lain.net', hint: 'Pisahkan dengan koma atau baris baru.' }]]),
@@ -262,12 +281,22 @@ async function adminSystem(ctx) {
       'api.enabled', ['api.billing_mode', { labels: { quota: 'Kuota paket (token termasuk langganan)', credit: 'Bayar per token (saldo prabayar)' }, hint: 'Bayar per token: atur harga tiap model di halaman Model, pelanggan top up saldo lewat QRIS/transfer.' }],
       ['api.rpm', { hint: 'Pengguna dapat menurunkan per kunci, tidak menaikkan.' }], 'api.concurrency', 'api.max_keys',
       ['billing.markup_percent', { hint: 'Harga jual = modal × (1 + markup). Contoh 20: modal Rp500 → jual Rp600 per 1 jt token. Terapkan ke semua model lewat tombol di halaman Model.' }],
-      ['billing.markup_auto', { hint: 'Modal provider Tokenku (tokenku.cloud) diambil otomatis saat sinkron provider.' }], ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }], 'api.topup_min', 'api.topup_max']),
+      ['billing.markup_auto', { hint: 'Modal provider Tokenku (tokenku.cloud) diambil otomatis saat sinkron provider.' }], ['api.max_output_tokens', { hint: 'max_tokens dari klien dipangkas ke nilai ini.' }], 'api.topup_min', 'api.topup_max',
+      ['api.log_days', { hint: 'Riwayat permintaan per kunci untuk pelanggan; dibersihkan cron harian chatai:retention.' }],
+      ['api.accept_legacy_keys', { hint: data.legacy_keys ? data.legacy_keys + ' kunci lama (mai-…) masih aktif. Bila dimatikan, kunci itu langsung ditolak (HTTP 401) dan pemiliknya perlu membuat kunci baru.' : 'Tidak ada kunci lama (mai-…) yang aktif; aman dimatikan.' }]]),
     section('Pembaruan aplikasi', 'Notifikasi & update dari GitHub (Dashboard → Pembaruan). Repo dan branch diatur di .env (chatai.updateRepo, chatai.updateBranch).', [
       ['update.github_token', { span: true, hint: 'Wajib untuk repo privat. GitHub → Settings → Developer settings → Fine-grained token: pilih repo ini saja, izin Contents: Read-only.' }], 'update.auto_check']),
     h('div', { class: 'grid cols-2' },
-      section('Alert', 'Notifikasi operasional ke tim.', [['alerts.webhook_url', { span: true }], ['alerts.email', { span: true }]], alertExtra),
+      section('Alert', 'Notifikasi operasional ke tim: gangguan sistem, bukti bayar, tiket, dan pembaruan.', [['alerts.webhook_url', { span: true }], ['alerts.email', { span: true }],
+        ['alerts.telegram_bot_token', { span: true, hint: 'Buat bot lewat @BotFather, kirim satu pesan ke bot (atau tambahkan ke grup), lalu ambil chat ID dari @userinfobot.' }], ['alerts.telegram_chat_id', { placeholder: 'mis. 123456789 atau -100…' }],
+        ['alerts.events', { labels: { all: 'Semua', ops: 'Gangguan sistem saja', business: 'Pembayaran, tiket & pembaruan saja' }, hint: 'Berlaku untuk Telegram & WhatsApp.' }],
+        ['alerts.whatsapp_token', { span: true, hint: 'fonnte.com → hubungkan nomor WhatsApp pengirim → salin token perangkat.' }], ['alerts.whatsapp_target', { span: true, placeholder: '08123456789' }]], alertExtra),
       section('Metrics', 'Observability untuk Prometheus/Grafana.', [['metrics.token', { span: true }]], metricsExtra)),
+    section('Backup ke luar server', 'Salinan otomatis setiap backup database, supaya data tetap aman bila server rusak.', [
+      ['backup.remote', { labels: { none: 'Nonaktif (hanya di server ini)', s3: 'Bucket S3 / Cloudflare R2 / Backblaze B2', telegram: 'Kirim ke Telegram (bot Alert)' } }],
+      ['backup.s3_endpoint', { span: true, placeholder: 'https://<id-akun>.r2.cloudflarestorage.com' }], ['backup.s3_bucket', { placeholder: 'backup-chatai' }],
+      ['backup.s3_region', { placeholder: 'auto', hint: 'R2: auto. AWS: mis. ap-southeast-1.' }], ['backup.s3_prefix', { placeholder: 'chatai-backup/' }],
+      ['backup.s3_access_key'], ['backup.s3_secret_key', { span: true }]], remoteExtra),
   ];
 }
 

@@ -78,6 +78,10 @@ final class Backup
             @chmod($file, 0600);
             Ops::event('backup', 'succeeded', $id, ['size' => $meta['size'], 'engine' => $engine, 'trigger' => $trigger]);
             self::prune(config(ChatAI::class)->backupRetention);
+            // Salinan ke luar server (bukan saat updater membuat backup cepat sebelum pembaruan).
+            if (in_array($trigger, ['cli', 'admin', 'cron'], true) && BackupRemote::mode() !== 'none') {
+                $meta['remote'] = BackupRemote::push($id);
+            }
 
             return $meta;
         } catch (\Throwable $e) {

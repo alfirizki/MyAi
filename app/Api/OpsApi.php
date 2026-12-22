@@ -23,7 +23,9 @@ class OpsApi extends BaseApi
         $this->user();
 
         return ['settings' => Settings::forAdmin(), 'mail' => Mailer::status() + ['source' => Mailer::config()['source']],
-            'notify_url_midtrans' => rtrim(base_url(), '/') . '/webhooks/midtrans', 'notify_url_dana' => \App\Libraries\Dana::notifyUrl(), 'google_redirect_uri' => \App\Libraries\GoogleAuth::redirectUri(), 'restore_test_database' => config(ChatAI::class)->restoreTestDatabase];
+            'notify_url_midtrans' => rtrim(base_url(), '/') . '/webhooks/midtrans', 'notify_url_dana' => \App\Libraries\Dana::notifyUrl(), 'google_redirect_uri' => \App\Libraries\GoogleAuth::redirectUri(), 'restore_test_database' => config(ChatAI::class)->restoreTestDatabase,
+            'ip_info' => \App\Libraries\Util::ipInfo(), 'legacy_keys' => \App\Libraries\ApiKeys::legacyActiveCount(),
+            'hosts' => ['base' => rtrim(config('App')->baseURL, '/'), 'extra' => config('App')->allowedHostnames, 'current' => rtrim(base_url(), '/')]];
     }
 
     /** Uji mesin pencari dari Pengaturan sistem (satu mesin, tanpa cadangan). */
@@ -204,6 +206,16 @@ class OpsApi extends BaseApi
         RateLimiter::hit('admin_ops', (string) $admin['id']);
 
         return SelfTest::run((bool) $this->bool('provider'), 'admin', (int) $admin['id']);
+    }
+
+    public function backupRemoteTest(): array
+    {
+        $admin = $this->user();
+        RateLimiter::hit('admin_ops', (string) $admin['id']);
+        $r = \App\Libraries\BackupRemote::test();
+        Audit::log((int) $admin['id'], 'backup_remote_test', null, null, ['ok' => $r['ok']]);
+
+        return $r;
     }
 
     public function alertTest(): array

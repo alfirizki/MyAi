@@ -21,6 +21,8 @@
 #--------------------------------------------------------------------
 
 # app.baseURL = ''
+# Domain tambahan (dipisah koma), mis. subdomain dari domain lain yang diarahkan ke server ini:
+# app.extraHostnames = ''
 # If you have trouble with `.`, you could also use `_`.
 # app_baseURL = ''
 # app.forceGlobalSecureRequests = false

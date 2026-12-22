@@ -26,6 +26,8 @@ $routes->get('metrics', 'MetricsController::index');
 $routes->get('v1/models', 'V1::models');
 $routes->get('v1/models/(:any)', 'V1::model/$1');
 $routes->post('v1/chat/completions', 'V1::chatCompletions');
+$routes->post('v1/completions', 'V1::completions');
+$routes->post('v1/responses', 'V1::responses');
 $routes->post('v1/embeddings', 'V1::embeddings');
 $routes->post('v1/images/generations', 'V1::imagesGenerations');
 $routes->options('v1/(:any)', 'V1::options');

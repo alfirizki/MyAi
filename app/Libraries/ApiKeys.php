@@ -22,6 +22,18 @@ final class ApiKeys
         return hash('sha256', $key);
     }
 
+    /** Jumlah kunci aktif berawalan lama (mai-), untuk admin sebelum mematikannya. */
+    public static function legacyActiveCount(): int
+    {
+        $q = db_connect()->table('api_keys')->where('revoked_at', null)
+            ->groupStart()->where('expires_at', null)->orWhere('expires_at >', Util::now())->groupEnd()->groupStart();
+        foreach (self::LEGACY_PREFIXES as $i => $p) {
+            $i === 0 ? $q->like('key_prefix', $p, 'after') : $q->orLike('key_prefix', $p, 'after');
+        }
+
+        return $q->groupEnd()->countAllResults();
+    }
+
     public static function enabled(): bool
     {
         return (bool) Settings::get('api.enabled');
@@ -59,7 +71,9 @@ final class ApiKeys
             'key_hash'            => self::hash($key),
             'rpm_limit'           => $opts['rpm_limit'] ?? null,
             'monthly_token_limit' => $opts['monthly_token_limit'] ?? null,
+            'monthly_cost_limit'  => $opts['monthly_cost_limit'] ?? null,
             'allowed_models'      => $opts['allowed_models'] ?? null,
+            'allowed_ips'         => $opts['allowed_ips'] ?? null,
             'expires_at'          => $opts['expires_at'] ?? null,
             'created_at'          => Util::now(),
         ];
@@ -100,6 +114,9 @@ final class ApiKeys
         if ($prefix === null || strlen($token) !== strlen($prefix) + 48 || ! ctype_xdigit(substr($token, strlen($prefix)))) {
             throw new ApiException('API key tidak valid.', 401, ['code' => 'invalid_api_key']);
         }
+        if ($prefix !== self::PREFIX && ! Settings::get('api.accept_legacy_keys')) {
+            throw new ApiException('API key versi lama (' . $prefix . '...) sudah tidak berlaku. Buat API key baru (' . self::PREFIX . '...) di menu API & developer.', 401, ['code' => 'legacy_api_key']);
+        }
         $db = db_connect();
         $key = $db->table('api_keys')->where('key_hash', self::hash($token))->get()->getRowArray();
         if (! $key || ! hash_equals($key['key_hash'], self::hash($token))) {
@@ -110,6 +127,20 @@ final class ApiKeys
         }
         if ($key['expires_at'] !== null && $key['expires_at'] <= Util::now()) {
             throw new ApiException('API key sudah kedaluwarsa.', 401, ['code' => 'expired_api_key']);
+        }
+        $ips = self::allowedIps($key);
+        if ($ips !== null) {
+            $ip = Util::clientIp();
+            $ok = false;
+            foreach ($ips as $range) {
+                if (Util::ipInRange($ip, $range)) {
+                    $ok = true;
+                    break;
+                }
+            }
+            if (! $ok) {
+                throw new ApiException('Permintaan dari IP ' . $ip . ' tidak diizinkan untuk API key ini.', 403, ['code' => 'ip_not_allowed']);
+            }
         }
         $user = $db->table('users')->where('id', $key['user_id'])->get()->getRowArray();
         if (! $user || ! (int) $user['active']) {
@@ -209,6 +240,10 @@ final class ApiKeys
             if ($keyLimit > 0 && self::keyUsedThisMonth((int) $key['id']) + (int) $pending['r'] >= $keyLimit) {
                 throw new ApiException('Batas token bulanan untuk API key ini telah habis.', 429, ['code' => 'insufficient_quota']);
             }
+            $costLimit = (int) ($key['monthly_cost_limit'] ?? 0);
+            if ($costLimit > 0 && self::keyCostThisMonth((int) $key['id']) >= $costLimit) {
+                throw new ApiException('Batas biaya bulanan untuk API key ini (Rp ' . number_format($costLimit / Credit::MICRO, $costLimit % (Credit::MICRO) === 0 ? 0 : 2, ',', '.') . ') telah tercapai.', 429, ['code' => 'insufficient_quota']);
+            }
             // Kunci lama tetap ditolak bila workspace turun ke paket tanpa Akses API (mis. Free), di mode apa pun.
             $api = Entitlements::feature($wsId, 'api_access');
             if (! $api['enabled']) {
@@ -240,6 +275,84 @@ final class ApiKeys
         } finally {
             $db->transException(false);
         }
+    }
+
+    public static function keyCostThisMonth(int $keyId): int
+    {
+        [, $start, $end] = Util::monthRange();
+
+        return (int) (db_connect()->table('token_usage')->selectSum('cost_micros', 'c')->where('api_key_id', $keyId)
+            ->where('created_at >=', $start)->where('created_at <', $end)->get()->getRow()->c ?? 0);
+    }
+
+    /** Daftar IP/CIDR yang diizinkan, atau null bila semua IP boleh. */
+    public static function allowedIps(?array $key): ?array
+    {
+        $list = preg_split('/[\s,]+/', trim((string) ($key['allowed_ips'] ?? '')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return $list ? $list : null;
+    }
+
+    /**
+     * Normalisasi & validasi daftar IP/CIDR dari pengguna. @return string|null disimpan di kolom allowed_ips
+     */
+    public static function parseIpList(mixed $raw): ?string
+    {
+        $items = is_array($raw) ? $raw : (preg_split('/[\s,]+/', (string) $raw, -1, PREG_SPLIT_NO_EMPTY) ?: []);
+        $out = [];
+        foreach ($items as $item) {
+            $item = trim((string) $item);
+            if ($item === '') {
+                continue;
+            }
+            [$ip, $bits] = array_pad(explode('/', $item, 2), 2, null);
+            $v6 = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+            if (! filter_var($ip, FILTER_VALIDATE_IP) || ($bits !== null && (! ctype_digit($bits) || (int) $bits > ($v6 ? 128 : 32)))) {
+                throw new ApiException('Alamat IP tidak valid: ' . mb_substr($item, 0, 60) . '. Contoh: 203.0.113.7 atau 203.0.113.0/24.', 422);
+            }
+            $out[] = $item;
+        }
+        $out = array_values(array_unique($out));
+        if (count($out) > 20) {
+            throw new ApiException('Maksimal 20 alamat IP per API key.', 422);
+        }
+
+        return $out ? implode(',', $out) : null;
+    }
+
+    /** Catat satu permintaan /v1 (berhasil maupun gagal) untuk riwayat pelanggan. */
+    public static function logRequest(array $ctx, array $row): void
+    {
+        try {
+            $db = db_connect();
+            $tokens = ['prompt_tokens' => 0, 'completion_tokens' => 0, 'cost_micros' => 0];
+            if (! empty($row['usage_id'])) {
+                $u = $db->table('token_usage')->select('prompt_tokens, completion_tokens, cost_micros, status')->where('id', $row['usage_id'])->get()->getRowArray();
+                if ($u) {
+                    $tokens = ['prompt_tokens' => (int) $u['prompt_tokens'], 'completion_tokens' => (int) $u['completion_tokens'], 'cost_micros' => (int) $u['cost_micros']];
+                }
+            }
+            $db->table('api_request_logs')->insert($tokens + [
+                'api_key_id' => $ctx['key']['id'], 'user_id' => $ctx['user']['id'], 'workspace_id' => $ctx['workspace_id'],
+                'usage_id' => $row['usage_id'] ?? null, 'endpoint' => mb_substr((string) $row['endpoint'], 0, 32),
+                'model' => isset($row['model']) ? mb_substr((string) $row['model'], 0, 120) : null, 'status' => (int) $row['status'],
+                'error_code' => isset($row['error_code']) ? mb_substr((string) $row['error_code'], 0, 60) : null,
+                'error_message' => isset($row['error_message']) ? mb_substr((string) $row['error_message'], 0, 255) : null,
+                'stream' => ! empty($row['stream']) ? 1 : 0, 'duration_ms' => max(0, (int) ($row['duration_ms'] ?? 0)),
+                'ip' => mb_substr(Util::clientIp(), 0, 45), 'request_id' => mb_substr(Util::correlationId(), 0, 40), 'created_at' => Util::now(),
+            ]);
+        } catch (\Throwable $e) {
+            log_message('warning', '[v1] log permintaan gagal: {e}', ['e' => $e->getMessage()]);
+        }
+    }
+
+    /** Hapus riwayat permintaan yang lebih tua dari pengaturan api.log_days. */
+    public static function pruneLogs(): int
+    {
+        $days = max(1, (int) Settings::get('api.log_days'));
+        db_connect()->table('api_request_logs')->where('created_at <', Util::now(-$days * 86400))->delete();
+
+        return db_connect()->affectedRows();
     }
 
     public static function keyUsedThisMonth(int $keyId): int
@@ -278,7 +391,8 @@ final class ApiKeys
             'workspace' => $k['workspace_name'] ?? null, 'workspace_uuid' => $k['workspace_uuid'] ?? null, 'email' => $k['email'] ?? null,
             'rpm_limit' => $k['rpm_limit'] === null ? null : (int) $k['rpm_limit'],
             'monthly_token_limit' => $k['monthly_token_limit'] === null ? null : (int) $k['monthly_token_limit'],
-            'allowed_models' => self::allowedIds($k),
+            'monthly_cost_limit' => ($k['monthly_cost_limit'] ?? null) === null ? null : (int) $k['monthly_cost_limit'],
+            'allowed_models' => self::allowedIds($k), 'allowed_ips' => self::allowedIps($k), 'last_ip' => $k['last_ip'] ?? null,
             'last_used_at' => $k['last_used_at'], 'expires_at' => $k['expires_at'], 'revoked_at' => $k['revoked_at'], 'created_at' => $k['created_at'],
             'requests_month' => $usage['requests'] ?? 0, 'tokens_month' => $usage['tokens'] ?? 0, 'cost_month_micros' => $usage['cost_micros'] ?? 0,
         ];

@@ -69,9 +69,112 @@ final class Util
         return strlen($email) <= 190 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
     }
 
+    /** Rentang IP Cloudflare (https://www.cloudflare.com/ips/). */
+    public const CLOUDFLARE_RANGES = [
+        '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18',
+        '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+        '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+        '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32',
+    ];
+
+    /** Jaringan lokal/privat: cloudflared, Nginx, atau load balancer di mesin/jaringan yang sama. */
+    private const PRIVATE_RANGES = ['127.0.0.0/8', '::1/128', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7', '100.64.0.0/10'];
+
+    /**
+     * IP asli pengunjung. Header proxy (CF-Connecting-IP / X-Forwarded-For) hanya dipercaya bila koneksi datang
+     * dari proxy tepercaya (jaringan lokal seperti cloudflared, rentang Cloudflare, atau daftar admin),
+     * sehingga pengunjung tidak bisa memalsukan IP dengan mengirim header sendiri.
+     */
     public static function clientIp(): string
     {
-        return (string) service('request')->getIPAddress();
+        return self::ipInfo()['ip'];
+    }
+
+    /** @return array{ip:string, remote:string, via:string, cf:string, xff:string, mode:string} */
+    public static function ipInfo(): array
+    {
+        $server = service('request')->getServer(['REMOTE_ADDR', 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP']);
+        $remote = trim((string) ($server['REMOTE_ADDR'] ?? ''));
+        $cf = trim((string) ($server['HTTP_CF_CONNECTING_IP'] ?? ''));
+        $xff = trim((string) ($server['HTTP_X_FORWARDED_FOR'] ?? ''));
+        $mode = 'auto';
+        try {
+            $mode = (string) Settings::get('security.proxy_mode');
+        } catch (\Throwable) {
+            // tabel belum ada
+        }
+        $out = ['ip' => filter_var($remote, FILTER_VALIDATE_IP) ? $remote : '0.0.0.0', 'remote' => $remote, 'via' => 'remote', 'cf' => $cf, 'xff' => $xff, 'mode' => $mode];
+        if ($mode === 'none' || ! self::trustedProxy($remote, $mode)) {
+            return $out;
+        }
+        if (in_array($mode, ['auto', 'cloudflare'], true) && filter_var($cf, FILTER_VALIDATE_IP)) {
+            return ['ip' => $cf, 'via' => 'cf-connecting-ip'] + $out;
+        }
+        if (in_array($mode, ['auto', 'forwarded'], true) && $xff !== '') {
+            // Ambil dari kanan: lewati hop yang merupakan proxy tepercaya; entri paling kiri bisa dipalsukan klien.
+            $hops = array_reverse(array_map('trim', explode(',', $xff)));
+            foreach ($hops as $hop) {
+                if (! filter_var($hop, FILTER_VALIDATE_IP)) {
+                    break;
+                }
+                if (! self::trustedProxy($hop, $mode)) {
+                    return ['ip' => $hop, 'via' => 'x-forwarded-for'] + $out;
+                }
+                $out['ip'] = $hop;
+                $out['via'] = 'x-forwarded-for';
+            }
+        }
+
+        return $out;
+    }
+
+    private static function trustedProxy(string $ip, string $mode): bool
+    {
+        if (! filter_var($ip, FILTER_VALIDATE_IP)) {
+            return false;
+        }
+        $ranges = self::PRIVATE_RANGES;
+        if ($mode !== 'forwarded') {
+            $ranges = array_merge($ranges, self::CLOUDFLARE_RANGES);
+        }
+        try {
+            $ranges = array_merge($ranges, preg_split('/[\s,]+/', (string) Settings::get('security.trusted_proxies'), -1, PREG_SPLIT_NO_EMPTY) ?: []);
+        } catch (\Throwable) {
+        }
+        foreach ($ranges as $range) {
+            if (self::ipInRange($ip, $range)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** IP termasuk CIDR (IPv4/IPv6) atau sama persis dengan IP. */
+    public static function ipInRange(string $ip, string $range): bool
+    {
+        [$net, $bits] = array_pad(explode('/', trim($range), 2), 2, null);
+        $ipBin = @inet_pton($ip);
+        $netBin = @inet_pton((string) $net);
+        if ($ipBin === false || $netBin === false || strlen($ipBin) !== strlen($netBin)) {
+            return false;
+        }
+        $max = strlen($ipBin) * 8;
+        $bits = $bits === null || $bits === '' ? $max : (int) $bits;
+        if ($bits < 0 || $bits > $max) {
+            return false;
+        }
+        $bytes = intdiv($bits, 8);
+        if (substr($ipBin, 0, $bytes) !== substr($netBin, 0, $bytes)) {
+            return false;
+        }
+        $rem = $bits % 8;
+        if ($rem === 0) {
+            return true;
+        }
+        $mask = (0xFF << (8 - $rem)) & 0xFF;
+
+        return (ord($ipBin[$bytes]) & $mask) === (ord($netBin[$bytes]) & $mask);
     }
 
     public static function userAgent(): string

@@ -31,6 +31,20 @@ class App extends BaseConfig
      */
     public array $allowedHostnames = [];
 
+    public function __construct()
+    {
+        parent::__construct();
+        // Domain tambahan dari .env, dipisah koma: app.extraHostnames = 'ai.domainlain.com, chat.contoh.id'
+        // Tautan (email, Panduan API, login Google) mengikuti domain yang sedang dibuka bila terdaftar di sini.
+        $extra = (string) (env('app.extraHostnames') ?? env('app_extraHostnames') ?? '');
+        foreach (preg_split('/[\s,]+/', strtolower($extra)) ?: [] as $host) {
+            $host = trim($host, " \t/.'\"");
+            if ($host !== '' && preg_match('/^[a-z0-9.-]{1,253}$/', $host) && ! in_array($host, $this->allowedHostnames, true)) {
+                $this->allowedHostnames[] = $host;
+            }
+        }
+    }
+
     /**
      * --------------------------------------------------------------------------
      * Index File

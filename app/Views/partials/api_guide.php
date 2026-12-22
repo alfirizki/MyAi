@@ -121,7 +121,11 @@ $toc = [
   <?= $code('python', "# pip install openai\nimport os\nfrom openai import OpenAI\n\nclient = OpenAI(base_url=\"" . $b . "\", api_key=os.environ[\"MYAI_API_KEY\"])\nres = client.chat.completions.create(\n    model=\"" . $m . "\",\n    messages=[{\"role\": \"user\", \"content\": \"Halo!\"}],\n)\nprint(res.choices[0].message.content)", 'main.py') ?>
   <h3>JavaScript / Node.js</h3>
   <?= $code('javascript', "// npm install openai\nimport OpenAI from \"openai\";\n\nconst client = new OpenAI({ baseURL: \"" . $b . "\", apiKey: process.env.MYAI_API_KEY });\nconst stream = await client.chat.completions.create({\n  model: \"" . $m . "\",\n  stream: true,\n  messages: [{ role: \"user\", content: \"Halo!\" }],\n});\nfor await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.content ?? \"\");", 'index.mjs') ?>
-  <p>Endpoint yang tersedia: <code>GET /v1/models</code>, <code>POST /v1/chat/completions</code> (streaming, <i>function calling</i>, input gambar untuk model vision), <code>POST /v1/embeddings</code>, dan <code>POST /v1/images/generations</code>.</p>
+  <h3>Responses API</h3>
+  <p>Alat yang memakai format OpenAI terbaru (mis. Codex CLI dan Agents SDK) dapat langsung memakai <code>/v1/responses</code>. Kirim riwayat lengkap di <code>input</code>; <code>previous_response_id</code> tidak didukung karena percakapan tidak disimpan di server.</p>
+  <?= $code('python', "res = client.responses.create(\n    model=\"" . $m . "\",\n    instructions=\"Jawab singkat dalam bahasa Indonesia.\",\n    input=\"Apa itu API?\",\n)\nprint(res.output_text)", 'responses.py') ?>
+  <p>Endpoint yang tersedia: <code>GET /v1/models</code>, <code>POST /v1/chat/completions</code> (streaming, <i>function calling</i>, input gambar untuk model vision), <code>POST /v1/responses</code> (teks, gambar, <i>function tools</i>, streaming), <code>POST /v1/completions</code> (format lama, untuk plugin editor tertentu), <code>POST /v1/embeddings</code>, dan <code>POST /v1/images/generations</code>.</p>
+  <p>Setiap request tercatat di menu <b>API &amp; developer → Riwayat permintaan</b> beserta model, token, biaya, durasi, dan pesan galat. Kode referensinya sama dengan header <code>X-Request-ID</code>.</p>
 </section>
 
 <section class="g-sec" id="masalah">

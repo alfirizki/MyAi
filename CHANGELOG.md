@@ -4,6 +4,18 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.20.0] - 2026-12-25
+
+- **IP asli pengunjung di belakang Cloudflare Tunnel / Nginx**: aplikasi membaca `CF-Connecting-IP` atau `X-Forwarded-For` hanya bila koneksi datang dari proxy tepercaya (jaringan lokal seperti cloudflared, rentang IP Cloudflare, atau daftar admin). Header palsu dari luar diabaikan. Batas percobaan login, rate limit, audit log, dan sesi perangkat kini mencatat IP yang benar. Pengaturan baru **Jaringan, IP & domain** menampilkan IP yang terbaca.
+- **API key lama `mai-` bisa dimatikan** dari Pengaturan sistem → Layanan API (jumlah kunci lama yang masih aktif ditampilkan).
+- **Riwayat permintaan API** per kunci untuk pelanggan (termasuk request gagal: status, kode & pesan galat, model, token, biaya, durasi, IP, Request ID), dengan filter kunci & status. Admin melihat riwayat semua pengguna. Disimpan 30 hari (dapat diatur).
+- **Grafik pemakaian harian** (7/30/90 hari; biaya, token, atau request) beserta ringkasan dan tabel per model.
+- **Pengaturan per API key**: ubah kunci yang sudah ada, batas biaya per bulan (mode saldo), dan daftar IP/CIDR yang diizinkan.
+- **Endpoint baru `/v1/responses`** (OpenAI Responses API: teks, gambar, function tools, JSON schema, streaming event `response.*`) dan **`/v1/completions`** (format lama `text_completion`, stream & non-stream). Teruji dengan SDK resmi OpenAI.
+- **Backup ke luar server**: setiap backup otomatis disalin ke bucket S3-compatible (Cloudflare R2, AWS S3, Backblaze B2, MinIO) atau dikirim ke Telegram, dengan tombol uji.
+- **Notifikasi Telegram & WhatsApp (Fonnte)** untuk gangguan sistem, bukti bayar baru, tiket, dan pembaruan; dapat dipilih jenis notifikasinya.
+- **Domain tambahan** lewat `.env` `app.extraHostnames`: tautan email, Panduan API, dan login Google mengikuti domain yang sedang dibuka.
+
 ## [1.19.0] - 2026-12-24
 
 - **Awalan API key baru `symdig-`**: kunci yang dibuat mulai versi ini berbentuk `symdig-` + 48 karakter hex. Kunci lama berawalan `mai-` **tetap berfungsi**, jadi aplikasi pelanggan yang sudah terpasang tidak perlu diubah. Panduan API ikut memakai awalan baru.

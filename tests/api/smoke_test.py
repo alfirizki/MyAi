@@ -308,6 +308,38 @@ def main():
         code, j = v1(key, {'model': 'auto', 'tools': tools, 'messages': [{'role': 'user', 'content': 'cuaca pekanbaru?'},
                      {'role': 'assistant', 'content': None, 'tool_calls': call}, {'role': 'tool', 'tool_call_id': call[0]['id'], 'content': 'cerah 31C'}]})
         check(code == 200 and 'cerah 31C' in json.dumps(j), 'function calling: hasil tool dijawab model', j)
+    # /v1/completions (format lama) & /v1/responses (Responses API)
+    code, j = v1(key, {'model': 'auto', 'prompt': 'halo format lama', 'max_tokens': 50}, 'v1/completions')
+    check(code == 200 and j.get('object') == 'text_completion' and 'halo format lama' in j['choices'][0]['text'], '/v1/completions dijawab', j)
+    code, j = v1(key, {'model': 'auto', 'instructions': 'jawab singkat', 'input': 'halo responses'}, 'v1/responses')
+    check(code == 200 and j.get('object') == 'response' and j.get('status') == 'completed' and 'halo responses' in j.get('output_text', '') and j.get('usage', {}).get('total_tokens', 0) > 0, '/v1/responses dijawab + usage', j)
+    rtools = [{'type': 'function', 'name': 'cuaca', 'description': 'Cuaca kota', 'parameters': {'type': 'object', 'properties': {'kota': {'type': 'string'}}}}]
+    code, j = v1(key, {'model': 'auto', 'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': 'cuaca pekanbaru?'}]}], 'tools': rtools}, 'v1/responses')
+    fc = [o for o in j.get('output', []) if o.get('type') == 'function_call']
+    check(code == 200 and fc and fc[0]['name'] == 'cuaca', '/v1/responses: function_call dikembalikan', j)
+    if fc:
+        code, j = v1(key, {'model': 'auto', 'tools': rtools, 'input': [{'role': 'user', 'content': 'cuaca pekanbaru?'}, fc[0], {'type': 'function_call_output', 'call_id': fc[0]['call_id'], 'output': 'hujan 24C'}]}, 'v1/responses')
+        check(code == 200 and 'hujan 24C' in j.get('output_text', ''), '/v1/responses: hasil tool dijawab model', j)
+    code, j = v1(key, {'model': 'auto', 'input': 'x', 'previous_response_id': 'resp_abc'}, 'v1/responses')
+    check(code == 400 and j.get('error', {}).get('param') == 'previous_response_id', '/v1/responses: previous_response_id ditolak jelas', j)
+    sreq = urllib.request.Request(BASE + 'v1/responses', data=json.dumps({'model': 'auto', 'input': 'halo stream', 'stream': True}).encode(), method='POST',
+                                  headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
+    events = urllib.request.urlopen(sreq, timeout=60).read().decode()
+    check('event: response.created' in events and 'response.output_text.delta' in events and 'event: response.completed' in events, '/v1/responses stream (event response.*)', events[:300])
+    # riwayat permintaan, grafik harian, pembatasan IP per kunci
+    code, j = A.call('api_logs', {'status': 'error'})
+    check(code == 200 and any(i['status'] == 400 and i['endpoint'] == 'responses' for i in j.get('items', [])), 'riwayat permintaan mencatat request gagal', j.get('items', [])[:2])
+    code, j = A.call('api_logs', {'key': kid})
+    check(code == 200 and j.get('total', 0) >= 5 and all(i['key']['id'] == kid for i in j['items']), 'riwayat permintaan per kunci', j.get('total'))
+    code, j = A.call('api_usage_daily', {'days': 7})
+    check(code == 200 and len(j.get('series', [])) == 7 and j['series'][-1]['requests'] >= 5, 'pemakaian harian untuk grafik', j.get('series', [])[-1:])
+    code, j = A.call('api_key_update', {'id': kid, 'name': 'smoke ' + RUN, 'allowed_ips': '203.0.113.0/24'})
+    check(code == 200 and j['item']['allowed_ips'] == ['203.0.113.0/24'], 'ubah API key: batasi IP', j)
+    code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo'}]})
+    check(code == 403 and j.get('error', {}).get('code') == 'ip_not_allowed', 'IP di luar daftar ditolak', j)
+    code, j = A.call('api_key_update', {'id': kid, 'name': 'smoke ' + RUN, 'allowed_ips': ''})
+    code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo lagi'}]})
+    check(code == 200, 'IP dibuka kembali', j)
     code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'x'}], 'tools': [{'type': 'function', 'function': {'name': 'nama salah!'}}]})
     check(code == 400 and 'tools[0]' in json.dumps(j), 'tool dengan nama tidak valid ditolak', j)
     # embeddings & gambar: tandai model mock-embed / mock-image dari provider tiruan

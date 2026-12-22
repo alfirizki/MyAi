@@ -44,6 +44,53 @@ final class Alerts
         if ($to !== '' && Mailer::configured()) {
             Mailer::send($to, '[INFO] ' . $app, $text);
         }
+        if (in_array((string) Settings::get('alerts.events'), ['all', 'business'], true)) {
+            self::chat($text);
+        }
+    }
+
+    /**
+     * Kirim teks ke Telegram dan/atau WhatsApp (Fonnte) bila diatur.
+     * @return array{channels:list<string>, errors:list<string>}
+     */
+    public static function chat(string $text): array
+    {
+        $channels = [];
+        $errors = [];
+        $text = mb_substr($text, 0, 3500);
+        $bot = (string) Settings::get('alerts.telegram_bot_token');
+        $chat = trim((string) Settings::get('alerts.telegram_chat_id'));
+        if ($bot !== '' && $chat !== '') {
+            try {
+                $res = SafeHttp::send('POST', 'https://api.telegram.org/bot' . $bot . '/sendMessage', ['Content-Type: application/json'],
+                    json_encode(['chat_id' => $chat, 'text' => $text, 'disable_web_page_preview' => true], JSON_UNESCAPED_UNICODE), 10, false, null, 'http.alert_telegram');
+                $res['status'] < 400 ? $channels[] = 'telegram' : $errors[] = 'telegram HTTP ' . $res['status'] . ': ' . self::apiError($res['body'] ?? '');
+            } catch (\Throwable $e) {
+                $errors[] = 'telegram: ' . str_replace($bot, '***', $e->getMessage());
+            }
+        }
+        $wa = (string) Settings::get('alerts.whatsapp_token');
+        $target = preg_replace('/[^0-9,+]/', '', (string) Settings::get('alerts.whatsapp_target'));
+        if ($wa !== '' && $target !== '') {
+            try {
+                $res = SafeHttp::send('POST', 'https://api.fonnte.com/send', ['Authorization: ' . $wa, 'Content-Type: application/x-www-form-urlencoded'],
+                    http_build_query(['target' => $target, 'message' => $text, 'countryCode' => '62']), 15, false, null, 'http.alert_whatsapp');
+                $body = json_decode((string) ($res['body'] ?? ''), true);
+                $ok = $res['status'] < 400 && (! is_array($body) || ($body['status'] ?? true) !== false);
+                $ok ? $channels[] = 'whatsapp' : $errors[] = 'whatsapp: ' . (is_array($body) ? (string) ($body['reason'] ?? $body['detail'] ?? 'gagal') : 'HTTP ' . $res['status']);
+            } catch (\Throwable $e) {
+                $errors[] = 'whatsapp: ' . $e->getMessage();
+            }
+        }
+
+        return ['channels' => $channels, 'errors' => $errors];
+    }
+
+    private static function apiError(string $body): string
+    {
+        $j = json_decode($body, true);
+
+        return is_array($j) ? (string) ($j['description'] ?? $j['message'] ?? '') : mb_substr($body, 0, 120);
     }
 
     /** @return array{sent:bool, alerts:list<string>, channels:list<string>, reason:string} */
@@ -80,8 +127,13 @@ final class Alerts
             $r = Mailer::send($to, ($alerts ? '[ALERT] ' : '[PULIH] ') . $app, $text, true);
             $r === true ? $channels[] = 'email' : $errors[] = (string) $r;
         }
+        if (in_array((string) Settings::get('alerts.events'), ['all', 'ops'], true)) {
+            $c = self::chat($text);
+            $channels = array_merge($channels, $c['channels']);
+            $errors = array_merge($errors, $c['errors']);
+        }
         Ops::event('alert', $errors && ! $channels ? 'failed' : 'succeeded', null, ['sig' => $sig, 'alerts' => $alerts, 'channels' => $channels, 'errors' => $errors]);
 
-        return ['sent' => (bool) $channels, 'alerts' => $alerts, 'channels' => $channels, 'reason' => $channels ? 'terkirim' : ($errors ? implode('; ', $errors) : 'belum ada kanal alert (atur webhook/email di Pengaturan sistem)')];
+        return ['sent' => (bool) $channels, 'alerts' => $alerts, 'channels' => $channels, 'reason' => $channels ? 'terkirim' : ($errors ? implode('; ', $errors) : 'belum ada kanal alert (atur webhook, email, Telegram, atau WhatsApp di Pengaturan sistem)')];
     }
 }

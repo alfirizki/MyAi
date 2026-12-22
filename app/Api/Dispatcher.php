@@ -112,6 +112,7 @@ final class Dispatcher
 
         'admin_settings'                => [OpsApi::class, 'settingsGet', 'admin', 'POST'],
         'admin_settings_save'           => [OpsApi::class, 'settingsSave', 'admin', 'POST'],
+        'admin_backup_remote_test'      => [OpsApi::class, 'backupRemoteTest', 'admin', 'POST'],
         'admin_research_test'           => [OpsApi::class, 'researchTest', 'admin', 'POST'],
         'admin_moderation_events'       => [OpsApi::class, 'moderationEvents', 'admin', 'POST'],
         'admin_dana_keygen'             => [OpsApi::class, 'danaKeygen', 'admin', 'POST'],
@@ -134,6 +135,10 @@ final class Dispatcher
         'api_key_list'                  => [ApiKeyApi::class, 'list', 'user', 'POST'],
         'api_key_create'                => [ApiKeyApi::class, 'create', 'user', 'POST'],
         'api_key_revoke'                => [ApiKeyApi::class, 'revoke', 'user', 'POST'],
+        'api_key_update'                => [ApiKeyApi::class, 'update', 'user', 'POST'],
+        'api_logs'                      => [ApiKeyApi::class, 'logs', 'user', 'POST'],
+        'api_usage_daily'               => [ApiKeyApi::class, 'usageDaily', 'user', 'POST'],
+        'admin_api_logs'                => [ApiKeyApi::class, 'adminLogs', 'admin', 'POST'],
         'admin_api_keys'                => [ApiKeyApi::class, 'adminList', 'admin', 'POST'],
         'admin_api_key_revoke'          => [ApiKeyApi::class, 'adminRevoke', 'admin', 'POST'],
         'admin_credit_adjust'           => [ApiKeyApi::class, 'adminCreditAdjust', 'admin', 'POST'],

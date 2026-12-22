@@ -20,6 +20,9 @@ use Config\ChatAI;
  *   GET  /v1/models
  *   GET  /v1/models/{id}
  *   POST /v1/chat/completions   (stream & non-stream)
+ *   POST /v1/completions        (format lama text_completion)
+ *   POST /v1/responses          (OpenAI Responses API: teks, gambar, function tools, stream)
+ *   POST /v1/embeddings, POST /v1/images/generations
  * Autentikasi: Authorization: Bearer symdig-... (kunci lama mai-... tetap diterima)  ·  Error memakai format OpenAI: {"error":{message,type,code}}.
  */
 class V1 extends Controller
@@ -30,6 +33,12 @@ class V1 extends Controller
 
     private float $start;
     private array $rate = [];
+    /** Untuk riwayat permintaan (api_request_logs). */
+    private ?array $ctx = null;
+    private ?string $logModel = null;
+    private ?int $logUsage = null;
+    private bool $logStream = false;
+    private ?array $logFail = null;
 
     public function models(): ResponseInterface
     {
@@ -58,7 +67,7 @@ class V1 extends Controller
     public function notFound(): ResponseInterface
     {
         return $this->run('v1.unknown', static function (): never {
-            throw new ApiException('Endpoint tidak ditemukan. Endpoint yang tersedia: GET /v1/models, POST /v1/chat/completions, POST /v1/embeddings, POST /v1/images/generations.', 404, ['code' => 'unknown_url']);
+            throw new ApiException('Endpoint tidak ditemukan. Endpoint yang tersedia: GET /v1/models, POST /v1/chat/completions, POST /v1/completions, POST /v1/responses, POST /v1/embeddings, POST /v1/images/generations.', 404, ['code' => 'unknown_url']);
         });
     }
 
@@ -70,6 +79,7 @@ class V1 extends Controller
             [$model, $body, $hasImages, $promptChars] = $this->validateRequest($ctx['key'], $req);
             \App\Libraries\Moderation::assert(\App\Libraries\Moderation::lastUserText($body['messages']), 'api', $ctx['user'], (int) $ctx['workspace_id']);
             $stream = ($req['stream'] ?? false) === true;
+            $this->logStream = $stream;
             $includeUsage = $stream && (($req['stream_options']['include_usage'] ?? false) === true);
             $fallbacks = $this->fallbacksFor($ctx['key'], $model, $hasImages, $req['model']);
             $promptEstimate = (int) ceil($promptChars / 3.5);
@@ -78,7 +88,7 @@ class V1 extends Controller
             $maxIn = max(array_map(static fn ($m) => (float) ($m['price_input'] ?? 0), [$model, ...$fallbacks]));
             $maxOut = max(array_map(static fn ($m) => (float) ($m['price_output'] ?? 0), [$model, ...$fallbacks]));
             $hold = (int) ceil($promptEstimate * 1.2 * $maxIn + (int) $body['max_tokens'] * $maxOut);
-            $usageId = ApiKeys::reserve($ctx, $model, $estimate, $hold);
+            $usageId = $this->reserve($ctx, $model, $estimate, $hold);
 
             return $stream
                 ? $this->streamCompletion($usageId, $model, $fallbacks, $body, $promptChars, $includeUsage)
@@ -122,7 +132,7 @@ class V1 extends Controller
                 $body['encoding_format'] = $req['encoding_format'];
             }
             $estimate = (int) ceil($chars / 3.5);
-            $usageId = ApiKeys::reserve($ctx, $model, $estimate, (int) ceil($estimate * 1.2 * (float) ($model['price_input'] ?? 0)));
+            $usageId = $this->reserve($ctx, $model, $estimate, (int) ceil($estimate * 1.2 * (float) ($model['price_input'] ?? 0)));
             try {
                 $res = ProviderClient::embeddings(self::providerOf($model), $body);
             } catch (\Throwable $e) {
@@ -169,7 +179,7 @@ class V1 extends Controller
             \App\Libraries\Moderation::assert($prompt, 'api', $ctx['user'], (int) $ctx['workspace_id']);
             $perImage = (int) round((float) ($model['price_request'] ?? 0) * Credit::MICRO);
             $promptTokens = (int) ceil(mb_strlen($prompt) / 3.5);
-            $usageId = ApiKeys::reserve($ctx, $model, $promptTokens, $perImage * $n);
+            $usageId = $this->reserve($ctx, $model, $promptTokens, $perImage * $n);
             $images = [];
             try {
                 for ($i = 0; $i < $n; $i++) {
@@ -193,6 +203,427 @@ class V1 extends Controller
                 'data' => array_map(static fn ($img) => ['b64_json' => base64_encode($img['bytes'])] + ($img['revised_prompt'] ? ['revised_prompt' => $img['revised_prompt']] : []), $images),
                 'usage' => ['images' => $count, 'cost_idr' => round($perImage * $count / Credit::MICRO, 6)]]);
         });
+    }
+
+    /** POST /v1/completions — format lama (prompt → text_completion), dipakai sebagian plugin editor. */
+    public function completions(): ResponseInterface
+    {
+        return $this->run('v1.completions', function (): ResponseInterface {
+            $ctx = $this->auth();
+            $req = $this->parseBody();
+            $prompt = $req['prompt'] ?? null;
+            if (is_array($prompt) && array_is_list($prompt) && count($prompt) === 1 && is_string($prompt[0])) {
+                $prompt = $prompt[0];
+            }
+            if (! is_string($prompt) || $prompt === '') {
+                throw new ApiException('Parameter "prompt" wajib berupa string (array token atau banyak prompt tidak didukung).', 400, ['param' => 'prompt']);
+            }
+            foreach (['suffix', 'echo', 'logprobs', 'best_of'] as $p) {
+                if (! empty($req[$p]) && ! ($p === 'best_of' && (int) $req[$p] === 1)) {
+                    throw new ApiException('Parameter "' . $p . '" tidak didukung.', 400, ['param' => $p, 'code' => 'unsupported_value']);
+                }
+            }
+            $chatReq = array_intersect_key($req, array_flip(['model', 'max_tokens', 'temperature', 'top_p', 'presence_penalty', 'frequency_penalty', 'seed', 'stop', 'n', 'stream']));
+            $chatReq['messages'] = [['role' => 'user', 'content' => $prompt]];
+            [$model, $body, , $promptChars] = $this->validateRequest($ctx['key'], $chatReq);
+            \App\Libraries\Moderation::assert($prompt, 'api', $ctx['user'], (int) $ctx['workspace_id']);
+            $stream = ($req['stream'] ?? false) === true;
+            $this->logStream = $stream;
+            $fallbacks = $this->fallbacksFor($ctx['key'], $model, false, (string) $req['model']);
+            $usageId = $this->reserveChat($ctx, $model, $fallbacks, $body, $promptChars);
+            $id = 'cmpl-' . bin2hex(random_bytes(12));
+            if (! $stream) {
+                [$result, $model] = $this->completeOrCancel($usageId, $model, $fallbacks, $body);
+                $usage = $this->settle($usageId, $model, $this->finalUsage($result, $promptChars));
+
+                return $this->json(['id' => $id, 'object' => 'text_completion', 'created' => time(), 'model' => $model['name'],
+                    'choices' => [['text' => (string) $result['content'], 'index' => 0, 'logprobs' => null, 'finish_reason' => $result['finish_reason'] ?? 'stop']], 'usage' => $usage]);
+            }
+            $created = time();
+            $name = $model['name'];
+            $chunk = static function (string $text, ?string $finish) use ($id, $created, &$name): string {
+                return 'data: ' . json_encode(['id' => $id, 'object' => 'text_completion', 'created' => $created, 'model' => $name,
+                    'choices' => [['text' => $text, 'index' => 0, 'logprobs' => null, 'finish_reason' => $finish]]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n\n";
+            };
+
+            return $this->sseRun($usageId, $model, $fallbacks, $body, $promptChars,
+                function (string $d, array $candidate) use ($chunk, &$name): void {
+                    $name = $candidate['name'];
+                    echo $chunk($d, null);
+                },
+                null,
+                function (array $result, array $usage, array $model) use ($chunk, &$name, $req, $id, $created): void {
+                    $name = $model['name'];
+                    echo $chunk('', $result['finish_reason'] ?? 'stop');
+                    if (($req['stream_options']['include_usage'] ?? false) === true) {
+                        echo 'data: ' . json_encode(['id' => $id, 'object' => 'text_completion', 'created' => $created, 'model' => $name, 'choices' => [], 'usage' => $usage]) . "\n\n";
+                    }
+                    echo "data: [DONE]\n\n";
+                },
+                static function (array $err): void {
+                    echo 'data: ' . json_encode($err, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n\ndata: [DONE]\n\n";
+                });
+        });
+    }
+
+    /**
+     * POST /v1/responses — OpenAI Responses API (tanpa penyimpanan di server: previous_response_id tidak didukung).
+     * Masukan teks/gambar, instructions, function tools, text.format (JSON schema), dan streaming event response.*.
+     */
+    public function responses(): ResponseInterface
+    {
+        return $this->run('v1.responses', function (): ResponseInterface {
+            $ctx = $this->auth();
+            $req = $this->parseBody();
+            if (! empty($req['previous_response_id'])) {
+                throw new ApiException('previous_response_id tidak didukung: kirim riwayat percakapan lengkap di "input" (store=false).', 400, ['param' => 'previous_response_id', 'code' => 'unsupported_value']);
+            }
+            $chatReq = ['model' => $req['model'] ?? null, 'messages' => $this->responsesInput($req)];
+            if (isset($req['max_output_tokens'])) {
+                $chatReq['max_tokens'] = $req['max_output_tokens'];
+            }
+            foreach (['temperature', 'top_p', 'parallel_tool_calls', 'stream'] as $p) {
+                if (array_key_exists($p, $req) && $req[$p] !== null) {
+                    $chatReq[$p] = $req[$p];
+                }
+            }
+            [$tools, $choice] = $this->responsesTools($req);
+            if ($tools) {
+                $chatReq['tools'] = $tools;
+                if ($choice !== null) {
+                    $chatReq['tool_choice'] = $choice;
+                }
+            }
+            $format = $req['text']['format'] ?? null;
+            if (is_array($format)) {
+                $type = $format['type'] ?? 'text';
+                if ($type === 'json_schema') {
+                    $chatReq['response_format'] = ['type' => 'json_schema', 'json_schema' => array_intersect_key($format, array_flip(['name', 'schema', 'strict', 'description']))];
+                } elseif ($type === 'json_object') {
+                    $chatReq['response_format'] = ['type' => 'json_object'];
+                }
+            }
+            [$model, $body, , $promptChars] = $this->validateRequest($ctx['key'], $chatReq);
+            \App\Libraries\Moderation::assert(\App\Libraries\Moderation::lastUserText($body['messages']), 'api', $ctx['user'], (int) $ctx['workspace_id']);
+            $stream = ($req['stream'] ?? false) === true;
+            $this->logStream = $stream;
+            $fallbacks = $this->fallbacksFor($ctx['key'], $model, $this->hasImages($body['messages']), (string) $chatReq['model']);
+            $usageId = $this->reserveChat($ctx, $model, $fallbacks, $body, $promptChars);
+            $respId = 'resp_' . bin2hex(random_bytes(16));
+            $msgId = 'msg_' . bin2hex(random_bytes(16));
+            $created = time();
+            $echo = ['instructions' => is_string($req['instructions'] ?? null) ? $req['instructions'] : null, 'max_output_tokens' => $body['max_tokens'],
+                'temperature' => $req['temperature'] ?? null, 'top_p' => $req['top_p'] ?? null, 'tools' => $req['tools'] ?? [], 'tool_choice' => $req['tool_choice'] ?? 'auto',
+                'parallel_tool_calls' => $req['parallel_tool_calls'] ?? true, 'metadata' => is_array($req['metadata'] ?? null) ? $req['metadata'] : (object) [], 'store' => false];
+            $build = static function (string $status, array $output, ?array $usage, array $model, ?string $finish) use ($respId, $created, $echo): array {
+                $text = '';
+                foreach ($output as $item) {
+                    foreach ($item['content'] ?? [] as $part) {
+                        $text .= $part['text'] ?? '';
+                    }
+                }
+
+                return ['id' => $respId, 'object' => 'response', 'created_at' => $created, 'status' => $status, 'error' => null,
+                    'incomplete_details' => $finish === 'length' ? ['reason' => 'max_output_tokens'] : null, 'model' => $model['name'], 'output' => $output,
+                    'output_text' => $text, 'usage' => $usage === null ? null : ['input_tokens' => $usage['prompt_tokens'], 'input_tokens_details' => ['cached_tokens' => 0],
+                        'output_tokens' => $usage['completion_tokens'], 'output_tokens_details' => ['reasoning_tokens' => 0], 'total_tokens' => $usage['total_tokens'], 'cost_idr' => $usage['cost_idr'] ?? null]] + $echo;
+            };
+            $outputItems = static function (array $result) use ($msgId): array {
+                $items = [];
+                if ((string) ($result['content'] ?? '') !== '' || empty($result['tool_calls'])) {
+                    $items[] = ['type' => 'message', 'id' => $msgId, 'status' => 'completed', 'role' => 'assistant',
+                        'content' => [['type' => 'output_text', 'text' => (string) ($result['content'] ?? ''), 'annotations' => []]]];
+                }
+                foreach ($result['tool_calls'] ?? [] as $tc) {
+                    $items[] = ['type' => 'function_call', 'id' => 'fc_' . bin2hex(random_bytes(12)), 'call_id' => (string) ($tc['id'] ?? ''), 'name' => (string) ($tc['function']['name'] ?? ''),
+                        'arguments' => (string) ($tc['function']['arguments'] ?? ''), 'status' => 'completed'];
+                }
+
+                return $items;
+            };
+            if (! $stream) {
+                [$result, $model] = $this->completeOrCancel($usageId, $model, $fallbacks, $body);
+                $usage = $this->settle($usageId, $model, $this->finalUsage($result, $promptChars));
+                $finish = $result['finish_reason'] ?? 'stop';
+
+                return $this->json($build($finish === 'length' ? 'incomplete' : 'completed', $outputItems($result), $usage, $model, $finish));
+            }
+            $seq = 0;
+            $event = static function (string $type, array $data) use (&$seq): string {
+                return 'event: ' . $type . "\ndata: " . json_encode(['type' => $type, 'sequence_number' => $seq++] + $data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n\n";
+            };
+            $textOpen = false;
+            $text = '';
+            $openText = static function () use (&$textOpen, $event, $msgId): void {
+                if ($textOpen) {
+                    return;
+                }
+                $textOpen = true;
+                echo $event('response.output_item.added', ['output_index' => 0, 'item' => ['type' => 'message', 'id' => $msgId, 'status' => 'in_progress', 'role' => 'assistant', 'content' => []]]);
+                echo $event('response.content_part.added', ['item_id' => $msgId, 'output_index' => 0, 'content_index' => 0, 'part' => ['type' => 'output_text', 'text' => '', 'annotations' => []]]);
+            };
+
+            return $this->sseRun($usageId, $model, $fallbacks, $body, $promptChars,
+                function (string $d) use ($openText, $event, $msgId, &$text): void {
+                    $openText();
+                    $text .= $d;
+                    echo $event('response.output_text.delta', ['item_id' => $msgId, 'output_index' => 0, 'content_index' => 0, 'delta' => $d]);
+                },
+                static function (): void {
+                    // Argumen tool dikirim utuh di akhir (response.function_call_arguments.done).
+                },
+                function (array $result, array $usage, array $model) use ($build, $outputItems, $event, $msgId, &$textOpen, &$text): void {
+                    $items = $outputItems($result);
+                    $index = 0;
+                    foreach ($items as $item) {
+                        if ($item['type'] === 'message') {
+                            if (! $textOpen) {
+                                echo $event('response.output_item.added', ['output_index' => $index, 'item' => ['type' => 'message', 'id' => $msgId, 'status' => 'in_progress', 'role' => 'assistant', 'content' => []]]);
+                                echo $event('response.content_part.added', ['item_id' => $msgId, 'output_index' => $index, 'content_index' => 0, 'part' => ['type' => 'output_text', 'text' => '', 'annotations' => []]]);
+                            }
+                            $part = $item['content'][0];
+                            echo $event('response.output_text.done', ['item_id' => $msgId, 'output_index' => $index, 'content_index' => 0, 'text' => $part['text']]);
+                            echo $event('response.content_part.done', ['item_id' => $msgId, 'output_index' => $index, 'content_index' => 0, 'part' => $part]);
+                        } else {
+                            echo $event('response.output_item.added', ['output_index' => $index, 'item' => ['arguments' => ''] + $item + ['status' => 'in_progress']]);
+                            echo $event('response.function_call_arguments.done', ['item_id' => $item['id'], 'output_index' => $index, 'arguments' => $item['arguments']]);
+                        }
+                        echo $event('response.output_item.done', ['output_index' => $index, 'item' => $item]);
+                        $index++;
+                    }
+                    $finish = $result['finish_reason'] ?? 'stop';
+                    $status = $finish === 'length' ? 'incomplete' : 'completed';
+                    echo $event('response.' . $status, ['response' => $build($status, $items, $usage, $model, $finish)]);
+                },
+                static function (array $err) use ($event): void {
+                    echo $event('error', ['code' => $err['error']['code'] ?? null, 'message' => $err['error']['message'] ?? 'error', 'param' => null]);
+                },
+                function () use ($event, $build, $model): void {
+                    echo $event('response.created', ['response' => $build('in_progress', [], null, $model, null)]);
+                    echo $event('response.in_progress', ['response' => $build('in_progress', [], null, $model, null)]);
+                });
+        });
+    }
+
+    /** Ubah "input" + "instructions" Responses API menjadi messages chat completions. */
+    private function responsesInput(array $req): array
+    {
+        $messages = [];
+        if (isset($req['instructions'])) {
+            if (! is_string($req['instructions'])) {
+                throw new ApiException('Parameter "instructions" harus string.', 400, ['param' => 'instructions']);
+            }
+            if ($req['instructions'] !== '') {
+                $messages[] = ['role' => 'system', 'content' => $req['instructions']];
+            }
+        }
+        $input = $req['input'] ?? null;
+        if (is_string($input)) {
+            if ($input === '') {
+                throw new ApiException('Parameter "input" tidak boleh kosong.', 400, ['param' => 'input']);
+            }
+            $messages[] = ['role' => 'user', 'content' => $input];
+
+            return $messages;
+        }
+        if (! is_array($input) || ! array_is_list($input) || $input === []) {
+            throw new ApiException('Parameter "input" wajib berupa string atau array item.', 400, ['param' => 'input']);
+        }
+        foreach ($input as $i => $item) {
+            $param = 'input[' . $i . ']';
+            if (! is_array($item)) {
+                throw new ApiException($param . ' harus object.', 400, ['param' => $param]);
+            }
+            $type = $item['type'] ?? (isset($item['role']) ? 'message' : null);
+            if ($type === 'message') {
+                $role = $item['role'] ?? null;
+                if (! in_array($role, ['user', 'assistant', 'system', 'developer'], true)) {
+                    throw new ApiException($param . '.role harus user, assistant, system, atau developer.', 400, ['param' => $param . '.role']);
+                }
+                $content = $item['content'] ?? null;
+                if (is_array($content)) {
+                    $parts = [];
+                    foreach ($content as $j => $part) {
+                        $pt = is_array($part) ? ($part['type'] ?? null) : null;
+                        if (in_array($pt, ['input_text', 'output_text', 'text', 'refusal'], true)) {
+                            $parts[] = ['type' => 'text', 'text' => (string) ($part['text'] ?? $part['refusal'] ?? '')];
+                        } elseif ($pt === 'input_image') {
+                            $url = $part['image_url'] ?? null;
+                            if (! is_string($url)) {
+                                throw new ApiException($param . '.content[' . $j . ']: hanya input_image dengan image_url yang didukung (file_id tidak didukung).', 400, ['param' => $param . '.content']);
+                            }
+                            $parts[] = ['type' => 'image_url', 'image_url' => ['url' => $url] + (in_array($part['detail'] ?? null, ['auto', 'low', 'high'], true) ? ['detail' => $part['detail']] : [])];
+                        } else {
+                            throw new ApiException($param . '.content[' . $j . '] tipe "' . mb_substr((string) $pt, 0, 40) . '" tidak didukung (gunakan input_text atau input_image).', 400, ['param' => $param . '.content']);
+                        }
+                    }
+                    $onlyText = ! array_filter($parts, static fn ($p) => $p['type'] !== 'text');
+                    $content = $role === 'user' && ! $onlyText ? $parts : implode('', array_column($parts, 'text'));
+                }
+                if (! is_string($content)) {
+                    throw new ApiException($param . '.content harus string atau array.', 400, ['param' => $param . '.content']);
+                }
+                $messages[] = ['role' => $role === 'developer' ? 'system' : $role, 'content' => $content];
+            } elseif ($type === 'function_call') {
+                $call = ['id' => (string) ($item['call_id'] ?? ''), 'type' => 'function', 'function' => ['name' => (string) ($item['name'] ?? ''), 'arguments' => (string) ($item['arguments'] ?? '')]];
+                $last = array_key_last($messages);
+                if ($last !== null && $messages[$last]['role'] === 'assistant' && isset($messages[$last]['tool_calls'])) {
+                    $messages[$last]['tool_calls'][] = $call;
+                } elseif ($last !== null && $messages[$last]['role'] === 'assistant' && is_string($messages[$last]['content'])) {
+                    $messages[$last]['tool_calls'] = [$call];
+                } else {
+                    $messages[] = ['role' => 'assistant', 'content' => null, 'tool_calls' => [$call]];
+                }
+            } elseif ($type === 'function_call_output') {
+                $out = $item['output'] ?? '';
+                $messages[] = ['role' => 'tool', 'tool_call_id' => (string) ($item['call_id'] ?? ''), 'content' => is_string($out) ? $out : (string) json_encode($out, JSON_UNESCAPED_UNICODE)];
+            } elseif ($type === 'reasoning' || $type === 'item_reference') {
+                continue;
+            } else {
+                throw new ApiException($param . ': tipe item "' . mb_substr((string) $type, 0, 40) . '" tidak didukung.', 400, ['param' => $param . '.type']);
+            }
+        }
+        if (! $messages) {
+            throw new ApiException('Parameter "input" tidak berisi pesan.', 400, ['param' => 'input']);
+        }
+
+        return $messages;
+    }
+
+    /** Function tools gaya Responses ({type, name, parameters}) → gaya chat ({type, function:{...}}). @return array{0:array, 1:mixed} */
+    private function responsesTools(array $req): array
+    {
+        $tools = $req['tools'] ?? [];
+        if (! is_array($tools) || ! array_is_list($tools)) {
+            throw new ApiException('Parameter "tools" harus array.', 400, ['param' => 'tools']);
+        }
+        $out = [];
+        foreach ($tools as $i => $t) {
+            if (! is_array($t) || ($t['type'] ?? null) !== 'function') {
+                throw new ApiException('tools[' . $i . ']: hanya tool bertipe "function" yang didukung (web_search, file_search, dll. tidak).', 400, ['param' => 'tools[' . $i . ']', 'code' => 'unsupported_tool']);
+            }
+            $fn = isset($t['function']) && is_array($t['function']) ? $t['function'] : array_intersect_key($t, array_flip(['name', 'description', 'parameters', 'strict']));
+            $out[] = ['type' => 'function', 'function' => $fn];
+        }
+        $choice = $req['tool_choice'] ?? null;
+        if (is_array($choice) && ($choice['type'] ?? null) === 'function' && isset($choice['name'])) {
+            $choice = ['type' => 'function', 'function' => ['name' => $choice['name']]];
+        }
+
+        return [$out, $out ? $choice : null];
+    }
+
+    private function hasImages(array $messages): bool
+    {
+        foreach ($messages as $m) {
+            if (is_array($m['content'] ?? null)) {
+                foreach ($m['content'] as $p) {
+                    if (($p['type'] ?? null) === 'image_url') {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** Reservasi kuota/saldo untuk request chat (sama dengan chat completions). */
+    private function reserveChat(array $ctx, array $model, array $fallbacks, array $body, int $promptChars): int
+    {
+        $promptEstimate = (int) ceil($promptChars / 3.5);
+        $maxIn = max(array_map(static fn ($m) => (float) ($m['price_input'] ?? 0), [$model, ...$fallbacks]));
+        $maxOut = max(array_map(static fn ($m) => (float) ($m['price_output'] ?? 0), [$model, ...$fallbacks]));
+
+        return $this->reserve($ctx, $model, $promptEstimate + (int) $body['max_tokens'], (int) ceil($promptEstimate * 1.2 * $maxIn + (int) $body['max_tokens'] * $maxOut));
+    }
+
+    /** @return array{0:array, 1:array} */
+    private function completeOrCancel(int $usageId, array $model, array $fallbacks, array $body): array
+    {
+        try {
+            return $this->callWithFailover($model, $fallbacks, $body, null);
+        } catch (\Throwable $e) {
+            $this->cancel($usageId);
+            throw $e;
+        }
+    }
+
+    /**
+     * Kerangka streaming SSE bersama: header dikirim saat data pertama (galat sebelumnya tetap JSON biasa),
+     * pencatatan usage, galat di tengah stream, dan klien yang memutus koneksi.
+     */
+    private function sseRun(int $usageId, array $model, array $fallbacks, array $body, int $promptChars, callable $onText, ?callable $onTool, callable $onEnd, callable $onError, ?callable $onStart = null): ResponseInterface
+    {
+        $started = false;
+        $begin = function () use (&$started, $onStart): void {
+            if ($started) {
+                return;
+            }
+            $started = true;
+            ignore_user_abort(true);
+            @set_time_limit(0);
+            @ini_set('zlib.output_compression', '0');
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            http_response_code(200);
+            header('Content-Type: text/event-stream; charset=utf-8');
+            header('Cache-Control: no-store, no-transform');
+            header('X-Accel-Buffering: no');
+            foreach ($this->headerList() as $k => $v) {
+                header($k . ': ' . $v);
+            }
+            if ($onStart) {
+                $onStart();
+            }
+        };
+        $partial = '';
+        $stopped = false;
+        try {
+            [$result, $model] = $this->callWithFailover($model, $fallbacks, $body,
+                function (string $d, array $candidate) use ($begin, $onText, &$partial): void {
+                    $begin();
+                    $partial .= $d;
+                    $onText($d, $candidate);
+                    @flush();
+                    if (connection_aborted()) {
+                        throw new StreamStopped('Klien memutus koneksi.');
+                    }
+                },
+                function (array $toolCalls, array $candidate) use ($begin, $onTool, &$partial): void {
+                    $begin();
+                    $partial .= json_encode($toolCalls);
+                    if ($onTool) {
+                        $onTool($toolCalls, $candidate);
+                    }
+                    @flush();
+                });
+        } catch (StreamStopped) {
+            $stopped = true;
+            $result = ['content' => $partial, 'usage' => null, 'finish_reason' => 'stop'];
+        } catch (\Throwable $e) {
+            if (! $started) {
+                $this->cancel($usageId);
+                throw $e;
+            }
+            $this->settle($usageId, $model, $this->finalUsage(['content' => $partial, 'usage' => null], $promptChars));
+            [$status, $err] = $this->errorBody($e);
+            $this->logFail = [$status, $err['error']['code'] ?? null, $err['error']['message'] ?? null];
+            $onError($err);
+            @flush();
+
+            return $this->response->setStatusCode(200)->setBody('');
+        }
+        $usage = $this->settle($usageId, $model, $this->finalUsage($result, $promptChars));
+        if ($stopped) {
+            return $this->response->setStatusCode(200)->setBody('');
+        }
+        $begin();
+        $onEnd($result, $usage, $model);
+        @flush();
+
+        return $this->response->setStatusCode(200)->setBody('');
     }
 
     /* ------------------------------------------------------------------ completions */
@@ -278,6 +709,7 @@ class V1 extends Controller
             // Gagal di tengah stream: catat yang sudah terkirim, kirim event error lalu tutup.
             $this->settle($usageId, $model, $this->finalUsage(['content' => $partial, 'usage' => null], $promptChars));
             [$status, $err] = $this->errorBody($e);
+            $this->logFail = [$status, $err['error']['code'] ?? null, $err['error']['message'] ?? null];
             echo 'data: ' . json_encode($err, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n\ndata: [DONE]\n\n";
             @flush();
             Metrics::record('v1.chat', $status, (microtime(true) - $this->start) * 1000);
@@ -368,6 +800,7 @@ class V1 extends Controller
     /** Catat usage aktual, hitung biaya per token model yang dipakai, lalu selesaikan hold saldo. @return array usage + cost_idr */
     private function settle(int $usageId, array $model, array $usage): array
     {
+        $this->logModel = $model['name'];
         db_connect()->table('token_usage')->where('id', $usageId)->update(['provider_id' => $model['pid'], 'model_id' => $model['id']]);
         Quota::complete($usageId, $usage);
         Credit::settle($usageId);
@@ -377,6 +810,13 @@ class V1 extends Controller
         }
 
         return $usage + ['cost_idr' => round($cost / Credit::MICRO, 6)];
+    }
+
+    private function reserve(array $ctx, array $model, int $estimate, int $hold): int
+    {
+        $this->logUsage = ApiKeys::reserve($ctx, $model, $estimate, $hold);
+
+        return $this->logUsage;
     }
 
     private function cancel(int $usageId): void
@@ -596,6 +1036,15 @@ class V1 extends Controller
 
     private function findModel(array $key, string $id, ?string $kind = 'chat'): array
     {
+        $this->logModel = mb_substr($id, 0, 120);
+        $m = $this->lookupModel($key, $id, $kind);
+        $this->logModel = $m['name'];
+
+        return $m;
+    }
+
+    private function lookupModel(array $key, string $id, ?string $kind): array
+    {
         $models = ApiKeys::models($key, $kind);
         if (in_array(strtolower($id), ['auto', 'default'], true)) {
             foreach ($models as $m) {
@@ -640,6 +1089,7 @@ class V1 extends Controller
     private function auth(): array
     {
         $ctx = ApiKeys::authenticate($this->request->getHeaderLine('Authorization'));
+        $this->ctx = $ctx;
         $this->rate = ApiKeys::throttle($ctx['key']);
 
         return $ctx;
@@ -653,11 +1103,13 @@ class V1 extends Controller
             if (! headers_sent()) {
                 Metrics::record($metric, $res->getStatusCode(), (microtime(true) - $this->start) * 1000);
             }
+            $this->writeLog($metric, $this->logFail[0] ?? $res->getStatusCode(), $this->logFail[1] ?? null, $this->logFail[2] ?? null);
 
             return $this->cors($res);
         } catch (\Throwable $e) {
             [$status, $body] = $this->errorBody($e);
             Metrics::record($metric, $status, (microtime(true) - $this->start) * 1000);
+            $this->writeLog($metric, $status, $body['error']['code'] ?? null, $body['error']['message'] ?? null);
             $res = $this->json($body, $status);
             if ($e instanceof ApiException && isset($e->extra()['retry_after'])) {
                 $res->setHeader('Retry-After', (string) $e->extra()['retry_after']);
@@ -668,6 +1120,17 @@ class V1 extends Controller
 
             return $this->cors($res);
         }
+    }
+
+    /** Riwayat permintaan untuk pemilik kunci (tidak untuk daftar model atau request tanpa kunci valid). */
+    private function writeLog(string $metric, int $status, ?string $code, ?string $message): void
+    {
+        if ($this->ctx === null || in_array($metric, ['v1.models', 'v1.model'], true)) {
+            return;
+        }
+        ApiKeys::logRequest($this->ctx, ['endpoint' => substr($metric, 3), 'model' => $this->logModel, 'status' => $status, 'usage_id' => $this->logUsage,
+            'error_code' => $status >= 400 ? $code : null, 'error_message' => $status >= 400 ? $message : null, 'stream' => $this->logStream,
+            'duration_ms' => (int) round((microtime(true) - $this->start) * 1000)]);
     }
 
     /** @return array{0:int, 1:array} */
