@@ -354,7 +354,9 @@ Menjalankan di lokal (butuh database uji kosong `chatai_test`, diatur lewat `dat
 
 ```bash
 vendor/bin/phpunit --no-coverage
-SMOKE_ADMIN_EMAIL=admin@contoh.id SMOKE_ADMIN_PASSWORD='...' python3 tests/api/smoke_test.py && python3 tests/api/flows_test.py
+export SMOKE_ADMIN_EMAIL=admin@contoh.id SMOKE_ADMIN_PASSWORD='...'
+python3 tests/api/smoke_test.py
+python3 tests/api/flows_test.py
 ```
 
 Tes API membuat data uji (pengguna, voucher, invoice) di database yang dipakai server, jadi jalankan hanya di lokal/staging, jangan di produksi.
