@@ -58,6 +58,7 @@ const ADMIN_ROUTES = Object.freeze({
   '/dashboard/pembaruan': 'update',
   '/dashboard/toko': 'store',
   '/dashboard/tiket': 'tickets',
+  '/dashboard/audit-konten': 'content',
   '/dashboard/pengaturan-akun': 'account',
 });
 

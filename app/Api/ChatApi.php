@@ -146,6 +146,7 @@ class ChatApi extends BaseApi
     {
         $user = $this->user();
         $conv = $this->conversation($user);
+        \App\Libraries\ContentAudit::archive((int) $conv['id'], 'delete');
         self::deleteConversationFiles((int) $conv['id']);
         $this->db->table('conversations')->where('id', $conv['id'])->delete();
 
@@ -586,6 +587,7 @@ class ChatApi extends BaseApi
             if (! $reuse) {
                 $this->db->table('messages')->insert(['conversation_id' => $conv['id'], 'role' => 'user', 'content' => $text, 'skill_code' => $skill['code'] ?? null, 'created_at' => Util::now()]);
                 $userMessageId = (int) $this->db->insertID();
+                \App\Libraries\ContentAudit::inspect($user, (int) $wsId, 'chat', $text, ['conversation_id' => (int) $conv['id'], 'message_id' => $userMessageId]);
                 if ($ids) {
                     $this->db->table('attachments')->where('user_id', $user['id'])->where('message_id', null)->whereIn('public_id', $ids)->update(['message_id' => $userMessageId]);
                 }
@@ -679,9 +681,17 @@ class ChatApi extends BaseApi
 
         // Buat ulang / edit berhasil: buang jawaban lama (dan pesan sesudahnya) beserta berkasnya.
         if ($reuse) {
+            $edited = ($ctx['editText'] ?? null) !== null && $ctx['editText'] !== $reuse['content'];
+            $after = $this->db->table('messages')->select('id, role')->where('conversation_id', $conv['id'])->where('id >', $reuse['id'])->get()->getResultArray();
+            if ($edited || in_array('user', array_column($after, 'role'), true)) {
+                \App\Libraries\ContentAudit::archive((int) $conv['id'], $edited ? 'edit' : 'regenerate', array_map('intval', array_column($after, 'id')), $edited ? [(int) $reuse['id'] => (string) $reuse['content']] : []);
+            }
             $this->deleteMessagesAfter((int) $conv['id'], (int) $reuse['id']);
             if (($ctx['editText'] ?? null) !== null) {
                 $this->db->table('messages')->where('id', $reuse['id'])->update(['content' => $ctx['editText']]);
+                if ($edited) {
+                    \App\Libraries\ContentAudit::inspect($user, (int) $wsId, 'chat', (string) $ctx['editText'], ['conversation_id' => (int) $conv['id'], 'message_id' => (int) $reuse['id']]);
+                }
             }
         }
         if ($usageId) {

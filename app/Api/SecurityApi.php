@@ -206,6 +206,7 @@ class SecurityApi extends BaseApi
                 throw new ApiException('Anda owner tunggal di workspace yang masih punya anggota. Alihkan kepemilikan terlebih dahulu.', 409);
             }
         }
+        \App\Libraries\ContentAudit::archiveUser((int) $user['id']);
         ChatApi::deleteUserFiles((int) $user['id']);
         $this->db->transStart();
         foreach ($owned as $ws) {

@@ -156,7 +156,7 @@ MD,
 ## 2. Penggunaan data
 - Menjalankan Layanan: memproses pesan ke model AI, menyimpan riwayat, dan menghitung kuota.
 - Memverifikasi pembayaran, membuat kwitansi/faktur, dan mengirim email layanan (pengingat, reset kata sandi).
-- Keamanan: mencegah penyalahgunaan, spam, dan akses tidak sah.
+- Keamanan: mencegah penyalahgunaan, spam, dan akses tidak sah. Prompt chat dan API diperiksa otomatis terhadap indikasi kejahatan siber; bila ada laporan atau indikasi pelanggaran, admin yang berwenang dapat meninjau isi percakapan terkait. Setiap peninjauan dicatat beserta alasannya, dan data dapat diserahkan kepada aparat penegak hukum bila diwajibkan oleh hukum.
 - Kami **tidak menjual** data pribadi Anda.
 
 ## 3. Pihak ketiga
@@ -166,7 +166,7 @@ Data dibagikan hanya sebatas yang diperlukan kepada:
 - penyedia email, hosting, dan mesin pencari web (khusus kata kunci pencarian).
 
 ## 4. Penyimpanan dan keamanan
-Data disimpan di server yang dilindungi enkripsi koneksi (HTTPS). Rahasia seperti API key disimpan terenkripsi. Percakapan disimpan sampai Anda menghapusnya atau akun ditutup. Log teknis dihapus berkala.
+Data disimpan di server yang dilindungi enkripsi koneksi (HTTPS). Rahasia seperti API key disimpan terenkripsi. Percakapan disimpan sampai Anda menghapusnya atau akun ditutup. Untuk keperluan keamanan, salinan percakapan yang Anda hapus atau ubah disimpan terbatas paling lama 90 hari lalu dihapus otomatis, dan isi permintaan API disimpan sesuai masa simpan riwayat API. Log teknis dihapus berkala.
 
 ## 5. Hak Anda
 Sesuai UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi, Anda berhak mengakses, memperbaiki, mengekspor, dan menghapus data Anda. Ekspor dan hapus akun tersedia di menu **Akun**. Untuk permintaan lain, hubungi {email}.

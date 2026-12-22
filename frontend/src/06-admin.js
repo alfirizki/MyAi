@@ -19,6 +19,7 @@ const ADMIN_PAGES = [
   { page: 'billing', label: 'Billing', icon: 'credit-card', desc: 'Paket, langganan workspace, invoice, dan event pembayaran.' },
   { group: 'Operasi' },
   { page: 'audit', label: 'Audit & operasi', icon: 'clipboard-list', desc: 'Health, backup & uji restore, verifikasi, metrics, migrasi, dan audit log admin.' },
+  { page: 'content', label: 'Audit konten', icon: 'user-shield', desc: 'Isi chat & prompt API per pengguna dan keseluruhan, penanda indikasi kejahatan siber, arsip yang dihapus, dan ekspor bukti. Setiap akses tercatat.' },
   { page: 'update', label: 'Pembaruan', icon: 'cloud-arrow-down', desc: 'Versi baru dari GitHub: daftar perubahan, update sekali klik dengan backup database dan rollback.' },
   { page: 'system', label: 'Pengaturan sistem', icon: 'sliders', desc: 'Email SMTP, pembayaran, riset web, gambar, alert, metrics, dan registrasi.' },
   { page: 'account', label: 'Pengaturan akun', icon: 'user-gear', desc: 'Profil, keamanan, dan sesi akun admin Anda.' },
@@ -73,7 +74,7 @@ function mountAdmin() {
     document.title = meta.label + ' · Admin · ' + appName();
     renderNav();
     content.replaceChildren(h('div', { class: 'section-title' }, h('div', null, h('h2', { text: meta.label }), h('p', { text: meta.desc }))), skeletonRows(6));
-    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills, api: adminApiKeys, update: adminUpdate, store: adminStore, tickets: adminTickets };
+    const renderers = { overview: adminOverview, users: adminUsers, report: adminReport, providers: adminProviders, models: adminModels, billing: adminBilling, payments: adminPayments, audit: adminAudit, account: adminAccount, system: adminSystem, skills: adminSkills, api: adminApiKeys, update: adminUpdate, store: adminStore, tickets: adminTickets, content: adminContentAudit };
     try {
       await adminData();
       renderNav();

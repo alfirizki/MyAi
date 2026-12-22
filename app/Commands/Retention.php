@@ -54,6 +54,7 @@ class Retention extends BaseCommand
         }
         $out['metrics_pruned'] = \App\Libraries\Metrics::prune();
         $out['api_request_logs'] = \App\Libraries\ApiKeys::pruneLogs();
+        $out['content_audit'] = \App\Libraries\ContentAudit::prune();
         db_connect()->table('rate_limits')->where('expires_at <', time() - 3600)->delete();
         CLI::write(json_encode($out));
 

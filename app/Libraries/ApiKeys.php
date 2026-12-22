@@ -321,7 +321,7 @@ final class ApiKeys
     }
 
     /** Catat satu permintaan /v1 (berhasil maupun gagal) untuk riwayat pelanggan. */
-    public static function logRequest(array $ctx, array $row): void
+    public static function logRequest(array $ctx, array $row): ?int
     {
         try {
             $db = db_connect();
@@ -340,9 +340,14 @@ final class ApiKeys
                 'error_message' => isset($row['error_message']) ? mb_substr((string) $row['error_message'], 0, 255) : null,
                 'stream' => ! empty($row['stream']) ? 1 : 0, 'duration_ms' => max(0, (int) ($row['duration_ms'] ?? 0)),
                 'ip' => mb_substr(Util::clientIp(), 0, 45), 'request_id' => mb_substr(Util::correlationId(), 0, 40), 'created_at' => Util::now(),
+                'prompt_text' => $row['prompt_text'] ?? null, 'response_text' => $row['response_text'] ?? null,
             ]);
+
+            return (int) $db->insertID();
         } catch (\Throwable $e) {
             log_message('warning', '[v1] log permintaan gagal: {e}', ['e' => $e->getMessage()]);
+
+            return null;
         }
     }
 

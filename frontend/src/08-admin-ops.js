@@ -251,6 +251,10 @@ async function adminSystem(ctx) {
       'moderation.enabled', 'moderation.provider_check',
       ['moderation.blocklist', { span: true, rows: 3, placeholder: 'satu kata/frasa per baris', hint: 'Dicocokkan sebagai kata utuh, tidak peka huruf besar/kecil.' }],
       ['moderation.model', { hint: 'Contoh OpenAI: omni-moderation-latest (gratis). Provider harus punya endpoint /moderations.' }], ['moderation.provider_id', { hint: '0 = provider model utama.' }]], moderationExtra),
+    section('Audit konten', 'Untuk menelusuri dugaan penyalahgunaan (mis. kejahatan siber) di Dashboard → Audit konten. Prompt yang cocok dengan kata kunci hanya ditandai, tidak diblokir. Pastikan Kebijakan Privasi menyebutkan pemantauan ini.', [
+      ['audit.keywords', { span: true, rows: 4, placeholder: 'kosongkan untuk memakai daftar bawaan (ransomware, phishing, carding, keylogger, bypass otp, …)', hint: 'Satu kata/frasa per baris, dicocokkan sebagai kata utuh. Bila diisi, daftar bawaan tidak dipakai.' }],
+      ['audit.archive_days', { hint: 'Percakapan yang dihapus atau diedit pengguna disalin ke arsip audit selama jumlah hari ini.' }], ['audit.flag_days', { hint: 'Penanda berstatus Ditinjau/Diabaikan dihapus setelah ini; yang Terbuka/Eskalasi disimpan.' }],
+      'audit.flag_alert', ['api.store_prompts', { hint: 'Disimpan selama masa simpan riwayat API.' }]]),
     section('Referral / afiliasi', 'Pengguna mendapat tautan ?ref=KODE (menu akun → Ajak teman). Komisi diberikan saat pembayaran teman yang diajak lunas, dan ditarik kembali bila invoice itu direfund.', [
       'referral.enabled', ['referral.reward_type', { labels: { credit: 'Saldo API (persen dari pembayaran)', tokens: 'Token bonus (jumlah tetap, 90 hari)' } }],
       'referral.percent', ['referral.max_reward', { hint: '0 = tanpa batas.' }], 'referral.tokens', 'referral.first_only']),

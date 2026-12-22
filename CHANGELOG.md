@@ -4,6 +4,17 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.21.0] - 2026-12-26
+
+- **Audit konten (khusus admin)** di Dashboard → Audit konten: lihat isi chat dan prompt API **per pengguna** maupun **keseluruhan**, untuk menelusuri dugaan penyalahgunaan seperti kejahatan siber.
+  - **Penanda otomatis**: prompt chat & API yang cocok dengan kata kunci indikasi kejahatan siber (phishing, ransomware, carding, keylogger, bypass OTP, SQL injection, dll.; daftar dapat diganti admin) ditandai tanpa memblokir pengguna, dengan status Terbuka/Ditinjau/Eskalasi/Diabaikan beserta catatan. Notifikasi dikirim ke admin (webhook/email/Telegram/WhatsApp), paling banyak sekali per pengguna per jam, tanpa isi prompt. Tombol pindai ulang 90 hari.
+  - **Per pengguna**: penanda, semua percakapan (baca isi lengkap), arsip yang dihapus/diedit, prompt API, login terakhir, dan permintaan yang diblokir moderasi. **Ekspor bukti** (JSON).
+  - **Pencarian** di seluruh isi chat, jawaban AI, prompt API, dan arsip, dengan filter tanggal.
+  - **Arsip audit**: percakapan yang dihapus, diedit, atau ikut terhapus bersama akun disalin dan disimpan 90 hari (dapat diatur; 0 = nonaktif).
+  - **Isi prompt & jawaban API** disimpan bersama riwayat permintaan (dapat dimatikan).
+  - **Pengaman**: halaman hanya untuk admin, wajib membuka sesi audit dengan kata sandi + alasan (berlaku 60 menit), dan setiap akses (pengguna, percakapan, pencarian, ekspor, perubahan status) tercatat di audit log.
+- Kebijakan Privasi bawaan diperbarui: pemeriksaan otomatis, peninjauan oleh admin, dan masa simpan arsip.
+
 ## [1.20.1] - 2026-12-25
 
 - **Diagnosis IP asli** di Pengaturan sistem → Jaringan, IP & domain: daftar header proxy yang benar-benar diterima server (CF-Connecting-IP, X-Forwarded-For, CF-Ray, dll.), kesimpulan penyebab bila IP asli tidak terbaca (header dihapus Cloudflare/web server, proxy belum dipercaya, mode "Tanpa proxy"), serta tombol perbaikan sekali klik dan tombol periksa ulang.

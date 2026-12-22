@@ -39,6 +39,8 @@ class V1 extends Controller
     private ?int $logUsage = null;
     private bool $logStream = false;
     private ?array $logFail = null;
+    private ?string $logPrompt = null;
+    private ?string $logResponse = null;
 
     public function models(): ResponseInterface
     {
@@ -790,6 +792,7 @@ class V1 extends Controller
     private function finalUsage(array $result, int $promptChars): array
     {
         $u = is_array($result['usage'] ?? null) ? $result['usage'] : [];
+        $this->logResponse = \App\Libraries\ContentAudit::clip(trim((string) ($result['content'] ?? '') . (empty($result['tool_calls']) ? '' : "\n[tool_calls] " . json_encode($result['tool_calls'], JSON_UNESCAPED_UNICODE))));
         $prompt = isset($u['prompt_tokens']) ? (int) $u['prompt_tokens'] : (int) ceil($promptChars / 3.5);
         $completion = isset($u['completion_tokens']) ? (int) $u['completion_tokens']
             : (int) ceil((mb_strlen((string) ($result['content'] ?? '')) + (empty($result['tool_calls']) ? 0 : mb_strlen((string) json_encode($result['tool_calls'])))) / 3.5);
@@ -837,6 +840,7 @@ class V1 extends Controller
         if (! is_array($json) || array_is_list($json) && $json !== []) {
             throw new ApiException('Body harus JSON object.', 400, ['code' => 'invalid_json']);
         }
+        $this->logPrompt = \App\Libraries\ContentAudit::apiPromptText($json);
 
         return $json;
     }
@@ -1128,9 +1132,14 @@ class V1 extends Controller
         if ($this->ctx === null || in_array($metric, ['v1.models', 'v1.model'], true)) {
             return;
         }
-        ApiKeys::logRequest($this->ctx, ['endpoint' => substr($metric, 3), 'model' => $this->logModel, 'status' => $status, 'usage_id' => $this->logUsage,
+        $store = (bool) \App\Libraries\Settings::get('api.store_prompts');
+        $id = ApiKeys::logRequest($this->ctx, ['endpoint' => substr($metric, 3), 'model' => $this->logModel, 'status' => $status, 'usage_id' => $this->logUsage,
             'error_code' => $status >= 400 ? $code : null, 'error_message' => $status >= 400 ? $message : null, 'stream' => $this->logStream,
-            'duration_ms' => (int) round((microtime(true) - $this->start) * 1000)]);
+            'duration_ms' => (int) round((microtime(true) - $this->start) * 1000),
+            'prompt_text' => $store ? $this->logPrompt : null, 'response_text' => $store ? $this->logResponse : null]);
+        if ($id && $this->logPrompt !== null) {
+            \App\Libraries\ContentAudit::inspect($this->ctx['user'], (int) $this->ctx['workspace_id'], 'api', \App\Libraries\ContentAudit::userOnly($this->logPrompt), ['api_log_id' => $id]);
+        }
     }
 
     /** @return array{0:int, 1:array} */

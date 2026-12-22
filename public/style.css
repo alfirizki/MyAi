@@ -1156,3 +1156,37 @@ button.quota:focus-visible { outline: none; box-shadow: var(--focus); }
 .log-error small { max-width: 280px; white-space: normal; color: var(--text-2); }
 .row.nowrap { flex-wrap: nowrap; }
 .nowrap { white-space: nowrap; }
+
+/* ---------- audit konten (admin) */
+.ca-session { align-items: center; }
+.ca-session > div { flex: 1; }
+.ca-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--text-2); }
+.ca-userlist { display: grid; gap: 2px; }
+.ca-userrow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ca-userrow:hover, .ca-userrow:focus-visible { background: var(--bg-soft); }
+.ca-u { display: grid; min-width: 0; flex: 1; }
+.ca-u strong, .ca-u small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ca-userhead { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.ca-userhead .ca-u { min-width: 200px; }
+.ca-excerpt { display: grid; gap: 6px; max-width: 560px; font-size: 13px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+.ca-excerpt mark, .ca-pre mark, .ca-msg-text mark { background: color-mix(in srgb, var(--warning, #f59e0b) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; }
+.ca-results { display: grid; gap: 10px; }
+.ca-result { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; }
+.ca-result .ca-excerpt { max-width: none; }
+.ca-thread { display: grid; gap: 10px; max-height: 62vh; overflow: auto; padding-right: 4px; }
+.ca-msg { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-elev); }
+.ca-msg.user { background: var(--bg-soft); }
+.ca-msg.is-flagged { border-color: var(--warning, #f59e0b); }
+.ca-msg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.ca-msg-head small { margin-left: auto; }
+.ca-msg-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.55; }
+.ca-h { margin: 4px 0 0; font-size: 14px; }
+.ca-pre { margin: 0; max-height: 34vh; overflow: auto; padding: 12px; border-radius: 10px; background: var(--bg-soft); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.ca-tab { display: inline-flex; align-items: center; gap: 6px; }
+.ca-tabbar { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.ca-tab { white-space: nowrap; flex: none; }
+@media (max-width: 640px) {
+  .ca-excerpt { min-width: 240px; }
+  .ca-session { flex-wrap: wrap; }
+  .ca-msg-head small { margin-left: 0; width: 100%; }
+}
