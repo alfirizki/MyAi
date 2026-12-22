@@ -264,8 +264,15 @@ final class AttachmentService
 
     private static function run(array $cmd, int $timeout = 60): ?string
     {
-        $timeoutBin = is_executable('/usr/bin/timeout') ? ['/usr/bin/timeout', (string) $timeout] : [];
-        $proc = proc_open(array_merge($timeoutBin, $cmd), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $timeoutBin = self::binary('timeout');
+        $wrapped = $timeoutBin ? [$timeoutBin, (string) $timeout] : [];
+        $env = null;
+        if (is_dir('/data/data/com.termux/files/usr/lib')) {
+            $env = getenv();
+            unset($env['LD_PRELOAD']);
+            $env['LD_LIBRARY_PATH'] = '/data/data/com.termux/files/usr/lib';
+        }
+        $proc = proc_open(array_merge($wrapped, $cmd), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
         if (! is_resource($proc)) {
             return null;
         }
@@ -279,7 +286,7 @@ final class AttachmentService
 
     public static function binary(string $name): ?string
     {
-        foreach (['/usr/bin/', '/usr/local/bin/', '/opt/homebrew/bin/'] as $dir) {
+        foreach (['/data/data/com.termux/files/usr/bin/', '/usr/bin/', '/usr/local/bin/', '/opt/homebrew/bin/'] as $dir) {
             if (is_executable($dir . $name)) {
                 return $dir . $name;
             }

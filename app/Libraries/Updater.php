@@ -1090,13 +1090,22 @@ final class Updater
 
     private static function migrate(): bool
     {
-        $runner = \Config\Services::migrations(null, null, false);
-        $runner->setNamespace(null);
         $before = Ops::schemaVersion();
-        if (! $runner->latest()) {
-            throw new \RuntimeException('Migrasi database gagal.');
+        $php = PHP_SAPI === 'cli' ? PHP_BINARY : PHP_BINDIR . '/php';
+        if (! is_executable($php)) {
+            $php = self::which('php') ?? '';
         }
+        if ($php === '') {
+            throw new \RuntimeException('PHP CLI tidak ditemukan; migrasi memerlukan proses PHP baru.');
+        }
+        $root = self::config()['root'];
+        self::exec([$php, '-d', 'opcache.enable_cli=0', $root . 'spark', 'migrate', '--all', '--no-header'], $root);
         Ops::recordChecksums();
+        foreach (Ops::migrationStatus() as $migration) {
+            if ($migration['state'] === 'pending') {
+                throw new \RuntimeException('Migrasi belum diterapkan: ' . $migration['version']);
+            }
+        }
 
         return Ops::schemaVersion() !== $before;
     }
