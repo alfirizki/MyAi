@@ -4,6 +4,17 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.22.1] - 2026-12-27
+
+Hasil audit menyeluruh.
+
+- **Keamanan dependensi**: `phpoffice/phpspreadsheet` 4.5.0 memiliki 13 celah (1 kritis, 9 tinggi: SSRF, XXE, DoS). Diganti ke cabang 3.10.11 yang sudah ditambal (cabang 5.x belum bisa dipakai karena `phppresentation` membatasi ke ≤4). `composer audit` kini bersih.
+- **Pembacaan Excel unggahan** dikunci ke pembaca XLSX/XLS sesuai ekstensi yang lolos validasi; file tidak lagi bisa diarahkan ke pembaca ODS/Gnumeric/HTML/SpreadsheetML yang rawan.
+- **Perbaikan**: pilihan *Enkripsi SMTP: tanpa enkripsi* tidak pernah berlaku (selalu kembali ke TLS), sehingga server SMTP lokal/relay tanpa TLS tidak bisa dipakai.
+- **Tampilan ponsel**: halaman Workspace dan Admin → Pembayaran tidak lagi melebar ke samping; tab pilihan bisa digeser.
+- **Tes otomatis baru** `tests/api/flows_test.py` (134 cek, ikut CI): verifikasi email & reset sandi lewat SMTP tiruan, ganti sandi, 2FA + kode pemulihan, sesi perangkat, riwayat login, ekspor & hapus akun, workspace & undangan, judul/berbagi/umpan balik/streaming percakapan, invoice, tiket, serta aksi admin (pengguna, langganan, paket, skill, bukti bayar, provider, harga, kunci API, audit konten, backup, verifikasi). Cakupan aksi API naik dari ±66 menjadi 144 dari 146.
+- Smoke test aman dijalankan berulang di database yang sama (kunci API uji lama dicabut otomatis).
+
 ## [1.22.0] - 2026-12-27
 
 - **Folder pribadi per akun**: setiap pengguna punya folder sendiri (`writable/uploads/users/u{ID}/attachments` untuk lampiran, `.../documents` untuk dokumen & gambar hasil AI), sehingga file antar-akun tidak lagi tercampur dalam satu folder. File lama dipindahkan otomatis saat migrasi; selama belum terpindah, file tetap terbaca dari lokasi lama.

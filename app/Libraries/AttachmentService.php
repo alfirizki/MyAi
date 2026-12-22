@@ -222,7 +222,7 @@ final class AttachmentService
             'pdf'  => self::pdfText($path),
             'docx' => self::ooxmlText($path, '#^word/(document|footnotes|endnotes|header\d*|footer\d*)\.xml$#', 'w:p'),
             'pptx' => self::ooxmlText($path, '#^ppt/slides/slide\d+\.xml$#', 'a:p', true),
-            'xlsx', 'xls' => self::spreadsheetText($path),
+            'xlsx', 'xls' => self::spreadsheetText($path, $ext),
             'doc'  => self::legacyWordText($path),
             'ppt'  => self::legacyStrings($path),
             default => '',
@@ -373,10 +373,12 @@ final class AttachmentService
         return implode("\n\n", $out);
     }
 
-    private static function spreadsheetText(string $path): string
+    private static function spreadsheetText(string $path, string $ext = 'xlsx'): string
     {
         try {
-            $reader = SpreadsheetIO::createReaderForFile($path);
+            // Pembaca dikunci sesuai ekstensi yang sudah lolos validasi (bukan ditebak dari isi file), agar file
+            // tidak bisa diarahkan ke pembaca lain (ODS, Gnumeric, HTML, SpreadsheetML) yang tidak kita izinkan.
+            $reader = SpreadsheetIO::createReader($ext === 'xls' ? 'Xls' : 'Xlsx');
             $reader->setReadDataOnly(true);
             $book = $reader->load($path);
             $out = [];

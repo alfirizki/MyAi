@@ -150,6 +150,11 @@ final class Settings
     {
         $row = self::load()[$key] ?? null;
         $schema = self::SCHEMA[$key] ?? null;
+        // Pilihan kosong yang memang tersedia (mis. "Enkripsi SMTP: tanpa enkripsi") adalah nilai yang disengaja,
+        // bukan "belum diisi", jadi jangan diganti nilai bawaan.
+        if ($row && $row['value'] === '' && ($schema[1] ?? '') === 'select' && in_array('', $schema[3] ?? [], true)) {
+            return '';
+        }
         if (! $row || $row['value'] === null || $row['value'] === '') {
             return $default ?? ($schema[2] ?? null);
         }

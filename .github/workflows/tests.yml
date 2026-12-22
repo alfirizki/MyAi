@@ -95,6 +95,9 @@ jobs:
       - name: Tes API end-to-end
         run: python3 tests/api/smoke_test.py
 
+      - name: Tes alur akun, workspace, tagihan & admin
+        run: python3 tests/api/flows_test.py
+
       - name: Self-test aplikasi
         run: php spark chatai:verify
 

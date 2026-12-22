@@ -15,7 +15,7 @@
         "codeigniter4/framework": "^4.7",
         "dompdf/dompdf": "^3.1",
         "phpoffice/phppresentation": "^1.2",
-        "phpoffice/phpspreadsheet": "^4.5",
+        "phpoffice/phpspreadsheet": "^3.10.11",
         "phpoffice/phpword": "^1.4",
         "smalot/pdfparser": "^2.15"
     },

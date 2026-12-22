@@ -267,6 +267,10 @@ def main():
     # ---------------------------------------------------------------- API /v1
     code, j = U.call('api_key_create', {'name': 'smoke ' + RUN})
     check(code == 403 and j.get('feature') == 'api_access', 'paket Free tanpa akses API ditolak', j)
+    # Jalankan ulang di database yang sama: cabut kunci uji dari putaran sebelumnya agar batas 10 kunci aktif tidak penuh.
+    for k in A.call('api_key_list')[1].get('keys', []):
+        if k.get('status') == 'active' and str(k.get('name', '')).split(' ')[0] in ('smoke', 'audit'):
+            A.call('api_key_revoke', {'id': k['id']})
     code, j = A.call('api_key_create', {'name': 'smoke ' + RUN})
     key = j.get('key', '')
     kid = (j.get('item') or {}).get('id', 0)

@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-22T15:16:43Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-22T15:36:55Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
