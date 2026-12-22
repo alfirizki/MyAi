@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-21T12:52:03Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-22T04:46:51Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -844,30 +844,71 @@ function renderMarkdown(source) {
 }
 /* ---------------------------------------------------------------- auth screens */
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/** Elemen SVG kecil (tanpa innerHTML/inline style, aman untuk CSP). */
+function svgEl(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  node.append(...children);
+  return node;
+}
+/** Logo jaringan saraf, sama dengan halaman publik. */
+function brandMark() {
+  return h('span', { class: 'logo-mark brand-net', 'aria-hidden': 'true' },
+    svgEl('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round' },
+      svgEl('circle', { cx: 12, cy: 5, r: 2 }), svgEl('circle', { cx: 5, cy: 17, r: 2 }), svgEl('circle', { cx: 19, cy: 17, r: 2 }),
+      svgEl('circle', { cx: 12, cy: 12, r: 2.4, fill: 'currentColor' }), svgEl('path', { d: 'M12 7v2.6M10 13.4 6.6 15.8M14 13.4l3.4 2.4' })));
+}
+function heroNet() {
+  const lines = ['M30 60 L150 30 L290 70 L430 20 L560 80', 'M30 60 L110 220 L40 380 L150 470', 'M560 80 L490 240 L580 400 L460 490',
+    'M150 30 L110 220 L300 260', 'M430 20 L490 240 L300 260', 'M40 380 L300 260 L580 400'];
+  const nodes = [[30, 60], [150, 30], [430, 20], [560, 80], [110, 220], [490, 240], [40, 380], [580, 400], [150, 470], [460, 490], [300, 260]];
+  return svgEl('svg', { class: 'auth-net', viewBox: '0 0 600 520', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' },
+    svgEl('g', { class: 'net-lines' }, ...lines.map((d) => svgEl('path', { d }))),
+    svgEl('g', { class: 'net-nodes' }, ...nodes.map(([cx, cy]) => svgEl('circle', { cx, cy, r: 3 }))));
+}
+function heroDemo() {
+  return h('div', { class: 'auth-demo', 'aria-hidden': 'true' },
+    h('div', { class: 'auth-demo-bar' }, h('i'), h('i'), h('i'), h('b', { text: 'Percakapan baru' })),
+    h('div', { class: 'auth-demo-body' },
+      h('div', { class: 'ad-msg user ad1', text: 'Ringkas laporan kuartal ini jadi 5 poin untuk direksi' }),
+      h('div', { class: 'ad-think' },
+        h('span', { class: 'ad2' }, h('span', { class: 'ad-bars' }, h('i'), h('i'), h('i')), 'Menganalisis dokumen…'),
+        h('span', { class: 'ad3' }, icon('check'), ' Selesai · 5 poin')),
+      h('div', { class: 'ad-msg ai' },
+        h('p', { class: 'ad4' }, h('strong', { text: 'Ringkasan Q1' })),
+        h('p', { class: 'ad5', text: '1. Pendapatan naik 18% · 2. Margin stabil · 3. Kas sehat …' }))));
+}
+
 function authShell(content) {
   const hero = h('aside', { class: 'auth-hero' },
-    h('a', { class: 'logo', href: '/', title: 'Beranda' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), appName()),
-    h('div', null,
-      h('h1', { text: 'Asisten AI yang menyelesaikan pekerjaan.' }),
-      h('p', { class: 'lead', text: 'Ajukan pertanyaan, analisis dokumen, dan hasilkan file kerja dalam satu percakapan.' })),
+    h('div', { class: 'auth-grid-bg', 'aria-hidden': 'true' }), h('div', { class: 'auth-scan', 'aria-hidden': 'true' }), heroNet(),
+    h('a', { class: 'logo', href: '/', title: 'Beranda' }, brandMark(), appName()),
+    h('div', { class: 'auth-hero-copy' },
+      h('p', { class: 'auth-eyebrow' }, h('span', { class: 'ad-dot' }), 'Asisten AI · API kompatibel OpenAI'),
+      h('h1', null, 'Asisten AI yang menyelesaikan ', h('span', { class: 'nowrap' }, 'pekerjaan.', h('span', { class: 'auth-caret', 'aria-hidden': 'true' }))),
+      h('p', { class: 'lead', text: 'Tanya, analisis dokumen, riset bersumber, dan tulis kode dalam satu percakapan berbahasa Indonesia.' }),
+      heroDemo()),
     h('div', { class: 'hero-features' },
-      heroFeature('file-circle-check', 'Analisis dokumen & OCR', 'PDF, Office, dan gambar, termasuk PDF hasil scan.'),
-      heroFeature('wand-magic-sparkles', 'Skill AI spesialis', 'UI, presentasi, Office, riset web, gambar, backend.'),
-      heroFeature('file-export', 'File siap pakai', 'TXT, PDF, DOCX, XLSX, PPTX, atau HTML langsung dari chat.'),
-      heroFeature('shield-halved', 'Keamanan berlapis', '2FA Authenticator, kontrol sesi perangkat, audit log.')),
+      heroFeature('01', 'Analisis dokumen & OCR', 'PDF, Office, dan gambar, termasuk hasil scan.'),
+      heroFeature('02', 'Riset bersumber', 'Jawaban dengan rujukan web yang bisa diperiksa.'),
+      heroFeature('03', 'API untuk developer', 'Pakai di VS Code, OpenCode, dan aplikasi Anda.'),
+      heroFeature('04', 'Keamanan berlapis', '2FA, kontrol sesi perangkat, dan audit log.')),
     h('div', { class: 'hero-foot' }, '© ' + new Date().getFullYear() + ' ' + appName() + ' · ',
-      h('a', { href: '/syarat' }, 'Syarat'), ' · ', h('a', { href: '/privasi' }, 'Privasi'), ' · ', h('a', { href: '/status' }, 'Status')));
-  const panel = h('main', { class: 'auth-panel' }, themeToggleButton(), content);
+      h('a', { href: '/syarat' }, 'Syarat'), ' · ', h('a', { href: '/privasi' }, 'Privasi'), ' · ', h('a', { href: '/docs/api' }, 'Panduan API'), ' · ', h('a', { href: '/status' }, 'Status')));
+  const panel = h('main', { class: 'auth-panel' },
+    h('div', { class: 'auth-panel-top' }, h('a', { class: 'auth-back', href: '/' }, icon('arrow-left'), 'Beranda'), themeToggleButton()),
+    content);
   appRoot.replaceChildren(h('div', { class: 'auth-page' }, hero, panel));
 }
 
-function heroFeature(iconName, title, text) {
-  return h('div', { class: 'hero-feature' }, icon(iconName), h('div', null, h('strong', { text: title }), h('span', { text })));
+function heroFeature(no, title, text) {
+  return h('div', { class: 'hero-feature' }, h('span', { class: 'hero-no', text: no }), h('div', null, h('strong', { text: title }), h('span', { text })));
 }
 
 function authCardBase(title, subtitle) {
   return h('div', { class: 'auth-card' },
-    h('div', { class: 'logo mobile-logo' }, h('span', { class: 'logo-mark' }, icon('wand-magic-sparkles')), appName()),
+    h('a', { class: 'logo mobile-logo', href: '/' }, brandMark(), appName()),
     h('h2', { text: title }), h('p', { text: subtitle }));
 }
 

@@ -84,4 +84,26 @@ final class ReleaseFeaturesTest extends DbTestCase
         $made = ApiKeys::create($proOwner, (int) $pro['id'], 'Kunci uji');
         $this->assertNotEmpty($made);
     }
+
+    public function testApiKeyPrefixSymdigAndLegacyMaiStillAccepted(): void
+    {
+        Settings::set('api.enabled', true);
+        Settings::flush();
+        [$pro, $owner] = $this->workspace('pro');
+        $made = ApiKeys::create($owner, (int) $pro['id'], 'Kunci baru');
+        $this->assertStringStartsWith('symdig-', $made['key']);
+        $this->assertSame(55, strlen($made['key']));
+        $this->assertSame((int) $owner['id'], (int) ApiKeys::authenticate('Bearer ' . $made['key'])['user']['id']);
+
+        $legacy = 'mai-' . bin2hex(random_bytes(24));
+        db_connect()->table('api_keys')->where('id', $made['row']['id'])->update(['key_hash' => ApiKeys::hash($legacy)]);
+        $this->assertSame((int) $owner['id'], (int) ApiKeys::authenticate('Bearer ' . $legacy)['user']['id']);
+
+        try {
+            ApiKeys::authenticate('Bearer sk-' . bin2hex(random_bytes(24)));
+            $this->fail('Awalan lain harus ditolak');
+        } catch (ApiException $e) {
+            $this->assertSame(401, $e->getCode());
+        }
+    }
 }

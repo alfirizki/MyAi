@@ -4,6 +4,12 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.19.0] - 2026-12-24
+
+- **Awalan API key baru `symdig-`**: kunci yang dibuat mulai versi ini berbentuk `symdig-` + 48 karakter hex. Kunci lama berawalan `mai-` **tetap berfungsi**, jadi aplikasi pelanggan yang sudah terpasang tidak perlu diubah. Panduan API ikut memakai awalan baru.
+- **Desain baru halaman masuk & daftar** (`/auth`, `/auth/daftar`, lupa sandi, 2FA, reset sandi) yang sama dengan halaman publik: panel kiri navy dengan grid, jaringan saraf beranimasi, garis pindai, kursor terminal, dan demo chat yang "berpikir" lalu menjawab; kartu form dengan tab tersegmentasi, tombol biru menyala, huruf Space Grotesk / Inter / JetBrains Mono, mode terang & gelap. Tautan **Beranda** dan **Panduan API** ditambahkan. Animasi berhenti bila perangkat memakai *kurangi gerakan*.
+- Font Schibsted Grotesk yang tidak dipakai lagi dihapus.
+
 ## [1.18.1] - 2026-12-24
 
 - **Halaman publik Panduan API** di `/docs/api` (alias `/panduan-api`): cara memakai API `/v1` di **VS Code** (Cline, Roo Code, Kilo Code, Continue), **OpenCode**, **Hermes Agent**, **Cursor**, **Aider**, aplikasi chat (Open WebUI, Chatbox, Cherry Studio, LobeChat/LibreChat, n8n, dan lainnya), serta SDK Python & Node.js. Base URL dan nama model diisi otomatis dari data aplikasi; setiap blok kode punya tombol **Salin**; ada tabel cara mengatasi error 401/403/404/429/502.

@@ -28,12 +28,12 @@ $toc = [
 <section class="g-sec" id="siapkan">
   <h2><span class="g-no">01</span> Persiapan</h2>
   <ol class="g-steps">
-    <li><b>Buat API key.</b> Masuk ke aplikasi, buka menu akun → <b>API &amp; developer</b> → <b>Buat API key</b>. Salin kuncinya (diawali <code>mai-</code>) dan simpan; kunci hanya ditampilkan sekali.<?php if ($apiPlans): ?> Akses API tersedia di paket <b><?= esc(implode(', ', $apiPlans)) ?></b>.<?php endif ?></li>
+    <li><b>Buat API key.</b> Masuk ke aplikasi, buka menu akun → <b>API &amp; developer</b> → <b>Buat API key</b>. Salin kuncinya (diawali <code>symdig-</code>) dan simpan; kunci hanya ditampilkan sekali.<?php if ($apiPlans): ?> Akses API tersedia di paket <b><?= esc(implode(', ', $apiPlans)) ?></b>.<?php endif ?></li>
     <li><b>Catat tiga nilai ini</b>, dipakai di semua aplikasi:</li>
   </ol>
   <dl class="g-kv">
     <div><dt>Base URL</dt><dd><code><?= $b ?></code> <button type="button" class="g-copy inline" data-copy="<?= esc($apiBase, 'attr') ?>" aria-label="Salin base URL"><i class="fa-solid fa-copy" aria-hidden="true"></i></button></dd></div>
-    <div><dt>API key</dt><dd><code>mai-…</code> dari menu API &amp; developer</dd></div>
+    <div><dt>API key</dt><dd><code>symdig-…</code> dari menu API &amp; developer</dd></div>
     <div><dt>Model</dt><dd><?php if ($models): ?><?php foreach ($models as $mm): ?><code class="g-model"><?= esc($mm['name']) ?></code><?php endforeach ?><?php else: ?>lihat daftar model di dashboard<?php endif ?></dd></div>
   </dl>
   <p>Tulis nama model <b>persis</b> seperti di atas (huruf besar/kecil berpengaruh). Daftar lengkap yang boleh dipakai kunci Anda bisa dicek dengan perintah ini:</p>
@@ -56,7 +56,7 @@ $toc = [
 
   <h3>Continue</h3>
   <p>Pasang ekstensi <b>Continue</b>, klik ikon roda gigi di panelnya untuk membuka <code>config.yaml</code>, lalu tambahkan model:</p>
-  <?= $code('yaml', "name: " . esc($appName) . "\nversion: 1.0.0\nschema: v1\nmodels:\n  - name: " . esc($appName) . " " . $m . "\n    provider: openai\n    model: " . $m . "\n    apiBase: " . $b . "\n    apiKey: mai-ganti-dengan-kunci-anda\n    roles:\n      - chat\n      - edit\n      - apply", '~/.continue/config.yaml') ?>
+  <?= $code('yaml', "name: " . esc($appName) . "\nversion: 1.0.0\nschema: v1\nmodels:\n  - name: " . esc($appName) . " " . $m . "\n    provider: openai\n    model: " . $m . "\n    apiBase: " . $b . "\n    apiKey: symdig-ganti-dengan-kunci-anda\n    roles:\n      - chat\n      - edit\n      - apply", '~/.continue/config.yaml') ?>
 </section>
 
 <section class="g-sec" id="opencode">
@@ -64,7 +64,7 @@ $toc = [
   <p><a href="https://opencode.ai" rel="noopener" target="_blank">OpenCode</a> adalah agen coding di terminal. Tambahkan provider kustom di file konfigurasi global atau di <code>opencode.json</code> pada folder proyek:</p>
   <?= $code('json', "{\n  \"\$schema\": \"https://opencode.ai/config.json\",\n  \"provider\": {\n    \"myai\": {\n      \"npm\": \"@ai-sdk/openai-compatible\",\n      \"name\": \"" . esc($appName) . "\",\n      \"options\": {\n        \"baseURL\": \"" . $b . "\",\n        \"apiKey\": \"{env:MYAI_API_KEY}\"\n      },\n      \"models\": {\n" . implode(",\n", array_map(static fn ($mm) => '        "' . esc($mm['name']) . '": { "name": "' . esc($mm['name']) . '" }', $models ?: [['name' => $model]])) . "\n      }\n    }\n  },\n  \"model\": \"myai/" . $m . "\"\n}", '~/.config/opencode/opencode.json') ?>
   <p>Simpan API key di variabel lingkungan, lalu jalankan OpenCode:</p>
-  <?= $code('bash', "export MYAI_API_KEY=\"mai-ganti-dengan-kunci-anda\"\nopencode", 'Terminal') ?>
+  <?= $code('bash', "export MYAI_API_KEY=\"symdig-ganti-dengan-kunci-anda\"\nopencode", 'Terminal') ?>
   <p class="muted">Ganti model kapan saja dengan perintah <code>/models</code> di dalam OpenCode. Bila versi OpenCode Anda memakai format konfigurasi baru, ikuti bagian <i>custom provider</i> di dokumentasi OpenCode dengan nilai base URL dan model yang sama.</p>
 </section>
 
@@ -75,7 +75,7 @@ $toc = [
   <p>Pilih <b>Custom endpoint</b>, lalu isi URL <code><?= $b ?></code>, API key, dan nama model <code><?= $m ?></code>. Atau tulis langsung di file konfigurasi:</p>
   <?= $code('yaml', "model:\n  default: " . $m . "\n  provider: custom\n  base_url: " . $b . "\n  api_key: \${MYAI_API_KEY}", '~/.hermes/config.yaml') ?>
   <p>Simpan kuncinya di <code>~/.hermes/.env</code>:</p>
-  <?= $code('bash', 'MYAI_API_KEY=mai-ganti-dengan-kunci-anda', '~/.hermes/.env') ?>
+  <?= $code('bash', 'MYAI_API_KEY=symdig-ganti-dengan-kunci-anda', '~/.hermes/.env') ?>
   <p class="muted">Base URL diakhiri <code>/v1</code>, tanpa <code>/chat/completions</code>; aplikasi menambahkannya sendiri.</p>
 </section>
 
@@ -92,7 +92,7 @@ $toc = [
 <section class="g-sec" id="aider">
   <h2><span class="g-no">06</span> Aider</h2>
   <p>Aider membaca endpoint kompatibel OpenAI dari variabel lingkungan. Awali nama model dengan <code>openai/</code>:</p>
-  <?= $code('bash', "export OPENAI_API_BASE=" . $b . "\nexport OPENAI_API_KEY=mai-ganti-dengan-kunci-anda\naider --model openai/" . $m, 'Terminal') ?>
+  <?= $code('bash', "export OPENAI_API_BASE=" . $b . "\nexport OPENAI_API_KEY=symdig-ganti-dengan-kunci-anda\naider --model openai/" . $m, 'Terminal') ?>
 </section>
 
 <section class="g-sec" id="chat">
@@ -130,7 +130,7 @@ $toc = [
     <table class="data">
       <thead><tr><th scope="col">Pesan / kode</th><th scope="col">Penyebab &amp; solusi</th></tr></thead>
       <tbody>
-        <tr><th scope="row"><code>401</code></th><td>API key tidak dikirim, salah, dicabut, atau kedaluwarsa. Pastikan header <code>Authorization: Bearer mai-…</code> terkirim, atau buat kunci baru di menu API &amp; developer.</td></tr>
+        <tr><th scope="row"><code>401</code></th><td>API key tidak dikirim, salah, dicabut, atau kedaluwarsa. Pastikan header <code>Authorization: Bearer symdig-…</code> terkirim, atau buat kunci baru di menu API &amp; developer.</td></tr>
         <tr><th scope="row"><code>403</code></th><td>Paket workspace tidak mencakup akses API atau fitur itu<?= $apiPlans ? ' (akses API ada di paket ' . esc(implode(', ', $apiPlans)) . ')' : '' ?>, atau kunci dibatasi ke model tertentu.</td></tr>
                 <tr><th scope="row"><code>404</code> model_not_found</th><td>Nama model salah ketik atau tidak diizinkan untuk kunci ini. Cek dengan <code>GET /v1/models</code> dan salin persis.</td></tr>
         <tr><th scope="row"><code>502</code></th><td>Model sedang tidak tersedia di sisi penyedia. Coba lagi beberapa saat atau pilih model lain.</td></tr>

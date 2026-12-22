@@ -6,13 +6,16 @@ use Config\ChatAI;
 
 /**
  * API key untuk layanan /v1 (OpenAI-compatible).
- * - Kunci: "mai-" + 48 hex (192 bit acak). Hanya hash SHA-256 yang disimpan; kunci utuh ditampilkan sekali saat dibuat.
+ * - Kunci: "symdig-" + 48 hex (192 bit acak); kunci lama berawalan "mai-" tetap diterima. Hanya hash SHA-256 yang disimpan; kunci utuh ditampilkan sekali saat dibuat.
  * - Setiap kunci terikat ke satu pengguna + satu workspace; kuota token pengguna & paket workspace tetap berlaku.
  * - Reservasi kuota API tidak memakai kunci "satu permintaan per pengguna" milik chat, melainkan batas paralel per kunci.
  */
 final class ApiKeys
 {
-    public const PREFIX = 'mai-';
+    public const PREFIX = 'symdig-';
+
+    /** Awalan kunci versi lama yang tetap diterima saat autentikasi. */
+    public const LEGACY_PREFIXES = ['mai-'];
 
     public static function hash(string $key): string
     {
@@ -52,7 +55,7 @@ final class ApiKeys
             'user_id'             => (int) $user['id'],
             'workspace_id'        => $workspaceId,
             'name'                => $name,
-            'key_prefix'          => substr($key, 0, 12),
+            'key_prefix'          => substr($key, 0, 14),
             'key_hash'            => self::hash($key),
             'rpm_limit'           => $opts['rpm_limit'] ?? null,
             'monthly_token_limit' => $opts['monthly_token_limit'] ?? null,
@@ -84,10 +87,17 @@ final class ApiKeys
             $token = $m[1];
         }
         if ($token === '') {
-            throw new ApiException('API key tidak ditemukan. Kirim header "Authorization: Bearer mai-...".', 401, ['code' => 'missing_api_key']);
+            throw new ApiException('API key tidak ditemukan. Kirim header "Authorization: Bearer symdig-...".', 401, ['code' => 'missing_api_key']);
         }
         RateLimiter::limit('api_auth', Util::clientIp(), 120, 60);
-        if (! str_starts_with($token, self::PREFIX) || strlen($token) !== strlen(self::PREFIX) + 48) {
+        $prefix = null;
+        foreach ([self::PREFIX, ...self::LEGACY_PREFIXES] as $p) {
+            if (str_starts_with($token, $p)) {
+                $prefix = $p;
+                break;
+            }
+        }
+        if ($prefix === null || strlen($token) !== strlen($prefix) + 48 || ! ctype_xdigit(substr($token, strlen($prefix)))) {
             throw new ApiException('API key tidak valid.', 401, ['code' => 'invalid_api_key']);
         }
         $db = db_connect();

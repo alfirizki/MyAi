@@ -270,7 +270,7 @@ def main():
     code, j = A.call('api_key_create', {'name': 'smoke ' + RUN})
     key = j.get('key', '')
     kid = (j.get('item') or {}).get('id', 0)
-    check(code == 200 and key.startswith('mai-'), 'buat API key (workspace admin)', j)
+    check(code == 200 and key.startswith('symdig-'), 'buat API key (workspace admin)', j)
     code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo api'}]})
     check(code == 200 and 'halo api' in json.dumps(j) and j.get('usage', {}).get('total_tokens', 0) > 0, '/v1/chat/completions dijawab + usage', j)
     # nama model kustom: pelanggan melihat nama dari admin, bukan ID provider
@@ -336,7 +336,7 @@ def main():
     check(code == 200, 'cabut API key', j)
     code, j = v1(key, {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo'}]})
     check(code == 401, '/v1 kunci dicabut 401', j)
-    code, j = v1('mai-salah', {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo'}]})
+    code, j = v1('symdig-salah', {'model': 'auto', 'messages': [{'role': 'user', 'content': 'halo'}]})
     check(code == 401, '/v1 kunci salah 401', j)
 
     # ---------------------------------------------------------------- referral, tiket bantuan, PPN, refund

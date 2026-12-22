@@ -20,7 +20,7 @@ use Config\ChatAI;
  *   GET  /v1/models
  *   GET  /v1/models/{id}
  *   POST /v1/chat/completions   (stream & non-stream)
- * Autentikasi: Authorization: Bearer mai-...  ·  Error memakai format OpenAI: {"error":{message,type,code}}.
+ * Autentikasi: Authorization: Bearer symdig-... (kunci lama mai-... tetap diterima)  ·  Error memakai format OpenAI: {"error":{message,type,code}}.
  */
 class V1 extends Controller
 {
