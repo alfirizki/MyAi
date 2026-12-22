@@ -164,6 +164,9 @@ def main():
     html = body.decode('utf-8', 'replace')
     check(code == 200 and 'landing-data' in html and 'id="harga"' in html and (not mock or str(mock[0].get('label') or mock[0].get('name') or '') in html),
           'landing page memuat paket & model dari admin', code)
+    code, body, _ = Client()._open(urllib.request.Request(BASE + '/docs/api'))
+    guide = body.decode('utf-8', 'replace')
+    check(code == 200 and '/v1' in guide and 'id="opencode"' in guide and 'id="hermes"' in guide, 'halaman panduan API publik tampil', code)
     code, j = A.call('chat', {'text': 'Halo dari tes otomatis', 'attachment_ids': []})
     check(code == 200 and j.get('uuid') and 'Halo dari tes otomatis' in (j.get('answer') or ''), 'chat admin dijawab provider', j)
 

@@ -16,6 +16,8 @@ $routes->get('manifest.webmanifest', 'AppController::manifest');
 $routes->get('s/(:segment)', 'Share::view/$1');
 $routes->get('(syarat|privasi|refund)', 'Pages::legal/$1');
 $routes->get('status', 'Pages::status');
+$routes->get('docs/api', 'Pages::apiGuide');
+$routes->get('panduan-api', static fn () => redirect()->to('/docs/api', 301));
 $routes->get('auth/google', 'GoogleLogin::start');
 $routes->get('auth/google/callback', 'GoogleLogin::callback');
 $routes->post('webhooks/payment/(:segment)', 'Webhook::payment/$1');

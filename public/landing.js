@@ -125,6 +125,18 @@
     });
   });
 
+  /* ---------- tombol salin (panduan API) */
+  for (const b of $$('.g-copy')) {
+    b.addEventListener('click', async () => {
+      const text = b.dataset.copy ?? b.closest('.g-code')?.querySelector('pre')?.innerText ?? '';
+      try { await navigator.clipboard.writeText(text); } catch { return; }
+      const html = b.innerHTML;
+      b.classList.add('done');
+      b.textContent = 'Tersalin';
+      setTimeout(() => { b.classList.remove('done'); b.innerHTML = html; }, 1600);
+    });
+  }
+
   /* ---------- daftar model: saring, cari, urutkan */
   const grid = $('#model-grid');
   if (grid) {

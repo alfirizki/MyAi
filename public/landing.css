@@ -369,6 +369,46 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .status-list li:last-child { border-bottom: 0; }
 .status-pill { display: inline-flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 13px; font-weight: 500; white-space: nowrap; }
 
+/* ---------- panduan API (/docs/api) */
+.doc.doc-wide { max-width: 900px; }
+.kv + .btn { margin-top: 24px; }
+.g-lead { font-size: 18px; color: var(--text-2); max-width: 44em; }
+.g-lead b { color: var(--text); }
+.g-toc { position: sticky; top: 76px; z-index: 5; display: flex; gap: 6px; margin: 28px 0 8px; padding: 6px; overflow-x: auto; scrollbar-width: none; border: 1px solid var(--border); border-radius: 12px; background: var(--nav-bg); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.g-toc a { flex: none; min-height: 36px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--text-2); text-decoration: none; }
+.g-toc a:hover { background: var(--surface-2); color: var(--text); }
+.g-sec { padding-top: 48px; scroll-margin-top: 140px; }
+.g-sec h2 { display: flex; align-items: baseline; gap: 12px; font-size: clamp(26px, 3vw, 34px); letter-spacing: -0.02em; margin-bottom: 14px; }
+.g-sec h3 { font-size: 20px; margin: 28px 0 10px; }
+.g-sec > p, .g-sec li { color: var(--text-2); }
+.g-sec > p { margin: 10px 0; }
+.g-sec b { color: var(--text); }
+.g-sec a { color: var(--accent-text); }
+.g-sec .table-wrap { margin-top: 14px; }
+.g-sec .data td { font-size: 14.5px; }
+.g-no { font-family: var(--mono); font-size: 14px; font-weight: 500; color: var(--accent-text); }
+.g-steps { margin: 12px 0; padding-left: 0; list-style: none; counter-reset: g; }
+.g-steps li { position: relative; padding: 0 0 12px 40px; counter-increment: g; }
+.g-steps li::before { content: counter(g); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-family: var(--mono); font-size: 13px; color: var(--accent-text); background: var(--accent-soft); border: 1px solid var(--border); }
+.g-kv { margin: 6px 0 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.g-kv > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.g-kv > div:last-child { border-bottom: 0; }
+.g-kv dt { min-width: 90px; font-family: var(--mono); font-size: 13px; color: var(--accent-text); }
+.g-kv dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.g-model { padding: 2px 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); }
+.g-code { margin: 12px 0 16px; border-radius: 12px; overflow: hidden; background: var(--code-bg); border: 1px solid var(--code-border); }
+.g-code-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--code-border); font-family: var(--mono); font-size: 12px; color: var(--code-dim); }
+.g-code pre { margin: 0; padding: 16px 18px; overflow-x: auto; font-family: var(--mono); font-size: 13.5px; line-height: 1.7; color: var(--code-text); }
+.g-code pre code { font-size: inherit; }
+.g-copy { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--code-border); border-radius: 7px; background: #111a28; color: var(--code-text); font-family: var(--font); font-size: 12.5px; cursor: pointer; }
+.g-copy:hover { border-color: #33435a; }
+.g-copy.done { color: var(--code-green); }
+.g-copy.inline { min-height: 32px; padding: 4px 8px; background: var(--surface-2); border-color: var(--border); color: var(--text-2); }
+.g-note { display: flex; gap: 12px; margin: 16px 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); border-left: 4px solid var(--accent); background: var(--surface); }
+.g-note i { color: var(--accent-text); margin-top: 4px; }
+.g-note.warn { border-left-color: var(--warn); } .g-note.warn i { color: var(--warn); }
+.g-note p { color: var(--text-2); font-size: 15px; }
+
 /* ---------- responsif */
 @media (max-width: 960px) {
   .hero-inner, .split-grid, .calc { grid-template-columns: 1fr; gap: 40px; }

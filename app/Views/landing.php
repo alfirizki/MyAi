@@ -182,7 +182,7 @@ $features = [
         <p class="lead">Tulis kebutuhan Anda dalam bahasa Indonesia, dapatkan hasil kerja yang siap dipakai: dari riset bersumber hingga kode dan analisis dokumen.<?= $apiEnabled ? ' Tersedia juga sebagai API untuk aplikasi Anda.' : '' ?></p>
         <div class="hero-cta">
           <a class="btn primary lg glow" href="<?= $cta ?>"><?= $registrationOpen ? 'Mulai gratis' : 'Masuk ke aplikasi' ?> <?= $icon('arrow-right') ?></a>
-          <?php if ($apiEnabled): ?><a class="btn line lg mono" href="#api">&lt;/&gt; Dokumentasi API</a><?php else: ?><a class="btn line lg" href="#fitur">Lihat fitur</a><?php endif ?>
+          <?php if ($apiEnabled): ?><a class="btn line lg mono" href="/docs/api">&lt;/&gt; Panduan API</a><?php else: ?><a class="btn line lg" href="#fitur">Lihat fitur</a><?php endif ?>
         </div>
         <ul class="trust">
           <li><?= $icon('check') ?> Tanpa kartu kredit</li>
@@ -261,6 +261,7 @@ $features = [
           <div><dt>penagihan</dt><dd><?= $billingMode === 'credit' ? 'Saldo rupiah prabayar, per token' : 'Kuota token paket' ?></dd></div>
           <div><dt>akses</dt><dd><?= $apiPlans ? 'Paket ' . esc(implode(', ', $apiPlans)) : 'Diatur per paket' ?> · banyak API key, batas per kunci</dd></div>
         </dl>
+        <a class="btn line" href="/docs/api"><i class="fa-solid fa-book" aria-hidden="true"></i> Panduan VS Code, OpenCode, Hermes &amp; lainnya</a>
       </div>
       <div class="code-card">
         <div class="code-tabs" role="tablist" aria-label="Contoh kode">
@@ -472,7 +473,7 @@ stream = client.chat.completions.create(
 <footer class="footer">
   <div class="wrap footer-inner">
     <span class="brand small"><?= esc($appName) ?> <span class="ver">v<?= esc($version) ?></span></span>
-    <nav aria-label="Tautan"><a href="/syarat">Syarat</a><a href="/privasi">Privasi</a><a href="/refund">Refund</a><a href="/status" class="status-link<?= $overall ? ' is-' . esc($overall, 'attr') : '' ?>"><span class="dot"></span>Status</a><a href="/auth">Masuk</a><?php if ($registrationOpen): ?><a href="/auth/daftar">Daftar</a><?php endif ?></nav>
+    <nav aria-label="Tautan"><a href="/docs/api">Panduan API</a><a href="/syarat">Syarat</a><a href="/privasi">Privasi</a><a href="/refund">Refund</a><a href="/status" class="status-link<?= $overall ? ' is-' . esc($overall, 'attr') : '' ?>"><span class="dot"></span>Status</a><a href="/auth">Masuk</a><?php if ($registrationOpen): ?><a href="/auth/daftar">Daftar</a><?php endif ?></nav>
     <span class="copy">© <?= date('Y') ?> <?= esc($appName) ?><?php if ($supportEmail !== ''): ?> · <a href="mailto:<?= esc($supportEmail, 'attr') ?>"><?= esc($supportEmail) ?></a><?php endif ?></span>
   </div>
 </footer>

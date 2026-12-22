@@ -4,6 +4,11 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.18.1] - 2026-12-24
+
+- **Halaman publik Panduan API** di `/docs/api` (alias `/panduan-api`): cara memakai API `/v1` di **VS Code** (Cline, Roo Code, Kilo Code, Continue), **OpenCode**, **Hermes Agent**, **Cursor**, **Aider**, aplikasi chat (Open WebUI, Chatbox, Cherry Studio, LobeChat/LibreChat, n8n, dan lainnya), serta SDK Python & Node.js. Base URL dan nama model diisi otomatis dari data aplikasi; setiap blok kode punya tombol **Salin**; ada tabel cara mengatasi error 401/403/404/429/502.
+- Tautan Panduan API ditambahkan di hero, bagian developer, dan footer landing page, serta di tab halaman legal/status.
+
 ## [1.18.0] - 2026-12-24
 
 - **Desain baru halaman publik bernuansa teknologi & AI** (landing page, `/syarat`, `/privasi`, `/refund`, `/status`): dasar navy gelap atau slate terang, aksen biru elektrik dan cyan, grid titik, huruf Space Grotesk / Inter / JetBrains Mono (disimpan sendiri di `public/assets/fonts/`, lisensi OFL, aman untuk CSP).

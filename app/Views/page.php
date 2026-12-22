@@ -2,9 +2,9 @@
 /**
  * Halaman publik sederhana (legal & status) dengan gaya landing page.
  * @var string $title @var string $slug @var string $appName @var string $supportEmail @var bool $registrationOpen
- * @var ?string $html @var ?string $updated @var ?array $status
+ * @var ?string $html @var ?string $updated @var ?array $status @var ?array $guide
  */
-$links = ['syarat' => 'Syarat & Ketentuan', 'privasi' => 'Kebijakan Privasi', 'refund' => 'Kebijakan Refund', 'status' => 'Status layanan'];
+$links = ['docs/api' => 'Panduan API', 'syarat' => 'Syarat & Ketentuan', 'privasi' => 'Kebijakan Privasi', 'refund' => 'Kebijakan Refund', 'status' => 'Status layanan'];
 $icons = ['ok' => 'circle-check', 'degraded' => 'triangle-exclamation', 'down' => 'circle-xmark', 'maintenance' => 'screwdriver-wrench'];
 $labels = \App\Libraries\StatusPage::LABELS;
 $fmtDate = static function (?string $utc): string {
@@ -44,7 +44,7 @@ $fmtDate = static function (?string $utc): string {
     </div>
   </div>
 </header>
-<main class="wrap doc" id="isi">
+<main class="wrap doc<?= isset($guide) ? ' doc-wide' : '' ?>" id="isi">
   <nav class="doc-tabs" aria-label="Halaman informasi">
     <?php foreach ($links as $k => $label): ?><a href="/<?= $k ?>"<?= $k === $slug ? ' aria-current="page"' : '' ?>><?= esc($label) ?></a><?php endforeach ?>
   </nav>
@@ -66,6 +66,8 @@ $fmtDate = static function (?string $utc): string {
       <p class="muted">Ketersediaan (permintaan tanpa galat server): 24 jam <?= $s['uptime']['24h'] === null ? '—' : esc(number_format($s['uptime']['24h'], 2, ',', '.')) . '%' ?> · 7 hari <?= $s['uptime']['7d'] === null ? '—' : esc(number_format($s['uptime']['7d'], 2, ',', '.')) . '%' ?></p>
     <?php endif ?>
     <p class="muted">Data mentah: <a href="/status?format=json">/status?format=json</a>. Ada masalah yang tidak tercantum? <?= $supportEmail !== '' ? 'Hubungi <a href="mailto:' . esc($supportEmail, 'attr') . '">' . esc($supportEmail) . '</a> atau buat' : 'Buat' ?> tiket di menu Bantuan.</p>
+  <?php elseif (isset($guide)): ?>
+    <?= view('partials/api_guide', $guide) ?>
   <?php else: ?>
     <?php if ($updated): ?><p class="muted">Terakhir diperbarui <?= esc($fmtDate($updated)) ?></p><?php endif ?>
     <article class="doc-body"><?= $html ?></article>
