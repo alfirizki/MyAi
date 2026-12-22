@@ -30,6 +30,7 @@ async function renderRoute() {
   if (view === 'dasbor') { chatUI = null; return showDashboardPage(); }
   if (view === 'bantuan') { chatUI = null; return showSupportPage(); }
   if (view === 'referral') { chatUI = null; return showReferralPage(); }
+  if (view === 'berkas') { chatUI = null; return showFilesPage(); }
   return showChat();
 }
 

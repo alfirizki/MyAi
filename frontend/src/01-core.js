@@ -504,7 +504,7 @@ function adminPath(page) {
 }
 function viewFromUrl() {
   const view = new URL(location.href).searchParams.get('view');
-  return ['akun', 'workspace', 'api', 'toko', 'dasbor', 'bantuan', 'referral'].includes(view) ? view : null;
+  return ['akun', 'workspace', 'api', 'toko', 'dasbor', 'bantuan', 'referral', 'berkas'].includes(view) ? view : null;
 }
 function uuidFromUrl() {
   const value = new URL(location.href).searchParams.get('conversation');

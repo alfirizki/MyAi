@@ -127,7 +127,7 @@ final class Ops
             $alerts[] = 'Database tidak dapat dihubungi.';
         }
         $writable = true;
-        foreach ([$cfg->attachmentPath, $cfg->documentPath, WRITEPATH . 'logs'] as $dir) {
+        foreach ([UserStorage::root(), WRITEPATH . 'logs'] as $dir) {
             if (! is_dir($dir)) {
                 @mkdir($dir, 0750, true);
             }

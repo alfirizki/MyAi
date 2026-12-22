@@ -4,6 +4,14 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.22.0] - 2026-12-27
+
+- **Folder pribadi per akun**: setiap pengguna punya folder sendiri (`writable/uploads/users/u{ID}/attachments` untuk lampiran, `.../documents` untuk dokumen & gambar hasil AI), sehingga file antar-akun tidak lagi tercampur dalam satu folder. File lama dipindahkan otomatis saat migrasi; selama belum terpindah, file tetap terbaca dari lokasi lama.
+- **Halaman Berkas saya** (menu akun → Berkas saya): daftar semua file milik akun beserta ukuran, tanggal, dan percakapan asalnya; filter Diunggah / Dokumen AI / Gambar AI; pencarian; **unduh** dan **hapus** (satuan atau beberapa sekaligus); ringkasan pemakaian penyimpanan.
+- Dokumen & gambar hasil AI kini diberi nama dari judul percakapan (mis. `laporan-penjualan-q3.pdf`), bukan `dokumen.pdf`.
+- Hapus akun ikut menghapus seluruh folder pribadinya. Akun lain tidak bisa melihat, mengunduh, atau menghapus file milik akun lain.
+- Tes otomatis memakai folder file terpisah agar tidak pernah menyentuh folder akun sungguhan.
+
 ## [1.21.0] - 2026-12-26
 
 - **Audit konten (khusus admin)** di Dashboard → Audit konten: lihat isi chat dan prompt API **per pengguna** maupun **keseluruhan**, untuk menelusuri dugaan penyalahgunaan seperti kejahatan siber.

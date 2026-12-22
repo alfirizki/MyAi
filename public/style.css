@@ -1190,3 +1190,43 @@ button.quota:focus-visible { outline: none; box-shadow: var(--focus); }
   .ca-session { flex-wrap: wrap; }
   .ca-msg-head small { margin-left: 0; width: 100%; }
 }
+
+/* ---------- berkas saya */
+.files-usage { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.files-stat { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-elev); }
+.files-stat .kpi-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+.files-stat small { display: block; color: var(--text-2); font-size: 12.5px; }
+.files-stat strong { font-size: 18px; }
+.files-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.files-controls .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.files-controls .seg button { white-space: nowrap; }
+.files-controls input[type=search] { flex: 1; min-width: 200px; }
+.files-bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); }
+.files-bulk[hidden] { display: none; }
+.file-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; padding: 0 4px; }
+.file-list { display: grid; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.file-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--border); }
+.file-row:first-child { border-top: 0; }
+.file-row:hover, .file-row.is-selected { background: var(--bg-soft); }
+.file-ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--bg-soft); color: var(--text-2); font-size: 17px; }
+.file-ic.pdf { color: #d93a3a; } .file-ic.docx, .file-ic.doc { color: #2b63d9; } .file-ic.xlsx, .file-ic.xls, .file-ic.csv { color: #188a4a; }
+.file-ic.pptx { color: #d4622a; } .file-ic.img { color: var(--accent); }
+.file-main { display: grid; gap: 4px; min-width: 0; }
+.file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12.5px; color: var(--text-2); }
+.file-conv { max-width: min(260px, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.file-actions { display: flex; gap: 4px; }
+@media (max-width: 760px) {
+  .files-usage { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .file-row { grid-template-columns: auto auto minmax(0, 1fr); }
+  .file-actions { grid-column: 3; justify-content: flex-start; }
+}
+.file-meta { min-width: 0; }
+.files-stat { min-width: 0; }
+.files-stat > div { min-width: 0; }
+@media (max-width: 560px) {
+  .files-stat { padding: 12px; gap: 10px; }
+  .files-stat .kpi-icon { width: 28px; height: 28px; font-size: 13px; }
+  .files-stat strong { font-size: 16px; }
+}
+.files-page > *, .files-page .card, .files-page .card-body, .files-page .stack > * { min-width: 0; }

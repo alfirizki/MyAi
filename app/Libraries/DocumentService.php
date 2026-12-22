@@ -38,15 +38,13 @@ final class DocumentService
     }
 
     /** @return array{name:string, stored_name:string, mime:string, size:int} */
-    public static function generate(string $format, string $markdown, string $title): array
+    public static function generate(string $format, string $markdown, string $title, int $userId = 0): array
     {
         if (! isset(self::FORMATS[$format])) {
             throw new ApiException('Format dokumen tidak didukung.', 422);
         }
-        $dir = config(ChatAI::class)->documentPath;
-        if (! is_dir($dir)) {
-            mkdir($dir, 0750, true);
-        }
+        // Disimpan di folder pribadi akun (u0 = dokumen sistem, mis. uji mandiri).
+        $dir = UserStorage::dir($userId, 'documents');
         $stored = Util::token(20) . '.' . $format;
         $path = $dir . DIRECTORY_SEPARATOR . $stored;
         $title = Markdown::plain(Util::title($title, 120)) ?: 'Dokumen';
@@ -87,7 +85,7 @@ final class DocumentService
         $options->set('isPhpEnabled', false);
         $options->set('isJavascriptEnabled', false);
         $options->set('defaultFont', 'DejaVu Sans');
-        $options->setChroot([config(ChatAI::class)->documentPath]);
+        $options->setChroot([dirname($path)]);
         $dompdf = new Dompdf($options);
         $css = 'body{font-family:"DejaVu Sans",sans-serif;font-size:11pt;line-height:1.5;color:#1f2433;margin:24px}h1,h2,h3,h4{color:#2a1f9e;margin:16px 0 6px}h1{font-size:20pt}h2{font-size:15pt}h3{font-size:12.5pt}'
             . 'table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #cfd4e2;padding:5px 7px;font-size:10pt;text-align:left}th{background:#eef0f8}'

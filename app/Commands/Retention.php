@@ -34,7 +34,7 @@ class Retention extends BaseCommand
         // Lampiran yang diunggah tapi tidak pernah dikirim (24 jam).
         $orphans = $db->table('attachments')->where('message_id', null)->where('created_at <', Util::now(-86400))->get()->getResultArray();
         foreach ($orphans as $a) {
-            @unlink($cfg->attachmentPath . '/' . basename($a['stored_name']));
+            \App\Libraries\UserStorage::delete((int) $a['user_id'], 'attachments', $a['stored_name']);
             $db->table('attachments')->where('id', $a['id'])->delete();
         }
         $out['orphan_attachments'] = count($orphans);

@@ -189,6 +189,7 @@ async function mountChat() {
       { sep: true },
       { label: 'Dasbor saya', icon: 'chart-pie', onClick: () => navigate('/?view=dasbor') },
       { label: 'Pengaturan akun', icon: 'user-gear', onClick: () => navigate('/?view=akun') },
+      { label: 'Berkas saya', icon: 'folder-open', onClick: () => navigate('/?view=berkas') },
       { label: 'Toko · beli paket & token', icon: 'store', onClick: () => navigate('/?view=toko') },
       { label: 'Kelola workspace', icon: 'users', onClick: () => navigate('/?view=workspace') },
       { label: 'API & developer', icon: 'key', onClick: () => navigate('/?view=api') },

@@ -64,12 +64,10 @@ final class AttachmentService
         }
         self::assertSafe($tmp, $ext);
 
-        if (! is_dir($cfg->attachmentPath)) {
-            mkdir($cfg->attachmentPath, 0750, true);
-        }
+        $dir = UserStorage::dir((int) $user['id'], 'attachments');
         $stored = Util::token(20) . '.' . $ext;
-        $file->move($cfg->attachmentPath, $stored);
-        $path = $cfg->attachmentPath . DIRECTORY_SEPARATOR . $stored;
+        $file->move($dir, $stored);
+        $path = $dir . DIRECTORY_SEPARATOR . $stored;
         chmod($path, 0640);
 
         $kind = in_array($ext, self::IMAGE_EXT, true) ? 'image' : 'document';

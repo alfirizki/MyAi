@@ -74,6 +74,8 @@ class ChatAI extends BaseConfig
     /** Penyimpanan file privat (di luar public/). */
     public string $attachmentPath = WRITEPATH . 'uploads/attachments';
     public string $documentPath = WRITEPATH . 'uploads/documents';
+    /** Folder pribadi per akun: {userFilesPath}/u{ID}/attachments|documents (lihat App\Libraries\UserStorage). */
+    public string $userFilesPath = WRITEPATH . 'uploads/users';
 
     /** Masa berlaku token. */
     public int $resetTokenTtl = 3600;

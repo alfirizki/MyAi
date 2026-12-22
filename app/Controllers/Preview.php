@@ -19,7 +19,7 @@ class Preview extends BaseController
         $doc = $user ? db_connect()->table('generated_documents d')->select('d.*')
             ->join('messages m', 'm.id = d.message_id')->join('conversations c', 'c.id = m.conversation_id')
             ->where('d.message_id', (int) $messageId)->where('c.user_id', $user['id'])->get()->getRowArray() : null;
-        $path = $doc ? config(ChatAI::class)->documentPath . '/' . basename($doc['stored_name']) : null;
+        $path = $doc ? \App\Libraries\UserStorage::path((int) $doc['user_id'], 'documents', $doc['stored_name']) : null;
         if (! $doc || ! str_starts_with($doc['mime'], 'text/html') || ! is_file($path)) {
             return $this->response->setStatusCode(404)->setContentType('text/plain')->setBody('Tidak ditemukan.');
         }

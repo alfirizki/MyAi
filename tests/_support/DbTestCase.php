@@ -25,9 +25,21 @@ abstract class DbTestCase extends CIUnitTestCase
 
     private static array $seeded = [];
 
+    public static function isolateStorage(): void
+    {
+        $cfg = config(\Config\ChatAI::class);
+        $cfg->userFilesPath = WRITEPATH . 'uploads/phpunit/users';
+        $cfg->attachmentPath = WRITEPATH . 'uploads/phpunit/attachments';
+        $cfg->documentPath = WRITEPATH . 'uploads/phpunit/documents';
+    }
+
     protected function setUp(): void
     {
+        // Tes memakai database terpisah, jadi file juga harus di folder terpisah: user ID tes bisa sama dengan
+        // user ID sungguhan, dan menghapus akun tes tidak boleh menyentuh folder akun milik aplikasi.
+        self::isolateStorage();
         parent::setUp();
+        self::isolateStorage();
         if (! isset(self::$seeded[static::class])) {
             ob_start();
             (new ChatAISeeder(config('Database')))->run();

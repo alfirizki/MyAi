@@ -55,6 +55,9 @@ final class Dispatcher
         'conversation_share_revoke'     => [ChatApi::class, 'shareRevoke', 'user', 'POST'],
         'attachment_upload'             => [ChatApi::class, 'attachmentUpload', 'user', 'POST'],
         'document_download'             => [ChatApi::class, 'documentDownload', 'user', 'POST'],
+        'files_list'                    => [FilesApi::class, 'list', 'user', 'POST'],
+        'file_download'                 => [FilesApi::class, 'download', 'user', 'POST'],
+        'file_delete'                   => [FilesApi::class, 'delete', 'user', 'POST'],
         'token_status'                  => [ChatApi::class, 'tokenStatus', 'user', 'POST'],
 
         'workspace_list'                => [WorkspaceApi::class, 'list', 'user', 'POST'],

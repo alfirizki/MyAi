@@ -51,6 +51,7 @@ Semua API dipanggil lewat satu pintu, `?action=<nama>`. Kontraknya sama dengan a
 | **Dokumen** | Jawaban bisa dibuat menjadi **TXT, PDF, DOCX, XLSX, PPTX**. XLSX dijaga dari formula injection. Unduhan dicek kepemilikannya. |
 | **Admin** | Dashboard di `/dashboard/*`: pengguna dan kuota, provider, model, laporan token per user × provider × model (UTC), billing, audit, dan operasi. |
 | **Audit** | `audit_logs` **immutable**: trigger MariaDB menolak UPDATE/DELETE. Setiap baris menyimpan correlation id dan IP. |
+| **Berkas saya (folder per akun)** | Setiap akun punya folder pribadi `writable/uploads/users/u{ID}/` (lampiran & dokumen/gambar hasil AI), di luar `public/`, hanya bisa diunduh pemiliknya lewat API. Halaman **Berkas saya**: daftar, cari, filter, unduh, dan hapus file (satuan/massal) beserta pemakaian penyimpanan. |
 | **Audit konten (admin)** | Menu **Audit konten**: isi chat & prompt API per pengguna dan keseluruhan, pencarian lintas pengguna, **penanda otomatis** indikasi kejahatan siber (kata kunci dapat diatur; hanya menandai, tidak memblokir) dengan status tinjauan & notifikasi, **arsip** percakapan yang dihapus/diedit pengguna (90 hari), dan **ekspor bukti** JSON. Akses wajib sesi audit (kata sandi + alasan, 60 menit) dan setiap akses tercatat di audit log. |
 | **Observability** | Header `X-Correlation-ID` (diteruskan ke provider sebagai `X-Request-Id`), log API terstruktur, **metrics per menit** (request, error rate, latensi, panggilan provider) di dashboard dan endpoint **Prometheus `/metrics`** (Bearer token), serta **alert** via webhook (Slack/Discord-compatible), email, **Telegram**, dan **WhatsApp (Fonnte)** dengan dedupe & notifikasi pulih. Backup database dapat **disalin otomatis ke luar server** (S3/Cloudflare R2/Backblaze B2 atau Telegram). IP asli pengunjung dibaca aman di belakang Cloudflare Tunnel/Nginx (header hanya dari proxy tepercaya). |
 | **Operasi** | Backup terverifikasi (sha256, jumlah baris per tabel) memakai mysqldump atau dumper PHP bawaan; **uji restore otomatis** (impor ke database uji dan bandingkan jumlah baris); restore produksi **hanya lewat CLI** dengan maintenance dan backup pengaman; **self-test end-to-end** (`chatai:verify`) dari CLI atau dashboard. |
@@ -81,7 +82,7 @@ public/           index.php, app.js, style.css, share.css, landing.css/js, sw.js
                   offline.html, icons/, assets/fontawesome (lokal)
 frontend/        src/*.js (sumber UI) + build.sh → public/app.js
 tools/            mock-provider.php (provider tiruan untuk dev), smoke-test.py
-writable/         uploads/ (lampiran & dokumen privat), backups/, logs/, session
+writable/         uploads/users/u{ID}/ (folder file privat per akun), backups/, logs/, session
 ```
 
 Sumber frontend ada di `frontend/src/*.js`. Setelah mengubahnya, jalankan `./frontend/build.sh` (butuh Node.js hanya untuk `node --check`) untuk menghasilkan `public/app.js`.

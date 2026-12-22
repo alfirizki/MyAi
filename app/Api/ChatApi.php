@@ -16,6 +16,7 @@ use App\Libraries\Settings;
 use App\Libraries\StreamStopped;
 use App\Libraries\Skills;
 use App\Libraries\RateLimiter;
+use App\Libraries\UserStorage;
 use App\Libraries\Util;
 use App\Libraries\Workspaces;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -29,27 +30,26 @@ class ChatApi extends BaseApi
     /** Hapus file fisik lampiran & dokumen milik user (dipakai saat hapus akun). */
     public static function deleteUserFiles(int $userId): void
     {
-        $cfg = config(ChatAI::class);
         $db = db_connect();
         foreach ($db->table('attachments')->select('stored_name')->where('user_id', $userId)->get()->getResultArray() as $r) {
-            @unlink($cfg->attachmentPath . '/' . basename($r['stored_name']));
+            UserStorage::delete($userId, 'attachments', $r['stored_name']);
         }
         foreach ($db->table('generated_documents')->select('stored_name')->where('user_id', $userId)->get()->getResultArray() as $r) {
-            @unlink($cfg->documentPath . '/' . basename($r['stored_name']));
+            UserStorage::delete($userId, 'documents', $r['stored_name']);
         }
+        UserStorage::deleteUser($userId);
     }
 
     private static function deleteConversationFiles(int $conversationId): void
     {
-        $cfg = config(ChatAI::class);
         $db = db_connect();
-        $att = $db->table('attachments a')->select('a.stored_name')->join('messages m', 'm.id = a.message_id')->where('m.conversation_id', $conversationId)->get()->getResultArray();
+        $att = $db->table('attachments a')->select('a.user_id, a.stored_name')->join('messages m', 'm.id = a.message_id')->where('m.conversation_id', $conversationId)->get()->getResultArray();
         foreach ($att as $r) {
-            @unlink($cfg->attachmentPath . '/' . basename($r['stored_name']));
+            UserStorage::delete((int) $r['user_id'], 'attachments', $r['stored_name']);
         }
-        $docs = $db->table('generated_documents d')->select('d.stored_name')->join('messages m', 'm.id = d.message_id')->where('m.conversation_id', $conversationId)->get()->getResultArray();
+        $docs = $db->table('generated_documents d')->select('d.user_id, d.stored_name')->join('messages m', 'm.id = d.message_id')->where('m.conversation_id', $conversationId)->get()->getResultArray();
         foreach ($docs as $r) {
-            @unlink($cfg->documentPath . '/' . basename($r['stored_name']));
+            UserStorage::delete((int) $r['user_id'], 'documents', $r['stored_name']);
         }
     }
 
@@ -239,7 +239,7 @@ class ChatApi extends BaseApi
         $doc = $this->db->table('generated_documents d')->select('d.*')
             ->join('messages m', 'm.id = d.message_id')->join('conversations c', 'c.id = m.conversation_id')
             ->where('d.message_id', (int) $this->int('message_id'))->where('c.user_id', $user['id'])->get()->getRowArray();
-        $path = $doc ? config(ChatAI::class)->documentPath . '/' . basename($doc['stored_name']) : null;
+        $path = $doc ? UserStorage::path((int) $doc['user_id'], 'documents', $doc['stored_name']) : null;
         if (! $doc || ! is_file($path)) {
             throw new ApiException('Dokumen tidak ditemukan.', 404);
         }
@@ -523,7 +523,7 @@ class ChatApi extends BaseApi
             $extracted = (string) ($att['extracted_text'] ?? '');
             $vision = $att['kind'] === 'image' && (int) $model['vision_enabled'] === 1;
             if ($vision) {
-                $bytes = @file_get_contents($cfg->attachmentPath . '/' . basename($att['stored_name']));
+                $bytes = @file_get_contents(UserStorage::path((int) $att['user_id'], 'attachments', $att['stored_name']));
                 if ($bytes !== false) {
                     $images[] = ['type' => 'image_url', 'image_url' => ['url' => 'data:' . $att['mime'] . ';base64,' . base64_encode($bytes)]];
                 }
@@ -712,20 +712,18 @@ class ChatApi extends BaseApi
         $content = $answer;
         $docFile = null;
         if (! empty($result['image'])) {
-            $dir = config(ChatAI::class)->documentPath;
-            if (! is_dir($dir)) {
-                mkdir($dir, 0750, true);
-            }
+            $dir = UserStorage::dir((int) $user['id'], 'documents');
             $ext = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'][$result['image']['mime']];
             $stored = Util::token(20) . '.' . $ext;
             file_put_contents($dir . '/' . $stored, $result['image']['bytes']);
-            $docFile = ['name' => 'gambar.' . $ext, 'stored_name' => $stored, 'mime' => $result['image']['mime'], 'size' => strlen($result['image']['bytes']), 'kind' => 'image'];
+            $docFile = ['name' => UserStorage::fileName($conv['title'], 'gambar') . '.' . $ext, 'stored_name' => $stored, 'mime' => $result['image']['mime'], 'size' => strlen($result['image']['bytes']), 'kind' => 'image'];
         } elseif ($format !== '') {
             try {
                 if ($emit) {
                     $emit('status', 'Menyusun dokumen ' . strtoupper($format) . '…');
                 }
-                $docFile = DocumentService::generate($format, $answer, $conv['title']) + ['kind' => 'document'];
+                $docFile = ['kind' => 'document'] + DocumentService::generate($format, $answer, $conv['title'], (int) $user['id']);
+                $docFile['name'] = UserStorage::fileName($conv['title'], 'dokumen') . '.' . $format;
                 $content = 'Dokumen ' . strtoupper($format) . " siap diunduh.\n\n" . $answer;
             } catch (\Throwable $e) {
                 log_message('error', '[document] gagal membuat {f}: {err}', ['f' => $format, 'err' => $e->getMessage()]);
@@ -785,16 +783,15 @@ class ChatApi extends BaseApi
     /** Hapus pesan sesudah $afterId (beserta lampiran/dokumen di disk; baris anak ikut terhapus via FK CASCADE). */
     private function deleteMessagesAfter(int $conversationId, int $afterId): void
     {
-        $cfg = config(ChatAI::class);
         $ids = array_column($this->db->table('messages')->select('id')->where('conversation_id', $conversationId)->where('id >', $afterId)->get()->getResultArray(), 'id');
         if (! $ids) {
             return;
         }
-        foreach ($this->db->table('attachments')->select('stored_name')->whereIn('message_id', $ids)->get()->getResultArray() as $r) {
-            @unlink($cfg->attachmentPath . '/' . basename($r['stored_name']));
+        foreach ($this->db->table('attachments')->select('user_id, stored_name')->whereIn('message_id', $ids)->get()->getResultArray() as $r) {
+            UserStorage::delete((int) $r['user_id'], 'attachments', $r['stored_name']);
         }
-        foreach ($this->db->table('generated_documents')->select('stored_name')->whereIn('message_id', $ids)->get()->getResultArray() as $r) {
-            @unlink($cfg->documentPath . '/' . basename($r['stored_name']));
+        foreach ($this->db->table('generated_documents')->select('user_id, stored_name')->whereIn('message_id', $ids)->get()->getResultArray() as $r) {
+            UserStorage::delete((int) $r['user_id'], 'documents', $r['stored_name']);
         }
         $this->db->table('messages')->whereIn('id', $ids)->delete();
     }

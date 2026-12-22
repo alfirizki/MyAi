@@ -46,7 +46,7 @@ final class SelfTest
             return $n >= 1 ? 'MariaDB ' . $v : ['fail', 'Baca ulang gagal'];
         });
         $self->check('storage', 'Penyimpanan privat (uploads, dokumen, backup)', static function () use ($cfg) {
-            foreach ([$cfg->attachmentPath, $cfg->documentPath, Backup::dir()] as $dir) {
+            foreach ([UserStorage::root(), Backup::dir()] as $dir) {
                 if (! is_dir($dir)) {
                     @mkdir($dir, 0750, true);
                 }
@@ -56,7 +56,7 @@ final class SelfTest
                 }
                 unlink($f);
             }
-            $public = str_starts_with(realpath($cfg->attachmentPath) ?: '', realpath(FCPATH) ?: '///');
+            $public = str_starts_with(realpath(UserStorage::root()) ?: '', realpath(FCPATH) ?: '///');
 
             return $public ? ['fail', 'Folder upload berada di dalam public/ (dapat diakses publik)'] : 'Tulis/baca OK, di luar document root';
         });
@@ -75,7 +75,7 @@ final class SelfTest
         });
         $self->check('pdf_text', 'Ekstraksi teks PDF', static function () use ($tmp) {
             $doc = DocumentService::generate('pdf', "# Uji\n\nKalimat verifikasi ekstraksi PDF.", 'Uji');
-            $path = config(ChatAI::class)->documentPath . '/' . $doc['stored_name'];
+            $path = UserStorage::path(0, 'documents', $doc['stored_name']);
             [$text] = AttachmentService::extract($path, 'pdf', false);
             @unlink($path);
 
@@ -117,7 +117,7 @@ final class SelfTest
             $self->check('doc_' . $fmt, 'Buat dokumen ' . strtoupper($fmt), static function () use ($fmt) {
                 $md = "# Laporan Uji\n\n## Ringkasan\n- Poin satu\n- Poin dua\n\n## Data\n\n| Bulan | Nilai |\n|---|---|\n| Jan | 10 |\n| Feb | 20 |";
                 $doc = DocumentService::generate($fmt, $md, 'Laporan Uji');
-                $path = config(ChatAI::class)->documentPath . '/' . $doc['stored_name'];
+                $path = UserStorage::path(0, 'documents', $doc['stored_name']);
                 $head = (string) file_get_contents($path, false, null, 0, 5);
                 $size = filesize($path);
                 @unlink($path);
