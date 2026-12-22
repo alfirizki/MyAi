@@ -24,7 +24,7 @@ class OpsApi extends BaseApi
 
         return ['settings' => Settings::forAdmin(), 'mail' => Mailer::status() + ['source' => Mailer::config()['source']],
             'notify_url_midtrans' => rtrim(base_url(), '/') . '/webhooks/midtrans', 'notify_url_dana' => \App\Libraries\Dana::notifyUrl(), 'google_redirect_uri' => \App\Libraries\GoogleAuth::redirectUri(), 'restore_test_database' => config(ChatAI::class)->restoreTestDatabase,
-            'ip_info' => \App\Libraries\Util::ipInfo(), 'legacy_keys' => \App\Libraries\ApiKeys::legacyActiveCount(),
+            'ip_info' => \App\Libraries\Util::ipInfo() + ['headers' => \App\Libraries\Util::proxyHeaders()], 'legacy_keys' => \App\Libraries\ApiKeys::legacyActiveCount(),
             'hosts' => ['base' => rtrim(config('App')->baseURL, '/'), 'extra' => config('App')->allowedHostnames, 'current' => rtrim(base_url(), '/')]];
     }
 

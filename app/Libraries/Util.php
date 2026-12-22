@@ -93,7 +93,7 @@ final class Util
     /** @return array{ip:string, remote:string, via:string, cf:string, xff:string, mode:string} */
     public static function ipInfo(): array
     {
-        $server = service('request')->getServer(['REMOTE_ADDR', 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP']);
+        $server = service('request')->getServer(['REMOTE_ADDR', 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_CF_RAY', 'HTTP_CF_IPCOUNTRY', 'HTTP_TRUE_CLIENT_IP', 'HTTP_FORWARDED', 'HTTP_X_FORWARDED_PROTO', 'HTTP_CDN_LOOP']);
         $remote = trim((string) ($server['REMOTE_ADDR'] ?? ''));
         $cf = trim((string) ($server['HTTP_CF_CONNECTING_IP'] ?? ''));
         $xff = trim((string) ($server['HTTP_X_FORWARDED_FOR'] ?? ''));
@@ -103,7 +103,9 @@ final class Util
         } catch (\Throwable) {
             // tabel belum ada
         }
-        $out = ['ip' => filter_var($remote, FILTER_VALIDATE_IP) ? $remote : '0.0.0.0', 'remote' => $remote, 'via' => 'remote', 'cf' => $cf, 'xff' => $xff, 'mode' => $mode];
+        $out = ['ip' => filter_var($remote, FILTER_VALIDATE_IP) ? $remote : '0.0.0.0', 'remote' => $remote, 'via' => 'remote', 'cf' => $cf, 'xff' => $xff, 'mode' => $mode,
+            'trusted' => self::trustedProxy($remote, $mode === 'none' ? 'auto' : $mode), 'private' => self::trustedProxy($remote, 'forwarded') && ! self::ipInRangeList($remote, self::listTrusted()),
+            'cloudflare_edge' => self::ipInRangeList($remote, self::CLOUDFLARE_RANGES)];
         if ($mode === 'none' || ! self::trustedProxy($remote, $mode)) {
             return $out;
         }
@@ -126,6 +128,45 @@ final class Util
         }
 
         return $out;
+    }
+
+    /**
+     * Header proxy yang diterima server pada request ini, untuk diagnosis admin (bukan untuk menentukan IP).
+     * @return array<string, string>
+     */
+    public static function proxyHeaders(): array
+    {
+        $map = ['HTTP_CF_CONNECTING_IP' => 'CF-Connecting-IP', 'HTTP_X_FORWARDED_FOR' => 'X-Forwarded-For', 'HTTP_X_REAL_IP' => 'X-Real-IP',
+            'HTTP_TRUE_CLIENT_IP' => 'True-Client-IP', 'HTTP_FORWARDED' => 'Forwarded', 'HTTP_CF_RAY' => 'CF-Ray', 'HTTP_CF_IPCOUNTRY' => 'CF-IPCountry',
+            'HTTP_X_FORWARDED_PROTO' => 'X-Forwarded-Proto', 'HTTP_CDN_LOOP' => 'CDN-Loop'];
+        $server = service('request')->getServer(array_keys($map));
+        $out = [];
+        foreach ($map as $k => $label) {
+            $v = trim((string) ($server[$k] ?? ''));
+            $out[$label] = mb_substr($v, 0, 200);
+        }
+
+        return $out;
+    }
+
+    private static function listTrusted(): array
+    {
+        try {
+            return preg_split('/[\s,]+/', (string) Settings::get('security.trusted_proxies'), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    private static function ipInRangeList(string $ip, array $ranges): bool
+    {
+        foreach ($ranges as $r) {
+            if (self::ipInRange($ip, $r)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function trustedProxy(string $ip, string $mode): bool

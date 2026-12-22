@@ -55,6 +55,8 @@ Catatan versi 1.13.0: jalankan `php spark migrate --all` (migrasi `000018`). Unt
 
 Catatan versi 1.14.0: jalankan `php spark migrate --all` (migrasi `000019`). Halaman `/syarat`, `/privasi`, `/refund`, dan `/status` langsung aktif; tinjau teks legalnya. Model embedding/gambar dari provider perlu diubah jenisnya di **Dashboard → Model** dan dicentang **Dapat dipilih** agar muncul di API. Opsional: Turnstile, referral, dan PPN di Pengaturan sistem (README → *Layanan pelanggan*). Bila memakai Cloudflare Turnstile, CSP otomatis mengizinkan `challenges.cloudflare.com`.
 
+Catatan versi 1.20.1: tanpa migrasi; hanya tampilan diagnosis IP di Pengaturan sistem (file `public/app.js` berubah).
+
 Catatan versi 1.20.0: **ada migrasi** (`php spark migrate`) untuk tabel `api_request_logs` dan kolom baru di `api_keys`. Setelah update, buka Dashboard → Pengaturan sistem → **Jaringan, IP & domain** dan pastikan "IP Anda terbaca" menunjukkan IP Anda yang sebenarnya (bukan 127.0.0.1). Bila server diakses langsung tanpa Cloudflare/Nginx, pilih "Tanpa proxy". Domain tambahan diatur di `.env`: `app.extraHostnames = 'ai.domainlain.com'`. Riwayat permintaan API dibersihkan oleh cron harian `chatai:retention`; salinan backup ke luar server ikut cron `chatai:backup`.
 
 Catatan versi 1.19.0: tanpa migrasi. API key baru berawalan `symdig-`; kunci lama `mai-` tetap diterima. Halaman masuk memakai desain baru (file `public/app.js` dan `public/style.css` berubah); bersihkan cache CDN bila ada. File font `schibsted-grotesk-*` lama boleh dihapus dari `public/assets/fonts/`.

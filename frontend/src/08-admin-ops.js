@@ -181,10 +181,7 @@ async function adminSystem(ctx) {
 
   const ip = data.ip_info || {};
   const hosts = data.hosts || {};
-  const netExtra = h('div', { class: 'stack' },
-    callout(ip.remote && ip.ip === ip.remote && /^(127\.|::1$|10\.|192\.168\.)/.test(ip.ip) ? 'warning' : 'success', 'location-dot', 'IP Anda terbaca: ' + (ip.ip || '—'),
-      'Koneksi dari ' + (ip.remote || '—') + (ip.via === 'cf-connecting-ip' ? ' · diambil dari header CF-Connecting-IP (Cloudflare).' : ip.via === 'x-forwarded-for' ? ' · diambil dari header X-Forwarded-For.' : ' · tanpa header proxy.')
-      + (ip.remote && ip.ip === ip.remote && /^(127\.|::1$|10\.|192\.168\.)/.test(ip.ip) ? ' Bila ini bukan IP Anda yang sebenarnya, server berada di belakang proxy yang tidak mengirim header IP; tambahkan IP proxy di bawah.' : '')),
+  const netExtra = h('div', { class: 'stack' }, ipDiagnosis(ip, { reload: ctx.reload, settings: { get: (k) => byKey.get(k)?.value } }),
     callout('info', 'globe', 'Domain', 'Utama: ' + (hosts.base || '—') + ' · Tambahan: ' + ((hosts.extra || []).join(', ') || 'belum ada') + '. Tambah domain lewat .env: app.extraHostnames = \'ai.domainlain.com\' lalu daftarkan juga redirect URI Google untuk domain itu.'));
 
   const remoteOut = h('div');
@@ -298,6 +295,43 @@ async function adminSystem(ctx) {
       ['backup.s3_region', { placeholder: 'auto', hint: 'R2: auto. AWS: mis. ap-southeast-1.' }], ['backup.s3_prefix', { placeholder: 'chatai-backup/' }],
       ['backup.s3_access_key'], ['backup.s3_secret_key', { span: true }]], remoteExtra),
   ];
+}
+
+/** Diagnosis IP asli: header proxy yang diterima server, kesimpulan, dan perbaikan sekali klik. */
+function ipDiagnosis(ip, ctx) {
+  const hd = ip.headers || {};
+  const hasCf = Boolean(hd['CF-Connecting-IP']);
+  const hasXff = Boolean(hd['X-Forwarded-For']);
+  const viaCloudflare = Boolean(hd['CF-Ray'] || hd['CDN-Loop'] || hasCf);
+  const save = async (values, msg) => { await api('admin_settings_save', { values }); toast(msg, 'success'); ctx.reload(); };
+  const existing = (ctx.settings?.get?.('security.trusted_proxies') || '').trim();
+  let verdict;
+  if (ip.via === 'cf-connecting-ip' || ip.via === 'x-forwarded-for') {
+    verdict = callout('success', 'circle-check', 'IP asli terbaca: ' + ip.ip, 'Diambil dari header ' + (ip.via === 'cf-connecting-ip' ? 'CF-Connecting-IP (Cloudflare)' : 'X-Forwarded-For') + '; koneksi datang dari proxy tepercaya ' + ip.remote + '. Tidak perlu tindakan.');
+  } else if (ip.mode === 'none' && (hasCf || hasXff)) {
+    verdict = h('div', { class: 'stack xs' }, callout('warning', 'triangle-exclamation', 'Header IP diterima, tetapi mode "Tanpa proxy" aktif', 'Server menerima ' + (hasCf ? 'CF-Connecting-IP' : 'X-Forwarded-For') + ' namun mengabaikannya, sehingga semua pengunjung tercatat sebagai ' + ip.remote + '.'),
+      h('div', null, btn('Pakai mode Otomatis', { icon: 'wand-magic-sparkles', class: 'primary sm', onClick: () => save({ 'security.proxy_mode': 'auto' }, 'Mode IP: Otomatis.') })));
+  } else if ((hasCf || hasXff) && !ip.trusted) {
+    verdict = h('div', { class: 'stack xs' }, callout('warning', 'triangle-exclamation', 'Header IP ada, tetapi pengirimnya belum dipercaya', 'Koneksi datang dari ' + ip.remote + ' (bukan jaringan lokal atau IP Cloudflare). Bila itu server cloudflared/proxy milik Anda, percayai IP tersebut. Jangan lakukan ini bila Anda tidak mengenal IP itu.'),
+      h('div', null, btn('Percayai ' + ip.remote, { icon: 'shield-halved', class: 'primary sm', onClick: () => save({ 'security.trusted_proxies': [existing, ip.remote].filter(Boolean).join('\n') }, ip.remote + ' ditambahkan sebagai proxy tepercaya.') })));
+  } else if (viaCloudflare && !hasCf) {
+    verdict = callout('danger', 'circle-xmark', 'Lewat Cloudflare, tetapi CF-Connecting-IP hilang', 'CF-Ray terlihat, jadi request melewati Cloudflare, namun header IP asli tidak sampai. Penyebab umum: (1) Cloudflare → domain → Rules → Settings → Managed Transforms → "Remove visitor IP headers" aktif; matikan. (2) Nginx/Apache menghapus header (cari "CF-Connecting-IP" di konfigurasi).');
+  } else if (ip.private || ip.remote === '127.0.0.1' || ip.remote === '::1') {
+    verdict = callout('warning', 'triangle-exclamation', 'Tidak ada header IP dari proxy', 'Koneksi datang dari ' + ip.remote + ' tanpa CF-Ray maupun CF-Connecting-IP. Kemungkinan halaman ini dibuka tidak lewat domain Cloudflare (mis. lewat IP server atau localhost). Buka dashboard lewat domain publik Anda lalu tekan Periksa ulang. Bila tetap begini, periksa apakah web server meneruskan header ke PHP.');
+  } else if (ip.cloudflare_edge) {
+    verdict = callout('warning', 'triangle-exclamation', 'Koneksi dari IP Cloudflare tanpa header IP', 'Cloudflare biasanya selalu mengirim CF-Connecting-IP. Periksa Managed Transforms "Remove visitor IP headers" di Cloudflare.');
+  } else {
+    verdict = callout('success', 'circle-check', 'Server diakses langsung: ' + ip.ip, 'Tidak ada proxy di depan server; IP koneksi adalah IP pengunjung. Tidak perlu tindakan.');
+  }
+  const rows = Object.entries(hd).map(([k, v]) => ({ k, v }));
+  return h('div', { class: 'stack' }, verdict,
+    h('details', { class: 'usage-table', open: ip.via === 'remote' ? true : undefined }, h('summary', { text: 'Detail yang diterima server' }),
+      table([
+        { label: 'Data', render: (r) => h('code', { class: 'mono', text: r.k }) },
+        { label: 'Nilai', render: (r) => r.v ? h('code', { class: 'mono', text: r.v }) : h('small', { class: 'muted', text: 'tidak ada' }) },
+      ], [{ k: 'IP koneksi (REMOTE_ADDR)', v: ip.remote + (ip.cloudflare_edge ? ' · IP Cloudflare' : ip.trusted ? ' · proxy tepercaya' : ' · bukan proxy') },
+        { k: 'Mode', v: ip.mode }, { k: 'IP yang dipakai aplikasi', v: ip.ip + ' (dari ' + ip.via + ')' }, ...rows])),
+    h('div', null, btn('Periksa ulang', { icon: 'rotate', class: 'sm ghost', onClick: () => ctx.reload() })));
 }
 
 /* ---------- skill AI */

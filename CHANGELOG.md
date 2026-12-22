@@ -4,6 +4,10 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.20.1] - 2026-12-25
+
+- **Diagnosis IP asli** di Pengaturan sistem → Jaringan, IP & domain: daftar header proxy yang benar-benar diterima server (CF-Connecting-IP, X-Forwarded-For, CF-Ray, dll.), kesimpulan penyebab bila IP asli tidak terbaca (header dihapus Cloudflare/web server, proxy belum dipercaya, mode "Tanpa proxy"), serta tombol perbaikan sekali klik dan tombol periksa ulang.
+
 ## [1.20.0] - 2026-12-25
 
 - **IP asli pengunjung di belakang Cloudflare Tunnel / Nginx**: aplikasi membaca `CF-Connecting-IP` atau `X-Forwarded-For` hanya bila koneksi datang dari proxy tepercaya (jaringan lokal seperti cloudflared, rentang IP Cloudflare, atau daftar admin). Header palsu dari luar diabaikan. Batas percobaan login, rate limit, audit log, dan sesi perangkat kini mencatat IP yang benar. Pengaturan baru **Jaringan, IP & domain** menampilkan IP yang terbaca.
