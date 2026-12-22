@@ -51,6 +51,12 @@ class AppController extends BaseController
         } catch (\Throwable $e) {
             log_message('error', 'Landing: ' . $e->getMessage());
         }
+        $status = null;
+        try {
+            $status = \App\Libraries\StatusPage::snapshot();
+        } catch (\Throwable) {
+            // status belum bisa dihitung
+        }
         $manual = false;
         $midtrans = false;
         try {
@@ -75,6 +81,7 @@ class AppController extends BaseController
             'registrationOpen' => (bool) \App\Libraries\Settings::get('app.registration_open', true),
             'supportEmail' => (string) \App\Libraries\Settings::get('app.support_email', ''),
             'yearlyDiscount' => (int) \App\Libraries\Settings::get('billing.yearly_discount_pct'),
+            'status' => $status,
         ]);
     }
 

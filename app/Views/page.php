@@ -22,21 +22,24 @@ $fmtDate = static function (?string $utc): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#e7e4df" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#171513" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070a10" media="(prefers-color-scheme: dark)">
 <title><?= esc($title) ?> — <?= esc($appName) ?></title>
 <link rel="icon" href="/favicon.ico">
-<link rel="preload" href="/assets/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script src="/theme-init.js?v=<?= $v('theme-init.js') ?>"></script>
+<link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/fontawesome/css/fontawesome.min.css?v=6.7.2">
 <link rel="stylesheet" href="/assets/fontawesome/css/solid.min.css?v=6.7.2">
 <link rel="stylesheet" href="/landing.css?v=<?= $v('landing.css') ?>">
+<script src="/landing.js?v=<?= $v('landing.js') ?>" defer></script>
 </head>
 <body class="doc-page">
-<header class="nav is-solid">
+<header class="nav" id="nav">
   <div class="wrap nav-inner">
-    <a class="brand" href="/"><span class="mark"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><?= esc($appName) ?></a>
+    <a class="brand" href="/"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="17" r="2"/><circle cx="19" cy="17" r="2"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path d="M12 7v2.6M10 13.4 6.6 15.8M14 13.4l3.4 2.4"/></svg></span><?= esc($appName) ?></a>
     <div class="nav-cta">
-      <a class="btn line" href="/auth">Masuk</a>
+      <button class="icon-btn theme-toggle" type="button" id="theme-toggle" aria-label="Ganti mode terang atau gelap"><i class="fa-solid fa-sun" aria-hidden="true"></i><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
+      <a class="btn line hide-sm" href="/auth">Masuk</a>
       <?php if ($registrationOpen): ?><a class="btn primary" href="/auth/daftar">Daftar</a><?php endif ?>
     </div>
   </div>

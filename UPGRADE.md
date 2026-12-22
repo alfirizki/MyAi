@@ -55,6 +55,8 @@ Catatan versi 1.13.0: jalankan `php spark migrate --all` (migrasi `000018`). Unt
 
 Catatan versi 1.14.0: jalankan `php spark migrate --all` (migrasi `000019`). Halaman `/syarat`, `/privasi`, `/refund`, dan `/status` langsung aktif; tinjau teks legalnya. Model embedding/gambar dari provider perlu diubah jenisnya di **Dashboard → Model** dan dicentang **Dapat dipilih** agar muncul di API. Opsional: Turnstile, referral, dan PPN di Pengaturan sistem (README → *Layanan pelanggan*). Bila memakai Cloudflare Turnstile, CSP otomatis mengizinkan `challenges.cloudflare.com`.
 
+Catatan versi 1.18.0: hanya tampilan (tanpa migrasi). Pastikan file baru `public/theme-init.js` dan font baru di `public/assets/fonts/` ikut tersalin; bila memakai CDN/cache, bersihkan cache `landing.css` dan `landing.js`.
+
 Catatan versi 1.17.0: tanpa migrasi. Server perlu bisa mengakses `https://tokenku.cloud` (HTTPS keluar). Setelah update: buka **Dashboard → Model → Markup**, isi 20, centang *Ambil dulu modal terbaru dari katalog Tokenku*, lalu **Terapkan**. Pastikan mode penagihan API **Bayar per token** bila ingin saldo pelanggan dipotong sesuai harga ini.
 
 Catatan versi 1.16.0: hanya tampilan (tanpa migrasi). Pastikan folder baru `public/assets/fonts/` ikut tersalin; bila memakai CDN/cache di depan server, bersihkan cache `landing.css`.

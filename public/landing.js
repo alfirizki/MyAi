@@ -1,4 +1,4 @@
-/* Landing page: interaksi (demo chat, tab fitur, filter model, kalkulator biaya, toggle harga), tautan email, service worker. */
+/* Halaman publik: tema terang/gelap, navigasi, tab contoh kode, filter model, kalkulator biaya, toggle harga, referral, service worker. */
 (() => {
   'use strict';
   const forward = () => {
@@ -21,7 +21,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let data = { skills: [], models: [], yearlyDiscount: 0 };
+  let data = { models: [], yearlyDiscount: 0 };
   try { data = Object.assign(data, JSON.parse($('#landing-data')?.textContent || '{}')); } catch { /* data opsional */ }
   const num = (n) => Number(n).toLocaleString('id-ID');
   const rp = (n) => {
@@ -30,7 +30,24 @@
     return 'Rp' + v.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: digits });
   };
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
-  const ic = (name) => { const i = el('i', 'fa-solid fa-' + name); i.setAttribute('aria-hidden', 'true'); return i; };
+
+  /* ---------- tema terang / gelap (kunci sama dengan aplikasi) */
+  const THEME_KEY = 'chatai-theme';
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  const prefTheme = () => { try { return localStorage.getItem(THEME_KEY) || 'system'; } catch { return 'system'; } };
+  const applyTheme = () => {
+    const pref = prefTheme();
+    const dark = pref === 'dark' || (pref !== 'light' && mq.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    $('#theme-toggle')?.setAttribute('aria-label', dark ? 'Ganti ke mode terang' : 'Ganti ke mode gelap');
+  };
+  mq.addEventListener?.('change', applyTheme);
+  applyTheme();
+  $('#theme-toggle')?.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* mode privat */ }
+    applyTheme();
+  });
 
   /* ---------- navigasi */
   const nav = $('#nav');
@@ -41,6 +58,7 @@
     toggle.setAttribute('aria-expanded', String(open));
     links.classList.toggle('is-open', open);
     toggle.firstElementChild.className = 'fa-solid fa-' + (open ? 'xmark' : 'bars');
+    toggle.setAttribute('aria-label', open ? 'Tutup menu' : 'Buka menu');
   });
   links?.addEventListener('click', (e) => { if (e.target.closest('a') && toggle?.getAttribute('aria-expanded') === 'true') toggle.click(); });
   const toTop = $('#to-top');
@@ -87,119 +105,25 @@
     requestAnimationFrame(step);
   }
 
-  /* ---------- demo chat beranimasi (dari skill yang aktif) */
-  const FILE = {
-    pptx: ['file-powerpoint', 'pptx', 'Presentasi'], docx: ['file-word', 'docx', 'Dokumen Word'], xlsx: ['file-excel', 'xlsx', 'Lembar kerja Excel'],
-    pdf: ['file-pdf', 'pdf', 'PDF'], html: ['code', 'html', 'Halaman HTML · pratinjau'], txt: ['file-lines', 'txt', 'Teks'],
-  };
-  const SAMPLE = {
-    'ui-frontend': ['Buat landing page produk kopi dengan hero, fitur, harga, FAQ', 'Landing page "Kopi Senja"', 'Hero dengan CTA · 3 kartu fitur · tabel harga · FAQ accordion', 'html', 'kopi-senja.html'],
-    ppt: ['Presentasi 8 slide strategi pemasaran Q1 untuk direksi', 'Strategi Pemasaran Q1', '1. Ringkasan kinerja · 2. Insight pelanggan · 3. Target & KPI …', 'pptx', 'strategi-q1.pptx'],
-    office: ['Surat penawaran kerja sama resmi untuk PT Maju Jaya', 'Surat Penawaran Kerja Sama', 'Kepada Yth. Direktur PT Maju Jaya, dengan hormat …', 'docx', 'surat-penawaran.docx'],
-    research: ['Tren pasar kendaraan listrik di Indonesia 2026', 'Tren Kendaraan Listrik 2026', 'Penjualan naik dua kali lipat [1], didorong insentif pajak [2] …', 'research', ''],
-    image: ['Poster peluncuran produk kopi, gaya flat, warna hangat', 'Gambar siap', 'Poster 1024×1024 dengan palet oranye–cokelat', 'image', 'poster-kopi.png'],
-    backend: ['Endpoint REST CodeIgniter 4 untuk CRUD produk dengan validasi', 'ProductController', 'Route, validasi, model, dan contoh respons JSON …', 'code', ''],
-    file: ['Ringkas laporan-keuangan.pdf jadi 5 poin penting', 'Ringkasan laporan keuangan', '1. Pendapatan naik 18% · 2. Margin stabil · 3. Kas sehat …', 'xlsx', 'ringkasan-keuangan.xlsx'],
-  };
-  function scenario(s) {
-    const known = SAMPLE[s.code];
-    if (known) return { skill: s, user: known[0], title: known[1], body: known[2], kind: known[3], file: known[4] };
-    const ph = String(s.placeholder || '').replace(/^contoh:\s*/i, '').replace(/[…\uFFFD]+$/, '').trim();
-    const kind = s.capability === 'image' ? 'image' : s.capability === 'research' ? 'research' : s.format || 'text';
-    return { skill: s, user: ph || 'Bantu saya dengan ' + s.name.toLowerCase(), title: s.name, body: 'Berikut hasilnya …', kind, file: s.format ? 'hasil.' + s.format : '' };
-  }
-  const demoBody = $('#demo-body');
-  const dots = $$('.demo-dot');
-  const scenes = data.skills.slice(0, 7).map(scenario);
-  let current = 0;
-  let timer = null;
-  let token = 0;
-  const wait = (ms) => new Promise((r) => setTimeout(r, reduced ? 0 : ms));
-  async function play(index, { scroll = false } = {}) {
-    if (!demoBody || !scenes[index]) return;
-    const my = ++token;
-    current = index;
-    clearTimeout(timer);
-    dots.forEach((d, i) => d.classList.toggle('is-active', i === index));
-    const sc = scenes[index];
-    if (scroll && window.innerWidth < 960) $('#demo')?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
-    const chip = el('div', 'demo-chip');
-    chip.append(ic(sc.skill.icon || 'wand-magic-sparkles'), ' ' + sc.skill.name);
-    const user = el('div', 'demo-msg user');
-    demoBody.replaceChildren(chip, user);
-    $('#demo-title').textContent = sc.title;
-    if (reduced) user.textContent = sc.user;
-    else {
-      for (let i = 1; i <= sc.user.length; i += 2) {
-        if (my !== token) return;
-        user.textContent = sc.user.slice(0, i);
-        await wait(18);
-      }
-      user.textContent = sc.user;
+  /* ---------- tab contoh kode API */
+  const codeTabs = $$('.code-tabs [data-code]');
+  const selectCode = (tab) => {
+    for (const x of codeTabs) {
+      const on = x === tab;
+      x.setAttribute('aria-selected', String(on));
+      x.tabIndex = on ? 0 : -1;
+      const panel = $('[data-code-panel="' + x.dataset.code + '"]');
+      if (panel) panel.hidden = !on;
     }
-    const typing = el('div', 'demo-typing');
-    typing.append(el('i'), el('i'), el('i'));
-    demoBody.append(typing);
-    await wait(900);
-    if (my !== token) return;
-    const ai = el('div', 'demo-msg ai pop');
-    const head = el('p'); head.append(el('strong', '', sc.title));
-    ai.append(head, el('p', '', sc.body));
-    if (sc.kind === 'research') {
-      const src = el('div', 'demo-src');
-      src.append(el('span', '', '[1] gaikindo.or.id'), el('span', '', '[2] kemenkeu.go.id'));
-      ai.append(src);
-    } else if (sc.kind === 'code') {
-      ai.append(el('pre', 'demo-code', "$routes->resource('products');\nreturn $this->respond($product, 201);"));
-    } else if (sc.file) {
-      const f = sc.kind === 'image' ? ['image', 'png', 'Gambar PNG'] : FILE[sc.kind] || FILE.txt;
-      const file = el('div', 'demo-file');
-      const badge = el('span', 'ic ' + f[1]); badge.append(ic(f[0]));
-      const meta = el('span'); meta.append(el('b', '', sc.file), el('small', '', f[2] + ' · siap diunduh'));
-      file.append(badge, meta, ic('download'));
-      ai.append(file);
-    }
-    typing.replaceWith(ai);
-    if (scenes.length > 1) timer = setTimeout(() => play((current + 1) % scenes.length), reduced ? 8000 : 5200);
-  }
-  if (scenes.length) {
-    const demo = $('#demo');
-    let started = false;
-    const start = () => { if (!started) { started = true; play(0); } };
-    if ('IntersectionObserver' in window && demo) {
-      const io = new IntersectionObserver((en) => { if (en[0].isIntersecting) { start(); io.disconnect(); } });
-      io.observe(demo);
-    } else start();
-    demo?.addEventListener('mouseenter', () => clearTimeout(timer));
-    demo?.addEventListener('mouseleave', () => { if (scenes.length > 1) { clearTimeout(timer); timer = setTimeout(() => play((current + 1) % scenes.length), 2500); } });
-    $$('[data-demo]').forEach((b) => b.addEventListener('click', () => { started = true; play(Number(b.dataset.demo), { scroll: b.classList.contains('skill') }); if (b.classList.contains('skill')) $('#demo')?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' }); }));
-  }
-
-  /* ---------- tab fitur (klik & tombol panah) */
-  for (const box of $$('[data-tabs]')) {
-    const tabs = $$('[role="tab"]', box);
-    const select = (tab, focus) => {
-      for (const t of tabs) {
-        const on = t === tab;
-        t.setAttribute('aria-selected', String(on));
-        t.tabIndex = on ? 0 : -1;
-        const panel = document.getElementById(t.getAttribute('aria-controls'));
-        if (panel) { panel.hidden = !on; if (on) { panel.classList.remove('enter'); void panel.offsetWidth; panel.classList.add('enter'); } }
-      }
-      if (focus) tab.focus();
-      tab.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reduced ? 'auto' : 'smooth' });
-    };
-    tabs.forEach((t, i) => {
-      t.addEventListener('click', () => select(t));
-      t.addEventListener('keydown', (e) => {
-        const k = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-        if (k) { e.preventDefault(); select(tabs[(i + k + tabs.length) % tabs.length], true); }
-        if (e.key === 'Home') { e.preventDefault(); select(tabs[0], true); }
-        if (e.key === 'End') { e.preventDefault(); select(tabs[tabs.length - 1], true); }
-      });
+  };
+  codeTabs.forEach((t, i) => {
+    t.tabIndex = i === 0 ? 0 : -1;
+    t.addEventListener('click', () => selectCode(t));
+    t.addEventListener('keydown', (e) => {
+      const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (k) { e.preventDefault(); const n = codeTabs[(i + k + codeTabs.length) % codeTabs.length]; selectCode(n); n.focus(); }
     });
-  }
-  $$('.mock-bars i').forEach((b) => { b.style.height = (Number(b.dataset.h) || 10) + '%'; });
+  });
 
   /* ---------- daftar model: saring, cari, urutkan */
   const grid = $('#model-grid');

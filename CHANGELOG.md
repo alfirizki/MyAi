@@ -4,6 +4,14 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.18.0] - 2026-12-24
+
+- **Desain baru halaman publik bernuansa teknologi & AI** (landing page, `/syarat`, `/privasi`, `/refund`, `/status`): dasar navy gelap atau slate terang, aksen biru elektrik dan cyan, grid titik, huruf Space Grotesk / Inter / JetBrains Mono (disimpan sendiri di `public/assets/fonts/`, lisensi OFL, aman untuk CSP).
+- **Mode terang & gelap** dengan tombol matahari/bulan di menu atas. Pilihan disimpan dan sama dengan tema di aplikasi; bawaan mengikuti perangkat.
+- **Animasi**: jaringan saraf berdenyut di belakang demo chat, garis pindai di hero, kursor terminal berkedip, demo chat yang "berpikir" lalu menjawab, bingkai menyala pada demo dan paket unggulan, pita kemampuan berjalan, respons streaming API yang muncul bertahap. Semua animasi berhenti bila perangkat memakai pengaturan *kurangi gerakan*.
+- Landing page: lencana status di hero dan status Chat AI di tabel model diambil dari halaman Status (bukan angka tetap); baris angka berisi jumlah model, tarif token termurah, API `/v1`, dan harga paket termurah; bagian **Untuk developer** dengan contoh kode curl/python/node yang memakai URL dan nama model sebenarnya.
+- Data skill dan format file tidak lagi ditampilkan di landing page.
+
 ## [1.17.0] - 2026-12-24
 
 - **Markup harga otomatis**: harga jual model = modal provider × (1 + markup). Bawaan **20%** (Pengaturan sistem → Layanan API → *Markup harga jual*). Tombol **Markup** di Dashboard → Model menerapkan markup ke semua model yang punya harga modal.
