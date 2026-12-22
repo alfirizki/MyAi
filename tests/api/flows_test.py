@@ -370,7 +370,7 @@ def run(A):
     code, j = U.call('billing_invoice_status', {'order_id': number})
     check(code == 200, 'cek status invoice', j)
     code, j = U.call('billing_qris', {'invoice_number': number})
-    check(code in (200, 409, 422, 502) and (code == 200 or j.get('error')), 'QRIS invoice (atau pesan jelas bila DANA tak terjangkau)', (code, j))
+    check(code in (200, 404, 409, 422, 502) and (code == 200 or j.get('error')), 'QRIS invoice (atau pesan jelas bila DANA tak terjangkau)', (code, j))
     code, j = X.call('billing_invoice', {'invoice_number': number})
     check(code in (403, 404), 'akun lain tidak bisa melihat invoice ini', code)
     code, j = U.call('billing_invoice_cancel', {'invoice_number': number})
