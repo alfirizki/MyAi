@@ -136,12 +136,17 @@ final class Backup
             }
             $res = $mysqli->query('SELECT * FROM ' . $q, MYSQLI_USE_RESULT);
             $batch = [];
+            $batchBytes = 0;
             while ($row = $res->fetch_row()) {
                 $vals = array_map(static fn ($v) => $v === null ? 'NULL' : "'" . $mysqli->real_escape_string((string) $v) . "'", $row);
-                $batch[] = '(' . implode(',', $vals) . ')';
-                if (count($batch) >= 200) {
+                $tuple = '(' . implode(',', $vals) . ')';
+                $batch[] = $tuple;
+                $batchBytes += strlen($tuple);
+                // Batasi satu INSERT ±1 MB agar import/uji restore hemat memori (memory_limit 128 MB).
+                if (count($batch) >= 200 || $batchBytes >= 1024 * 1024) {
                     $w("INSERT INTO {$q} VALUES\n" . implode(",\n", $batch) . ";\n");
                     $batch = [];
+                    $batchBytes = 0;
                 }
             }
             $res->free();
@@ -256,14 +261,17 @@ final class Backup
                 $conn->close();
             } else {
                 // Verifikasi struktural: baca seluruh gzip, pastikan semua tabel ada CREATE TABLE.
+                // Dibaca per potongan maks. 1 MB (baris INSERT bisa sangat panjang): memori tetap kecil.
                 $gz = gzopen($backup['path'], 'rb');
                 $creates = [];
                 $bytes = 0;
-                while (($line = gzgets($gz)) !== false) {
+                $lineStart = true;
+                while (($line = gzgets($gz, 1024 * 1024)) !== false) {
                     $bytes += strlen($line);
-                    if (preg_match('/^CREATE TABLE `([^`]+)`/', $line, $m)) {
+                    if ($lineStart && preg_match('/^CREATE TABLE `([^`]+)`/', $line, $m)) {
                         $creates[$m[1]] = true;
                     }
+                    $lineStart = str_ends_with($line, "\n");
                 }
                 $okEof = gzeof($gz);
                 gzclose($gz);

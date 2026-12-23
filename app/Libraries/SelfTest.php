@@ -82,7 +82,7 @@ final class SelfTest
             return str_contains($text, 'verifikasi') ? 'OK' : ['fail', 'Teks tidak terbaca'];
         });
         $self->check('attachment_security', 'Keamanan lampiran (makro, traversal, EXE, zip bomb)', static function () use ($tmp) {
-            $mk = static function (string $name, array $extra) use ($tmp): string {
+            $mk = static function (string $name, array $extra, array $files = []) use ($tmp): string {
                 $z = new \ZipArchive();
                 $z->open($tmp . '/' . $name, \ZipArchive::CREATE);
                 $z->addFromString('[Content_Types].xml', '<Types/>');
@@ -90,14 +90,30 @@ final class SelfTest
                 foreach ($extra as $k => $v) {
                     $z->addFromString($k, $v);
                 }
+                foreach ($files as $k => $path) {
+                    $z->addFile($path, $k); // dikompres langsung dari disk saat close(), hemat memori
+                }
                 $z->close();
+                foreach ($files as $path) {
+                    @unlink($path);
+                }
 
                 return $tmp . '/' . $name;
             };
             $cases = [
                 'makro' => [$mk('m.docx', ['word/vbaProject.bin' => 'x']), 'docx'],
                 'traversal' => [$mk('t.docx', ['../x.txt' => 'x']), 'docx'],
-                'zip bomb' => [$mk('b.docx', ['word/big.xml' => str_repeat('A', 60 * 1024 * 1024)]), 'docx'],
+                // 60 MB ditulis bertahap ke disk (bukan string 60 MB di memori): aman untuk memory_limit 128 MB (mis. Termux).
+                'zip bomb' => [$mk('b.docx', [], ['word/big.xml' => (static function () use ($tmp) {
+                    $f = fopen($tmp . '/big.xml', 'wb');
+                    $chunk = str_repeat('A', 1024 * 1024);
+                    for ($i = 0; $i < 60; $i++) {
+                        fwrite($f, $chunk);
+                    }
+                    fclose($f);
+
+                    return $tmp . '/big.xml';
+                })()]), 'docx'],
                 'pdf js' => [(static function () use ($tmp) { file_put_contents($tmp . '/j.pdf', "%PDF-1.4\n1 0 obj<</OpenAction<</S/JavaScript/JS(x)>>>>endobj\n%%EOF"); return $tmp . '/j.pdf'; })(), 'pdf'],
             ];
             $passed = [];

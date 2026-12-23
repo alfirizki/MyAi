@@ -4,6 +4,14 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.25.2] - 2026-12-30
+
+**Perbaikan untuk server dengan memori PHP 128 MB (mis. Termux/Android).**
+
+- **Verifikasi sistem** (Audit & operasi → Jalankan verifikasi, `php spark chatai:verify`) error 500 / "Allowed memory size of 134217728 bytes exhausted": uji zip bomb membuat teks 60 MB di memori. Kini data uji ditulis bertahap ke disk lalu dikompres dari file, jadi memori tetap kecil.
+- **Uji restore & backup** lebih hemat memori: verifikasi struktur membaca backup per potongan 1 MB, dan dumper PHP membatasi satu `INSERT` ±1 MB sehingga import uji restore tidak memuat pernyataan raksasa.
+- CI menjalankan `chatai:verify` dengan `memory_limit=128M` agar regresi serupa ketahuan sebelum rilis.
+
 ## [1.25.1] - 2026-12-30
 
 **Langkah pasca-update otomatis.** Tidak perlu lagi menjalankan `php spark migrate`, seeder, atau bersihkan cache secara terpisah.
