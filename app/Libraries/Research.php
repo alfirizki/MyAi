@@ -37,6 +37,16 @@ final class Research
     /** Nama mesin yang dipakai pada pencarian terakhir (untuk log/uji). */
     public static ?string $lastProvider = null;
 
+    /** Catatan langkah pencarian terakhir (untuk diagnosis admin saat hasil kosong). */
+    public static array $trail = [];
+
+    public static function trace(string $line): void
+    {
+        if (count(self::$trail) < 30) {
+            self::$trail[] = $line;
+        }
+    }
+
     public static function configured(): bool
     {
         return self::chain() !== [];
@@ -132,6 +142,8 @@ final class Research
         $q = preg_replace('/(?<!\p{L})(tolong|mohon|coba|dong|deh|ya|yaa|nih|sih|kak|min|bro|gan|please|pls|carikan|cariin|cari(?:kan)? (?:di|lewat) (?:internet|web|google)|cari|search|googling|kasih tahu|beritahu(?:kan)?|aku|saya|mau|ingin|pengen|tahu|info(?:rmasi)? tentang|jelaskan|tentang|dengan sumber|beserta sumber(?:nya)?|sertakan sumber(?:nya)?)(?!\p{L})/iu', ' ', $q) ?? $q;
         // Kata tanya & pengisi membuat mesin pencari mencocokkan kata "siapa"/"apa" (hasil kamus), bukan topiknya.
         $q = preg_replace('/(?<!\p{L})(siapakah|siapa|apakah|apa saja|apa|berapakah|berapa|kapankah|kapan|dimanakah|di ?mana|bagaimanakah|bagaimana|gimana|mengapa|kenapa|nama|namanya|yang|adalah|ialah|itu|sih|kah|who is|who|what is|what|how much)(?!\p{L})/iu', ' ', $q) ?? $q;
+        // Gelar akademik/profesi mengacaukan pencarian nama ("SST., M.Kes" → kata "kes"): buang.
+        $q = preg_replace('/(?<![\p{L}])(s\.? ?st|s\.? ?tr|m\.? ?kes|s\.? ?kep|s\.? ?keb|am\.? ?keb|s\.? ?kom|m\.? ?kom|s\.? ?pd|m\.? ?pd|s\.? ?h|m\.? ?h|s\.? ?e|m\.? ?m|s\.? ?t|m\.? ?t|s\.? ?si|m\.? ?si|s\.? ?sos|s\.? ?ag|s\.? ?psi|s\.? ?ked|ph\.? ?d|mba|drg|prof)\.?(?=[\s,?!.]|$)/iu', ' ', $q) ?? $q;
         // "saat ini/sekarang" tidak membantu mesin pencari: ganti dengan tahun berjalan.
         $now = (bool) preg_match('/(?<!\p{L})(saat ini|sekarang|kini|yang sedang menjabat|sedang menjabat|terkini|currently|now)(?!\p{L})/iu', $q);
         $q = preg_replace('/(?<!\p{L})(saat ini|sekarang|kini|yang sedang menjabat|sedang menjabat|currently|now)(?!\p{L})/iu', ' ', $q) ?? $q;
@@ -203,10 +215,12 @@ final class Research
             try {
                 $raw = self::normalize(self::fetch($provider, $query, $max * 2), $max * 2);
                 $out = array_slice(self::relevant($raw, $query), 0, $max);
+                self::trace(self::LABELS[$provider] . ' "' . $query . '": ' . count($raw) . ' hasil, ' . count($out) . ' nyambung');
                 if ($raw && ! $out) {
                     log_message('info', '[research] {p}: {n} hasil tidak nyambung dengan "{q}", coba mesin berikutnya', ['p' => $provider, 'n' => count($raw), 'q' => $query]);
                 }
             } catch (\Throwable $e) {
+                self::trace(self::LABELS[$provider] . ' "' . $query . '": gagal — ' . mb_substr($e->getMessage(), 0, 160));
                 if (! ($implicit && $provider === 'wikipedia')) {
                     $error ??= $e; // galat mesin yang diatur admin lebih berguna daripada galat cadangan Wikipedia
                 }
@@ -267,15 +281,24 @@ final class Research
                     $headers[] = 'Authorization: Basic ' . base64_encode($auth);
                 }
                 $base = rtrim((string) Settings::get('research.url'), '/');
-                $json = self::searxJson(SafeHttp::send('GET', $base . '/search?' . http_build_query($params), $headers, null, 20, false, null, 'http.research'));
-                // Engine yang dipaksa (mis. google) sering diblokir di IP server atau hasilnya tidak nyambung:
-                // coba lagi dengan engine bawaan instance (yang sama dengan saat SearXNG dibuka di browser).
+                // Percobaan bertahap sampai ada hasil yang nyambung:
+                // 1) sesuai pengaturan, 2) tanpa engine paksa (engine bawaan instance), 3) bahasa "auto" seperti di browser.
+                // language=id-ID membuat sebagian engine (keenable, yahoo, …) tidak mengembalikan apa-apa.
                 $useful = static fn (array $j): bool => (bool) self::relevant(array_map(static fn ($r) => ['title' => (string) ($r['title'] ?? ''), 'url' => (string) ($r['url'] ?? ''), 'snippet' => (string) ($r['content'] ?? '')], (array) ($j['results'] ?? [])), $query);
-                if (isset($params['engines']) && ! $useful($json)) {
-                    $dead = array_map(static fn ($e) => is_array($e) ? (string) ($e[0] ?? '') : (string) $e, (array) ($json['unresponsive_engines'] ?? []));
-                    log_message('info', '[research] SearXNG kosong dengan engine {e} (tidak merespons: {d}); coba engine bawaan', ['e' => $params['engines'], 'd' => implode(', ', $dead)]);
-                    unset($params['engines']);
-                    $json = self::searxJson(SafeHttp::send('GET', $base . '/search?' . http_build_query($params), $headers, null, 20, false, null, 'http.research'));
+                $attempts = [$params];
+                if (isset($params['engines'])) {
+                    $attempts[] = array_diff_key($params, ['engines' => 1]);
+                }
+                $attempts[] = ['language' => 'auto'] + array_diff_key($params, ['engines' => 1]);
+                $json = [];
+                foreach ($attempts as $n => $try) {
+                    $json = self::searxJson(SafeHttp::send('GET', $base . '/search?' . http_build_query($try), $headers, null, 20, false, null, 'http.research'));
+                    $dead = array_map(static fn ($e) => is_array($e) ? implode(' ', array_map('strval', $e)) : (string) $e, (array) ($json['unresponsive_engines'] ?? []));
+                    self::trace('SearXNG ' . (isset($try['engines']) ? 'engine ' . $try['engines'] : 'engine bawaan') . ', bahasa ' . $try['language'] . ': '
+                        . count((array) ($json['results'] ?? [])) . ' hasil' . ($dead ? ' (tidak merespons: ' . mb_substr(implode(', ', $dead), 0, 120) . ')' : ''));
+                    if ($useful($json)) {
+                        break;
+                    }
                 }
                 foreach ($json['results'] ?? [] as $r) {
                     $items[] = [$r['title'] ?? '', $r['url'] ?? '', $r['content'] ?? '', $r['publishedDate'] ?? ''];
@@ -454,7 +477,7 @@ final class Research
                 . "- Untuk kondisi saat ini (jabatan, harga, jadwal, berita), sertakan tahun berjalan.\n"
                 . "- Pecah pertanyaan yang menanyakan beberapa hal menjadi kueri terpisah.\n"
                 . "- Pakai bahasa yang paling banyak sumbernya: Indonesia untuk topik Indonesia; topik global boleh satu kueri bahasa Inggris.\n"
-                . "- Tanpa kata tanya, tanpa tanda kutip, tanpa operator.\n"
+                . "- Tanpa kata tanya, tanpa tanda kutip, tanpa operator, tanpa gelar akademik (S.ST., M.Kes, Dr., …): cukup nama orangnya.\n"
                 . 'Balas HANYA JSON: {"queries":["kueri 1","kueri 2"]}'],
             ['role' => 'user', 'content' => ($ctx ? "Percakapan sebelumnya:\n" . implode("\n", $ctx) . "\n\n" : '') . 'Pertanyaan terakhir: ' . mb_substr($text, 0, 600)],
         ];
@@ -517,6 +540,165 @@ final class Research
         $ranked = self::rank(array_values($all), $question . ' ' . implode(' ', $queries), self::freshness($question) > 0);
 
         return array_map(static fn ($r) => array_diff_key($r, ['_hits' => 1, '_pos' => 1, '_score' => 1]), array_slice($ranked, 0, $max));
+    }
+
+    /** Permintaan riset mendalam: laporan/kajian/analisis, bukan sekadar pertanyaan singkat. */
+    public static function isDeep(string $text): bool
+    {
+        return (bool) preg_match('/(?<!\p{L})(riset mendalam|riset lengkap|riset menyeluruh|deep research|deep dive|laporan riset|kajian(?: mendalam| lengkap)?|studi literatur|tinjauan pustaka|literature review|analisis mendalam|analisa mendalam|analisis lengkap|telaah|bandingkan secara lengkap|riset pasar|market research|analisis kompetitor|analisis pesaing)(?!\p{L})/iu', $text);
+    }
+
+    /**
+     * Riset mendalam bertahap (terinspirasi teknik GPT Researcher, STORM, deep-research, node-DeepResearch, MindSearch):
+     * 1) rencana: sub-pertanyaan dari beberapa sudut pandang + kueri, 2) putaran pencarian & membaca halaman,
+     * 3) refleksi: AI menilai celah informasi dan menyusun kueri lanjutan, 4) ulangi sesuai jumlah putaran.
+     * Dibatasi jumlah kueri, halaman, dan waktu agar aman di server kecil.
+     *
+     * @param callable(array $messages):string $ask pemanggil model
+     * @param callable(string):void|null $status pelapor kemajuan
+     * @return array{sources:list<array>,extracts:array<string,string>,queries:list<string>,plan:list<string>,gaps:list<string>}
+     */
+    public static function deep(string $question, array $history, callable $ask, ?callable $status = null): array
+    {
+        $say = static function (string $m) use ($status): void {
+            if ($status) {
+                $status($m);
+            }
+        };
+        $rounds = max(1, min(3, (int) Settings::get('research.deep_rounds')));
+        $max = max(6, min(12, (int) Settings::get('research.max_results') * 2));
+        $deadline = microtime(true) + 75;
+        $today = Period::wib(Util::now(), false);
+
+        // 1) Rencana riset (perspektif ala STORM, sub-pertanyaan ala GPT Researcher/MindSearch)
+        $say('Merencanakan riset…');
+        $plan = [];
+        $queries = [];
+        try {
+            $raw = $ask([
+                ['role' => 'system', 'content' => "Anda perencana riset. Hari ini: {$today}.\n"
+                    . "Pecah permintaan pengguna menjadi 3–5 sub-pertanyaan yang bersama-sama memberi gambaran utuh dan objektif, dari sudut pandang berbeda "
+                    . "(mis. data/angka terbaru, latar belakang, pemain/pihak terkait, regulasi, risiko/kritik, tren ke depan — pilih yang relevan).\n"
+                    . "Untuk tiap sub-pertanyaan tulis 1 kueri mesin pencari singkat (2–8 kata, tanpa kata tanya, sertakan tahun bila soal kondisi terkini).\n"
+                    . 'Balas HANYA JSON: {"plan":[{"q":"sub-pertanyaan","search":"kueri"}]}'],
+                ['role' => 'user', 'content' => self::historyText($history) . 'Permintaan riset: ' . mb_substr($question, 0, 800)],
+            ]);
+            $json = preg_match('/\{.*\}/su', (string) $raw, $m) ? json_decode($m[0], true) : null;
+            foreach ((array) ($json['plan'] ?? []) as $p) {
+                $sq = is_array($p) ? trim((string) ($p['q'] ?? '')) : '';
+                $kq = is_array($p) ? self::cleanQuery((string) ($p['search'] ?? '')) : '';
+                if ($sq !== '' && $kq !== '') {
+                    $plan[] = mb_substr($sq, 0, 200);
+                    $queries[] = $kq;
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('info', '[research] rencana riset gagal: {e}', ['e' => $e->getMessage()]);
+        }
+        if (! $queries) {
+            $queries = self::plan($question, $history, $ask);
+        }
+        $queries = array_slice(array_values(array_unique($queries)), 0, 5);
+
+        $all = [];
+        $extracts = [];
+        $used = [];
+        $gaps = [];
+        $keys = $question . ' ' . implode(' ', $plan);
+        for ($round = 1; $round <= $rounds && $queries && microtime(true) < $deadline; $round++) {
+            // 2) Putaran pencarian (lebar) + membaca halaman teratas yang belum dibaca
+            $say('Putaran ' . $round . ': mencari ' . implode(' · ', $queries));
+            foreach ($queries as $qi => $q) {
+                if (microtime(true) > $deadline) {
+                    break;
+                }
+                $used[] = $q;
+                try {
+                    foreach (self::search($q) as $pos => $it) {
+                        $all[$it['url']] ??= $it + ['_hits' => 0, '_pos' => $pos + $qi * 0.3 + ($round - 1) * 0.5];
+                        $all[$it['url']]['_hits']++;
+                    }
+                } catch (\Throwable $e) {
+                    self::trace('gagal: ' . $e->getMessage());
+                }
+            }
+            $ranked = self::rank(array_values($all), $keys . ' ' . implode(' ', $used), self::freshness($question) > 0);
+            $toRead = array_values(array_filter(array_slice($ranked, 0, $round === 1 ? 4 : 6), static fn ($r) => ! isset($extracts[$r['url']])));
+            if ($toRead && microtime(true) < $deadline - 5) {
+                $say('Membaca ' . count($toRead) . ' halaman sumber…');
+                $extracts += self::readPages(array_slice($toRead, 0, $round === 1 ? 4 : 2), $keys, $round === 1 ? 4 : 2);
+            }
+            if ($round === $rounds || microtime(true) > $deadline - 15) {
+                break;
+            }
+            // 3) Refleksi ala node-DeepResearch/deep-research: apa yang belum terjawab → kueri lanjutan
+            $say('Menilai celah informasi…');
+            $notes = [];
+            foreach (array_slice($ranked, 0, 8) as $i => $r) {
+                $notes[] = '- ' . $r['title'] . ': ' . mb_substr($extracts[$r['url']] ?? $r['snippet'], 0, 350);
+            }
+            $queries = [];
+            try {
+                $raw = $ask([
+                    ['role' => 'system', 'content' => "Anda peninjau riset. Hari ini: {$today}.\nBandingkan sub-pertanyaan dengan temuan sementara. "
+                        . "Sebutkan maksimal 3 celah (hal penting yang belum terjawab, data yang bertentangan, atau perlu sumber primer) dan kueri pencarian baru untuk menutupnya. "
+                        . "Jangan ulangi kueri yang sudah dipakai. Bila sudah cukup, kosongkan daftar.\n"
+                        . 'Balas HANYA JSON: {"gaps":["..."],"queries":["..."]}'],
+                    ['role' => 'user', 'content' => 'Permintaan: ' . mb_substr($question, 0, 500) . "\nSub-pertanyaan:\n- " . implode("\n- ", $plan ?: [$question])
+                        . "\nKueri yang sudah dipakai: " . implode('; ', $used) . "\nTemuan sementara:\n" . implode("\n", $notes)],
+                ]);
+                $json = preg_match('/\{.*\}/su', (string) $raw, $m) ? json_decode($m[0], true) : null;
+                foreach (array_slice((array) ($json['gaps'] ?? []), 0, 3) as $g) {
+                    if (is_string($g) && trim($g) !== '') {
+                        $gaps[] = mb_substr(trim($g), 0, 200);
+                    }
+                }
+                foreach (array_slice((array) ($json['queries'] ?? []), 0, 3) as $q) {
+                    $q = is_string($q) ? self::cleanQuery($q) : '';
+                    if ($q !== '' && ! in_array(mb_strtolower($q), array_map('mb_strtolower', $used), true)) {
+                        $queries[] = $q;
+                    }
+                }
+            } catch (\Throwable $e) {
+                log_message('info', '[research] refleksi gagal: {e}', ['e' => $e->getMessage()]);
+            }
+        }
+        $ranked = self::rank(array_values($all), $keys . ' ' . implode(' ', $used), self::freshness($question) > 0);
+        $sources = array_map(static fn ($r) => array_diff_key($r, ['_hits' => 1, '_pos' => 1, '_score' => 1]), array_slice($ranked, 0, $max));
+        $keep = array_flip(array_column($sources, 'url'));
+
+        return ['sources' => $sources, 'extracts' => array_intersect_key($extracts, $keep), 'queries' => $used, 'plan' => $plan, 'gaps' => $gaps];
+    }
+
+    /** Instruksi penulisan laporan riset mendalam (kerangka ala STORM: rencana → kerangka → tulis dengan sitasi). */
+    public static function deepBrief(array $plan, array $gaps): string
+    {
+        return "Mode riset mendalam. Tulis laporan riset dalam bahasa pengguna.\n"
+            . ($plan ? "Sub-pertanyaan yang diteliti:\n- " . implode("\n- ", $plan) . "\n" : '')
+            . ($gaps ? "Celah yang sempat dicari ulang:\n- " . implode("\n- ", $gaps) . "\n" : '')
+            . "Susun: Ringkasan eksekutif (3–5 poin) → satu bagian per sub-pertanyaan dengan angka, tanggal, dan sitasi [n] → analisis lintas sumber "
+            . "→ data yang bertentangan → keterbatasan riset → implikasi/rekomendasi → Sumber. Jangan menulis klaim tanpa sitasi bila sumber tersedia.";
+    }
+
+    private static function cleanQuery(string $q): string
+    {
+        $q = trim(preg_replace('/[\x00-\x1f"]+/u', ' ', $q) ?? '');
+
+        return mb_strlen($q) >= 3 && mb_strlen($q) <= 120 ? $q : '';
+    }
+
+    private static function historyText(array $history): string
+    {
+        $ctx = [];
+        foreach (array_slice($history, -4) as $m) {
+            $c = is_string($m['content'] ?? null) ? $m['content'] : '';
+            $c = preg_replace('/^Hasil pencarian web.*?\n---\nPertanyaan: /su', '', $c) ?? $c;
+            if (trim($c) !== '') {
+                $ctx[] = ($m['role'] === 'assistant' ? 'Asisten: ' : 'Pengguna: ') . mb_substr(trim(preg_replace('/\s+/u', ' ', $c) ?? ''), 0, 400);
+            }
+        }
+
+        return $ctx ? "Percakapan sebelumnya:\n" . implode("\n", $ctx) . "\n\n" : '';
     }
 
     /** Domain yang umumnya tepercaya untuk fakta/berita (bonus peringkat, bukan penyaring). */

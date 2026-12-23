@@ -119,4 +119,73 @@ final class ResearchSmartTest extends DbTestCase
         Settings::flush();
         $this->assertSame([], Research::readPages($src, 'wakil presiden'));
     }
+
+    /** 1.32.0: SearXNG dengan language=id-ID kosong → ulangi dengan bahasa "auto" seperti di browser. */
+    public function testSearxngRetriesWithAutoLanguage(): void
+    {
+        $this->searx([]);
+        $calls = [];
+        SafeHttp::$fake = function (string $method, string $url) use (&$calls): array {
+            parse_str((string) parse_url($url, PHP_URL_QUERY), $q);
+            $calls[] = $q;
+            if (str_contains($url, 'wikipedia.org')) {
+                return ['status' => 200, 'body' => json_encode(['query' => ['search' => []]])];
+            }
+            $hit = ($q['language'] ?? '') === 'auto'
+                ? [['title' => 'Evis Ritawani Hasibuan - Google Scholar', 'url' => 'https://scholar.google.com/citations?user=x', 'content' => 'Evis Ritawani Hasibuan Institut Kesehatan Helvetia']]
+                : [];
+
+            return ['status' => 200, 'body' => json_encode(['results' => $hit])];
+        };
+        $out = Research::search('siapa itu evis ritawani hasibuan, SST., M.Kes ?');
+        $this->assertSame('evis ritawani hasibuan', $calls[0]['q'], 'gelar dibuang dari kueri');
+        $this->assertSame('id-ID', $calls[0]['language']);
+        $this->assertSame('auto', $calls[1]['language']);
+        $this->assertStringContainsString('scholar.google.com', $out[0]['url']);
+        $this->assertNotEmpty(Research::$trail, 'langkah pencarian dicatat untuk diagnosis admin');
+    }
+
+    public function testDeepIntent(): void
+    {
+        foreach (['riset mendalam tentang pasar kopi Indonesia', 'buat kajian dampak AI pada UMKM', 'tolong analisis mendalam kompetitor Gojek', 'studi literatur stunting', 'deep research on EV batteries'] as $q) {
+            $this->assertTrue(Research::isDeep($q), $q);
+        }
+        foreach (['siapa wakil presiden sekarang', 'harga emas hari ini', 'jelaskan fotosintesis'] as $q) {
+            $this->assertFalse(Research::isDeep($q), $q);
+        }
+    }
+
+    /** 1.32.0: rencana sub-pertanyaan → putaran 1 → refleksi celah → putaran 2 dengan kueri baru. */
+    public function testDeepResearchPlansReflectsAndSearchesAgain(): void
+    {
+        Settings::set('research.deep_rounds', '2');
+        Settings::set('research.read_pages', '0');
+        $this->searx([
+            'pasar kopi indonesia 2026' => [['title' => 'Pasar kopi Indonesia 2026', 'url' => 'https://bps.go.id/kopi', 'content' => 'Produksi kopi indonesia 2026 naik']],
+            'ekspor kopi indonesia' => [['title' => 'Ekspor kopi Indonesia', 'url' => 'https://kemendag.go.id/kopi', 'content' => 'Nilai ekspor kopi indonesia']],
+            'harga kopi arabika 2026' => [['title' => 'Harga kopi arabika 2026', 'url' => 'https://berita.example/arabika', 'content' => 'harga kopi arabika dunia 2026']],
+        ]);
+        $step = 0;
+        $prompts = [];
+        $ask = function (array $messages) use (&$step, &$prompts): string {
+            $step++;
+            $prompts[] = $messages[0]['content'];
+
+            return $step === 1
+                ? '{"plan":[{"q":"Berapa ukuran pasar kopi Indonesia?","search":"pasar kopi indonesia 2026"},{"q":"Bagaimana kinerja ekspor?","search":"ekspor kopi indonesia"}]}'
+                : '{"gaps":["Harga kopi dunia belum dibahas"],"queries":["harga kopi arabika 2026","ekspor kopi indonesia"]}';
+        };
+        $status = [];
+        $r = Research::deep('riset mendalam pasar kopi Indonesia', [], $ask, function (string $m) use (&$status) { $status[] = $m; });
+        $this->assertSame(['pasar kopi indonesia 2026', 'ekspor kopi indonesia', 'harga kopi arabika 2026'], $r['queries'], 'kueri ulang dibuang, kueri celah ditambahkan');
+        $this->assertSame(['Berapa ukuran pasar kopi Indonesia?', 'Bagaimana kinerja ekspor?'], $r['plan']);
+        $this->assertSame(['Harga kopi dunia belum dibahas'], $r['gaps']);
+        $this->assertCount(3, $r['sources']);
+        $this->assertStringContainsString('perencana riset', $prompts[0]);
+        $this->assertStringContainsString('peninjau riset', $prompts[1]);
+        $this->assertNotEmpty(preg_grep('/^Putaran 2/', $status));
+        $brief = Research::deepBrief($r['plan'], $r['gaps']);
+        $this->assertStringContainsString('Ringkasan eksekutif', $brief);
+        $this->assertStringContainsString('Bagaimana kinerja ekspor?', $brief);
+    }
 }

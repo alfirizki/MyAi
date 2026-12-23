@@ -120,6 +120,9 @@ final class SkillRouter
         // Pertanyaan yang butuh informasi terkini ("harga emas hari ini", "siapa juara liga tadi malam") memakai pencarian web
         // walau tanpa kata kunci riset. Bila skill lain terpilih (mis. PPT), hasil web ditambahkan sebagai konteks (kuat saja).
         $fresh = Research::freshness($text);
+        if ($fresh === 0 && Research::isDeep($text)) {
+            $fresh = 2; // permintaan riset/kajian mendalam selalu memakai web
+        }
         $web = false;
         $reason = null;
         if ($fresh > 0 && ($research = Skills::find('research')) !== null) {

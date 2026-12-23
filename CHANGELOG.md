@@ -4,6 +4,28 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.32.0] - 2027-01-09
+
+**Riset mendalam, dan pencarian nama yang lebih andal.**
+
+### Riset mendalam (baru)
+Tekniknya diadaptasi dari repo riset AI populer (konsep, bukan kode): GPT Researcher, Stanford STORM, dzhng/deep-research, Jina node-DeepResearch, LangChain open_deep_research, dan MindSearch.
+- **Dipicu** oleh kata "riset mendalam", "kajian", "laporan riset", "analisis mendalam", "studi literatur", "riset pasar", "deep research", dan sejenisnya.
+- **Alur:** AI merencanakan 3–5 sub-pertanyaan dari sudut pandang berbeda → putaran 1 mencari semua sub-pertanyaan dan membaca 4 halaman teratas → AI menilai celah informasi dan menyusun kueri lanjutan → putaran 2 mencari celah itu → laporan bersitasi (ringkasan eksekutif, bagian per sub-pertanyaan, analisis lintas sumber, data yang bertentangan, keterbatasan, rekomendasi).
+- Dibatasi maksimal ±75 detik, 3 putaran, dan 12 sumber agar aman di server kecil. Memakai ±2.000 token tambahan.
+- Pengaturan baru di tab AI & Riset web: "Riset mendalam" dan "Putaran riset mendalam (1–3)".
+
+### Instruksi skill Riset diperbarui
+- Pertanyaan singkat (siapa/apa/berapa) dijawab langsung dalam 1–3 paragraf bersitasi; format laporan hanya untuk permintaan riset.
+- Triangulasi sumber, utamakan sumber primer/resmi, tandai data yang bertentangan.
+- Untuk orang: hanya informasi profesional yang tercantum di sumber.
+- Migrasi `000029` memperbarui instruksi hanya bila admin belum mengubahnya.
+
+### Pencarian lebih andal
+- **SearXNG mencoba bahasa "auto"** (seperti di browser) bila `language=id-ID` tidak memberi hasil yang nyambung. Beberapa engine tidak mengembalikan apa-apa untuk id-ID.
+- **Gelar akademik dibuang dari kata kunci** ("evis ritawani hasibuan, SST., M.Kes" → "evis ritawani hasibuan").
+- **Diagnosis untuk admin:** bila hasil kosong, catatan di bawah jawaban admin memuat kata kunci dan langkah pencarian (engine, bahasa, jumlah hasil, engine yang tidak merespons).
+
 ## [1.31.1] - 2027-01-08
 
 **Pertanyaan tentang orang, lembaga, atau tempat tertentu kini dicarikan di web.**

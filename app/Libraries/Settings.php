@@ -90,6 +90,8 @@ final class Settings
         'research.searxng_auth'       => ['Login SearXNG (Basic Auth, format user:sandi; opsional)', 'secret', ''],
         'research.smart_query'        => ['Kueri pencarian disusun AI (paham konteks percakapan)', 'bool', true],
         'research.read_pages'         => ['Jumlah halaman teratas yang dibaca isinya (0 = hanya cuplikan)', 'int', 3],
+        'research.deep_enabled'       => ['Riset mendalam (beberapa putaran pencarian untuk permintaan riset/kajian)', 'bool', true],
+        'research.deep_rounds'        => ['Putaran riset mendalam (1–3)', 'int', 2],
         'research.searxng_engines'    => ['Engine SearXNG (dipisah koma; kosong = bawaan instance, disarankan)', 'text', ''],
         'research.key'                => ['API key Tavily', 'secret', ''],
         'research.key_serper'         => ['API key Serper.dev (hasil Google)', 'secret', ''],

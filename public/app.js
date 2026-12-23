@@ -3916,7 +3916,7 @@ function sourcesList(sources, queries) {
       try { host = new URL(s.url).hostname.replace(/^www\./, ''); } catch { host = ''; }
       return h('li', null, h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer nofollow' }, h('strong', { text: String(s.title || s.url) }), h('small', { text: host + (s.date ? ' · ' + s.date : '') })));
     })),
-    Array.isArray(queries) && queries.length ? h('p', { class: 'sources-queries' }, icon('magnifying-glass'), h('span', { text: 'Dicari: ' + queries.slice(0, 3).map(String).join(' · ') })) : null);
+    Array.isArray(queries) && queries.length ? h('p', { class: 'sources-queries' }, icon('magnifying-glass'), h('span', { text: 'Dicari: ' + queries.slice(0, 10).map(String).join(' · ') })) : null);
 }
 
 /* ---------- PWA & notifikasi */
@@ -4244,6 +4244,8 @@ async function adminSystem(ctx) {
       ['research.key', { hint: 'app.tavily.com → API key. Kredit gratis bulanan.' }], ['research.key_brave', { hint: 'api-dashboard.search.brave.com' }],
       ['research.country', { placeholder: 'id', hint: 'Kode negara 2 huruf untuk hasil lokal (id = Indonesia).' }], 'research.max_results',
       ['research.smart_query', { hint: 'AI menyusun 1–3 kata kunci dari percakapan, mis. "berapa umurnya?" → nama orang yang dibahas sebelumnya. Memakai ±300 token model chat per pencarian.' }],
+      ['research.deep_enabled', { hint: 'Dipicu kata seperti "riset mendalam", "kajian", "laporan riset", "analisis mendalam", "studi literatur". AI merencanakan sub-pertanyaan, mencari beberapa putaran, menilai celah informasi, lalu menulis laporan bersitasi. Lebih lama (±30–75 detik) dan memakai ±2.000 token tambahan.' }],
+      ['research.deep_rounds', { hint: '1 = satu putaran pencarian; 2 (disarankan) = ditambah pencarian lanjutan untuk celah informasi; 3 = paling lengkap.' }],
       ['research.read_pages', { hint: 'Isi halaman teratas dibaca agar jawaban tidak hanya berdasar cuplikan pendek. 0–5; makin banyak makin akurat tapi lebih lambat (±1–3 detik per halaman).' }]], researchExtra),
     section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size']),
     section('Layanan API', 'Endpoint OpenAI-compatible ' + location.origin + '/v1 untuk pelanggan. Akses per workspace diatur lewat fitur paket "Akses API".', [

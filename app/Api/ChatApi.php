@@ -605,15 +605,27 @@ class ChatApi extends BaseApi
                 if ($emit && Settings::get('research.smart_query')) {
                     $emit('status', 'Menyusun kata kunci pencarian…');
                 }
+                Research::$trail = [];
                 $history = array_values(array_filter($messages, static fn ($m) => $m['role'] !== 'system'));
                 $planner = static fn (array $msgs): string => ProviderClient::chat(self::providerOf($model), $model['upstream'], $msgs, 160, 15)['content'];
-                $queries = Research::plan($question, $history, $planner);
-                $ctx['research_queries'] = $queries;
-                if ($emit) {
-                    $emit('status', 'Mencari: ' . implode(' · ', $queries));
+                if (Settings::get('research.deep_enabled') && Research::isDeep($question)) {
+                    // Riset mendalam: rencana → beberapa putaran cari/baca → refleksi celah → laporan bersitasi.
+                    $deepAsk = static fn (array $msgs): string => ProviderClient::chat(self::providerOf($model), $model['upstream'], $msgs, 700, 25)['content'];
+                    $deep = Research::deep($question, $history, $deepAsk, $emit ? static fn (string $m) => $emit('status', $m) : null);
+                    $ctx['research_queries'] = $deep['queries'];
+                    $ctx['sources'] = $deep['sources'];
+                    $ctx['extracts'] = $deep['extracts'];
+                    $ctx['deep_brief'] = Research::deepBrief($deep['plan'], $deep['gaps']);
+                    $queries = [];
+                } else {
+                    $queries = Research::plan($question, $history, $planner);
+                    $ctx['research_queries'] = $queries;
+                    if ($emit) {
+                        $emit('status', 'Mencari: ' . implode(' · ', $queries));
+                    }
+                    $ctx['sources'] = Research::searchMany($question, $queries);
                 }
-                $ctx['sources'] = Research::searchMany($question, $queries);
-                if ($ctx['sources'] && (int) Settings::get('research.read_pages') > 0) {
+                if ($queries && $ctx['sources'] && (int) Settings::get('research.read_pages') > 0) {
                     if ($emit) {
                         $emit('status', 'Membaca isi halaman sumber…');
                     }
@@ -625,8 +637,12 @@ class ChatApi extends BaseApi
             }
             if (! $ctx['sources'] && ! isset($ctx['research_error'])) {
                 $ctx['research_error'] = Research::configured() ? 'Tidak ada hasil pencarian web untuk pertanyaan ini.' : 'Mesin pencari belum diatur admin.';
+                // Admin melihat langkah pencarian agar penyebab hasil kosong mudah ditelusuri.
+                if (($user['role'] ?? '') === 'admin' && Research::configured()) {
+                    $ctx['research_error'] .= ' Diagnosis (hanya admin) — kata kunci: ' . implode(' · ', $ctx['research_queries'] ?? []) . '. Langkah: ' . implode('; ', array_slice(Research::$trail, 0, 12)) . '.';
+                }
             }
-            $userText = ($ctx['sources'] ? Research::context($ctx['sources'], $ctx['extracts'] ?? []) . "\n\n---\nPertanyaan: " : "(Pencarian web tidak tersedia saat ini.)\n\nPertanyaan: ") . $userText;
+            $userText = ($ctx['sources'] ? Research::context($ctx['sources'], $ctx['extracts'] ?? []) . (isset($ctx['deep_brief']) ? "\n\n" . $ctx['deep_brief'] : '') . "\n\n---\nPertanyaan: " : "(Pencarian web tidak tersedia saat ini.)\n\nPertanyaan: ") . $userText;
         }
         $messages[] = ['role' => 'user', 'content' => $images ? array_merge([['type' => 'text', 'text' => $userText]], $images) : $userText];
 
