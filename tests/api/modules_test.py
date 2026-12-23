@@ -279,6 +279,32 @@ def main():
     per = j.get('period') or {}
     check(code == 200 and per.get('timezone') == 'WIB' and per.get('kind') in ('month', 'cycle'), 'dasbor: periode kuota WIB', per)
 
+    # ---- 1.26: OCR lampiran di latar belakang
+    import time
+    sample = open(os.path.join(os.path.dirname(__file__), 'fixtures', 'ocr-sample.png'), 'rb').read()
+    t0 = time.time()
+    code, j = A.upload('attachment_upload', {}, 'files', 'ocr-sample.png', sample, 'image/png')
+    att = (j.get('attachments') or [{}])[0]
+    check(code == 200 and 'processing' in att, 'upload gambar: kolom processing ada', j)
+    if att.get('processing'):
+        check(time.time() - t0 < 3, 'upload gambar langsung selesai (OCR di latar belakang)', round(time.time() - t0, 2))
+        status = att
+        for _ in range(60):
+            code, st = A.call('attachment_status&ids=' + att['id'], get=True)
+            status = (st.get('attachments') or [{}])[0]
+            if not status.get('processing'):
+                break
+            time.sleep(0.5)
+        check(status.get('processing') is False and status.get('ocr') is True and status.get('text_extracted') is True, 'OCR latar belakang selesai', status)
+        code, j = A.upload('attachment_upload', {}, 'files', 'ocr-sample.png', sample, 'image/png')
+        aid = j['attachments'][0]['id']
+        code, j = A.call('chat', {'text': 'ringkas', 'attachment_ids': [aid]})
+        check(code == 200 and 'hasil OCR' in j.get('answer', '') and 'Pekanbaru' in j.get('answer', ''), 'chat langsung setelah upload menunggu teks OCR', j.get('answer', '')[:200])
+    else:
+        check(att.get('text_extracted') is not None, 'tanpa OCR latar belakang: hasil ekstraksi langsung', att)
+    code, st = A.call('attachment_status&ids=' + ('0' * 32), get=True)
+    check(code == 200 and st.get('attachments') == [], 'status lampiran milik orang lain/tidak ada: kosong', st)
+
     print(f'\n{S.passed} lulus, {len(S.failed)} gagal')
     for f in S.failed:
         print('  -', f)

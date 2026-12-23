@@ -138,7 +138,7 @@ cd ~/myai && PHP_CLI_SERVER_WORKERS=4 php spark serve --host 127.0.0.1 --port 80
 ```
 
 Catatan untuk HP:
-- Upload gambar dan **PDF hasil scan** memakai OCR (tesseract), yang di prosesor HP bisa makan 5–20 detik per halaman. Halaman PDF di-OCR paralel sesuai jumlah inti CPU. PDF yang berisi teks asli, Word, Excel, dan PowerPoint tidak di-OCR dan jauh lebih cepat.
+- Upload gambar dan **PDF hasil scan** memakai OCR (tesseract), yang di prosesor HP bisa makan 5–20 detik per halaman. Sejak 1.26 OCR berjalan **di latar belakang**, jadi upload langsung selesai. Halaman PDF di-OCR paralel sesuai jumlah inti CPU. PDF yang berisi teks asli, Word, Excel, dan PowerPoint tidak di-OCR dan jauh lebih cepat.
 - `php spark chatai:verify` menampilkan lama OCR dan jumlah inti CPU, sehingga kecepatan perangkat bisa dicek.
 - Batas memori proses berat diatur dengan `chatai.heavyMemoryLimit` di `.env` (bawaan 512M).
 

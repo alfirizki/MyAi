@@ -454,6 +454,15 @@ async function uploadAttachment(file) {
   return result.attachments[0];
 }
 
+/** Status OCR latar belakang lampiran: { id: ringkasan }. */
+async function attachmentStatus(ids) {
+  const response = await fetch('?action=attachment_status&ids=' + encodeURIComponent(ids.join(',')), {
+    credentials: 'same-origin', headers: { 'X-CSRF-Token': state.csrf },
+  });
+  const result = await parseApiResponse(response);
+  return Object.fromEntries((result.attachments || []).map((a) => [a.id, a]));
+}
+
 async function mailStatus(force = false) {
   if (!state.mail || force) {
     try { state.mail = await api('mail_status'); }

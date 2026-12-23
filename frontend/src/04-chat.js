@@ -794,8 +794,11 @@ async function mountChat() {
     fileList.hidden = !ui.attachments.length;
     fileList.replaceChildren(...ui.attachments.map((item) => {
       const ext = item.file.name.slice(item.file.name.lastIndexOf('.')).toLowerCase();
-      const ic = item.state === 'uploading' ? 'spinner' : item.state === 'error' ? 'circle-exclamation' : IMAGE_EXTENSIONS.has(ext) ? 'image' : docMeta(item.file.name).icon;
-      const statusText = item.state === 'uploading' ? 'Mengunggah…' : item.state === 'ready' ? fmtBytes(item.file.size) + ' · siap' : item.error;
+      const processing = item.state === 'ready' && item.server?.processing;
+      const ic = item.state === 'uploading' || processing ? 'spinner' : item.state === 'error' ? 'circle-exclamation' : IMAGE_EXTENSIONS.has(ext) ? 'image' : docMeta(item.file.name).icon;
+      // OCR berjalan di server (latar belakang); pesan tetap bisa dikirim, server menunggu teksnya siap.
+      const statusText = item.state === 'uploading' ? 'Mengunggah…' : processing ? fmtBytes(item.file.size) + ' · membaca teks (OCR)…'
+        : item.state === 'ready' ? fmtBytes(item.file.size) + ' · siap' + (item.server?.ocr ? ' (OCR)' : '') : item.error;
       const remove = iconBtn('xmark', 'Hapus lampiran ' + item.file.name, () => {
         ui.attachments = ui.attachments.filter((candidate) => candidate !== item);
         if (item.thumb) URL.revokeObjectURL(item.thumb);
@@ -804,7 +807,7 @@ async function mountChat() {
       remove.disabled = ui.pending || item.state === 'uploading';
       const previewable = item.state !== 'error' && (IMAGE_EXTENSIONS.has(ext) || ext === '.pdf');
       let lead = icon(ic);
-      if (previewable && item.state === 'ready' && IMAGE_EXTENSIONS.has(ext) && ext !== '.avif') {
+      if (previewable && item.state === 'ready' && !processing && IMAGE_EXTENSIONS.has(ext) && ext !== '.avif') {
         if (!item.thumb) item.thumb = URL.createObjectURL(item.file);
         lead = h('img', { class: 'fc-thumb', alt: '' });
         lead.src = item.thumb;
@@ -813,7 +816,7 @@ async function mountChat() {
       const opener = previewable
         ? h('button', { type: 'button', class: 'fc-open', title: 'Pratinjau ' + item.file.name, onclick: () => previewLocalFile(item.file) }, lead, text)
         : h('span', { class: 'fc-open' }, lead, text);
-      return h('li', { class: 'file-chip is-' + item.state }, opener, remove);
+      return h('li', { class: 'file-chip is-' + item.state + (processing ? ' is-processing' : '') }, opener, remove);
     }));
     updateSend();
   }
@@ -829,6 +832,28 @@ async function mountChat() {
       item.error = error.message;
     }
     renderFiles();
+    if (item.server?.processing) pollProcessing();
+  }
+  // Pantau OCR latar belakang semua lampiran yang masih diproses (satu permintaan untuk semuanya).
+  let pollTimer = 0;
+  function pollProcessing() {
+    if (pollTimer) return;
+    const tick = async () => {
+      pollTimer = 0;
+      const open = ui.attachments.filter((item) => item.state === 'ready' && item.server?.processing);
+      if (!open.length) return;
+      try {
+        const status = await attachmentStatus(open.map((item) => item.server.id));
+        let changed = false;
+        for (const item of open) {
+          const s = status[item.server.id];
+          if (s && !s.processing) { item.server = s; changed = true; }
+        }
+        if (changed) renderFiles();
+      } catch { /* coba lagi pada putaran berikutnya */ }
+      if (ui.attachments.some((item) => item.state === 'ready' && item.server?.processing)) pollTimer = setTimeout(tick, 2000);
+    };
+    pollTimer = setTimeout(tick, 1500);
   }
   function addFiles(files) {
     let total = ui.attachments.reduce((sum, item) => sum + item.file.size, 0);

@@ -62,11 +62,14 @@ final class AttachmentService
         $kind = in_array($ext, self::IMAGE_EXT, true) ? 'image' : 'document';
         $ocrAllowed = Entitlements::feature($workspaceId, 'ocr');
         $ocrAllowed = $ocrAllowed['enabled'] && ($ocrAllowed['limit'] === null || (int) $month['ocr'] < $ocrAllowed['limit']);
+        // OCR (gambar & PDF hasil scan) lambat di server kecil: dikerjakan proses latar belakang agar upload langsung
+        // selesai. Teks biasa (PDF teks, Office) tetap diekstrak langsung karena cepat.
+        $background = self::backgroundAvailable();
         try {
-            [$text, $ocrUsed] = self::extract($path, $ext, $ocrAllowed);
+            [$text, $ocrUsed, $deferred] = self::extract($path, $ext, $ocrAllowed, $background);
         } catch (\Throwable $e) {
             log_message('warning', '[attachment] ekstraksi gagal {name}: {err}', ['name' => $original, 'err' => $e->getMessage()]);
-            [$text, $ocrUsed] = ['', false];
+            [$text, $ocrUsed, $deferred] = ['', false, false];
         }
 
         $publicId = Util::token(16);
@@ -74,9 +77,158 @@ final class AttachmentService
             'public_id' => $publicId, 'user_id' => $user['id'], 'original_name' => $original, 'stored_name' => $stored,
             'extension' => $ext, 'mime' => $mime, 'size' => $size, 'kind' => $kind,
             'extracted_text' => $text !== '' ? mb_substr($text, 0, 2_000_000) : null, 'ocr_used' => $ocrUsed ? 1 : 0, 'created_at' => Util::now(),
+            'extract_status' => $deferred ? 'pending' : 'done', 'extract_ocr' => $ocrAllowed ? 1 : 0, 'extract_started_at' => $deferred ? Util::now() : null,
+        ]);
+        if ($deferred && ! self::spawnWorker($publicId)) {
+            // Proses latar belakang gagal dijalankan: kerjakan sekarang (perilaku lama).
+            self::completeExtraction($publicId);
+
+            return self::summary($publicId);
+        }
+
+        return ['id' => $publicId, 'name' => $original, 'size' => $size, 'kind' => $kind,
+            'text_extracted' => $deferred ? null : $text !== '', 'ocr' => $ocrUsed, 'processing' => $deferred];
+    }
+
+    /* ------------------------------------------------------------ OCR latar belakang */
+
+    /** Ringkasan lampiran untuk frontend (dipakai juga oleh attachment_status). */
+    public static function summary(string $publicId): array
+    {
+        $r = db_connect()->table('attachments')->where('public_id', $publicId)->get()->getRowArray();
+        if (! $r) {
+            return [];
+        }
+        $processing = in_array($r['extract_status'] ?? 'done', ['pending', 'running'], true);
+
+        return ['id' => $r['public_id'], 'name' => $r['original_name'], 'size' => (int) $r['size'], 'kind' => $r['kind'],
+            'text_extracted' => $processing ? null : (string) $r['extracted_text'] !== '', 'ocr' => (bool) $r['ocr_used'], 'processing' => $processing];
+    }
+
+    public static function backgroundAvailable(): bool
+    {
+        return filter_var(env('chatai.backgroundExtract', true), FILTER_VALIDATE_BOOL) && function_exists('proc_open') && self::phpCli() !== null;
+    }
+
+    /** Biner PHP CLI untuk menjalankan spark (di PHP-FPM, PHP_BINARY adalah php-fpm, bukan CLI). */
+    public static function phpCli(): ?string
+    {
+        if (in_array(PHP_SAPI, ['cli', 'cli-server'], true) && is_executable(PHP_BINARY)) {
+            return PHP_BINARY;
+        }
+        foreach ([PHP_BINDIR . '/php', '/data/data/com.termux/files/usr/bin/php', '/usr/bin/php', '/usr/local/bin/php'] as $bin) {
+            if (is_executable($bin)) {
+                return $bin;
+            }
+        }
+
+        return null;
+    }
+
+    /** Jalankan `spark chatai:extract <id>` terlepas dari request ini. */
+    private static function spawnWorker(string $publicId): bool
+    {
+        $php = self::phpCli();
+        if (! $php || ! preg_match('/^[a-f0-9]{32}$/', $publicId)) {
+            return false;
+        }
+        $cmd = 'cd ' . escapeshellarg(rtrim(ROOTPATH, '/')) . ' && nohup ' . escapeshellarg($php) . ' spark chatai:extract ' . $publicId . ' >/dev/null 2>&1 &';
+        $proc = @proc_open(['sh', '-c', $cmd], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        if (! is_resource($proc)) {
+            return false;
+        }
+
+        return proc_close($proc) === 0;
+    }
+
+    /**
+     * Kerjakan OCR lampiran berstatus pending (diklaim atomik agar tidak dikerjakan dua kali).
+     * $force: ambil alih juga yang "running" (pekerjanya diduga mati). @return bool apakah dikerjakan oleh pemanggil ini
+     */
+    public static function completeExtraction(string $publicId, bool $force = false): bool
+    {
+        $db = db_connect();
+        $q = $db->table('attachments')->where('public_id', $publicId)->whereIn('extract_status', $force ? ['pending', 'running'] : ['pending']);
+        $q->update(['extract_status' => 'running', 'extract_started_at' => Util::now()]);
+        if ($db->affectedRows() < 1) {
+            return false;
+        }
+        $row = $db->table('attachments')->where('public_id', $publicId)->get()->getRowArray();
+        Util::raiseMemory();
+        @set_time_limit(600);
+        $status = 'done';
+        try {
+            $path = UserStorage::path((int) $row['user_id'], 'attachments', $row['stored_name']);
+            [$text, $ocrUsed] = self::extract($path, $row['extension'], (bool) $row['extract_ocr']);
+            $text = $text !== '' ? $text : (string) $row['extracted_text'];
+        } catch (\Throwable $e) {
+            log_message('warning', '[attachment] OCR latar belakang gagal {id}: {err}', ['id' => $publicId, 'err' => $e->getMessage()]);
+            [$text, $ocrUsed, $status] = [(string) $row['extracted_text'], false, 'failed'];
+        }
+        $db->table('attachments')->where('id', $row['id'])->update([
+            'extracted_text' => $text !== '' ? mb_substr($text, 0, 2_000_000) : null, 'ocr_used' => $ocrUsed ? 1 : 0, 'extract_status' => $status,
         ]);
 
-        return ['id' => $publicId, 'name' => $original, 'size' => $size, 'kind' => $kind, 'text_extracted' => $text !== '', 'ocr' => $ocrUsed];
+        return true;
+    }
+
+    /**
+     * Tunggu OCR latar belakang lampiran yang akan dikirim ke AI. Yang belum diambil pekerja dikerjakan langsung; pekerja
+     * yang macet (>5 menit) diambil alih. @return array baris lampiran terbaru (urutan sama)
+     */
+    public static function awaitExtraction(array $attachments, ?callable $emit = null, int $timeout = 300): array
+    {
+        $ids = array_column(array_filter($attachments, static fn ($a) => in_array($a['extract_status'] ?? 'done', ['pending', 'running'], true)), 'public_id');
+        if (! $ids) {
+            return $attachments;
+        }
+        if ($emit) {
+            $emit('status', 'Membaca teks lampiran (OCR)…');
+        }
+        @set_time_limit(0);
+        $db = db_connect();
+        $deadline = microtime(true) + $timeout;
+        $grace = microtime(true) + 3; // beri pekerja sedikit waktu untuk mengklaim
+        while (true) {
+            $rows = $db->table('attachments')->select('public_id, extract_status, extract_started_at')->whereIn('public_id', $ids)->get()->getResultArray();
+            $open = array_filter($rows, static fn ($r) => in_array($r['extract_status'], ['pending', 'running'], true));
+            if (! $open) {
+                break;
+            }
+            foreach ($open as $r) {
+                $stale = $r['extract_status'] === 'running' && strtotime($r['extract_started_at'] . ' UTC') < time() - 300;
+                $waitedLong = strtotime($r['extract_started_at'] . ' UTC') < time() - 5; // pekerja seharusnya sudah mengklaim
+                if (($r['extract_status'] === 'pending' && (microtime(true) > $grace || $waitedLong)) || $stale || microtime(true) > $deadline) {
+                    self::completeExtraction($r['public_id'], $stale || microtime(true) > $deadline);
+                }
+            }
+            if (microtime(true) > $deadline + 600) {
+                break;
+            }
+            usleep(400_000);
+        }
+        $fresh = [];
+        foreach ($db->table('attachments')->whereIn('public_id', array_column($attachments, 'public_id'))->get()->getResultArray() as $r) {
+            $fresh[$r['public_id']] = $r;
+        }
+
+        return array_map(static fn ($a) => $fresh[$a['public_id']] ?? $a, $attachments);
+    }
+
+    /** Cron: selesaikan OCR yang tertinggal (pekerja gagal start atau mati). @return int jumlah dikerjakan */
+    public static function reconcileStale(int $limit = 3): int
+    {
+        $db = db_connect();
+        $rows = $db->table('attachments')->select('public_id, extract_status')
+            ->groupStart()->where('extract_status', 'pending')->where('extract_started_at <', gmdate('Y-m-d H:i:s', time() - 60))->groupEnd()
+            ->orGroupStart()->where('extract_status', 'running')->where('extract_started_at <', gmdate('Y-m-d H:i:s', time() - 600))->groupEnd()
+            ->orderBy('id')->limit($limit)->get()->getResultArray();
+        $n = 0;
+        foreach ($rows as $r) {
+            $n += self::completeExtraction($r['public_id'], $r['extract_status'] === 'running') ? 1 : 0;
+        }
+
+        return $n;
     }
 
     /**
@@ -239,11 +391,19 @@ final class AttachmentService
 
     /* ------------------------------------------------------------ extraction */
 
-    /** @return array{0:string,1:bool} [teks, apakah OCR dipakai] */
-    public static function extract(string $path, string $ext, bool $ocrAllowed): array
+    /**
+     * @param bool $deferOcr bila true, OCR tidak dijalankan; hasil ke-3 = true menandakan OCR perlu dikerjakan nanti
+     * @return array{0:string,1:bool,2:bool} [teks, apakah OCR dipakai, OCR ditunda]
+     */
+    public static function extract(string $path, string $ext, bool $ocrAllowed, bool $deferOcr = false): array
     {
+        $deferOcr = $deferOcr && $ocrAllowed && self::binary('tesseract') !== null;
         if (in_array($ext, self::IMAGE_EXT, true)) {
-            return $ocrAllowed ? [self::ocrImage($path, $ext), true] : ['', false];
+            if ($deferOcr) {
+                return ['', false, true];
+            }
+
+            return $ocrAllowed ? [self::ocrImage($path, $ext), true, false] : ['', false, false];
         }
         $text = match ($ext) {
             'pdf'  => self::pdfText($path),
@@ -256,13 +416,16 @@ final class AttachmentService
         };
         $text = trim($text);
         if ($ext === 'pdf' && mb_strlen(preg_replace('/\s+/u', '', $text) ?? '') < 40 && $ocrAllowed) {
+            if ($deferOcr && self::binary('pdftoppm')) {
+                return [$text, false, true];
+            }
             $ocr = self::ocrPdf($path);
             if ($ocr !== '') {
-                return [$ocr, true];
+                return [$ocr, true, false];
             }
         }
 
-        return [$text, false];
+        return [$text, false, false];
     }
 
     /** Lingkungan proses anak (Termux: pustaka sistem dari prefix Termux). @return array<string,string>|null */

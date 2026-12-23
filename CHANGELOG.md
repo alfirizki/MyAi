@@ -4,6 +4,17 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.26.0] - 2026-12-31
+
+**OCR lampiran di latar belakang: upload langsung selesai.**
+
+- Upload gambar dan PDF hasil scan tidak lagi menunggu OCR. File langsung siap (±0,05 detik), dan chip lampiran menampilkan "membaca teks (OCR)…" sampai OCR selesai. PDF berteks dan file Office tetap diekstrak langsung karena cepat.
+- Pesan boleh dikirim sebelum OCR selesai: server menunggu teksnya siap (status "Membaca teks lampiran (OCR)…"), sehingga AI tetap menerima isi lampiran.
+- Andal bila pekerja gagal: yang belum diambil pekerja dikerjakan langsung saat pesan dikirim, pekerja yang macet lebih dari 5 menit diambil alih, dan cron `chatai:reconcile` menyelesaikan yang tertinggal.
+- Endpoint baru `attachment_status`, perintah `php spark chatai:extract [id]`, migrasi `000026`.
+- `.env`: `chatai.backgroundExtract = false` untuk kembali ke OCR langsung.
+- Perbaikan tampilan: tombol hapus lampiran tidak lagi ikut berputar saat mengunggah.
+
 ## [1.25.5] - 2026-12-30
 
 **Upload gambar/PDF scan lebih cepat.**

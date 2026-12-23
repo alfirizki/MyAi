@@ -597,7 +597,8 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .file-chip .fc-text small { color: var(--text-3); font-size: 11.5px; }
 .file-chip.is-error { background: var(--danger-soft); border-color: transparent; }
 .file-chip.is-error small { color: var(--danger); }
-.file-chip.is-uploading .ui-icon:first-child { animation: spin 1s linear infinite; }
+.file-chip.is-uploading .fc-open > .ui-icon:first-child { animation: spin 1s linear infinite; }
+.file-chip.is-processing .fc-open > .ui-icon:first-child { animation: spin 1s linear infinite; color: var(--accent, currentColor); }
 .composer-foot { display: flex; justify-content: space-between; gap: 12px; padding: 8px 6px 0; font-size: 12px; color: var(--text-3); }
 .composer-status { font-size: 13px; padding: 8px 12px; border-radius: 10px; margin-bottom: 8px; display: flex; gap: 8px; align-items: flex-start; }
 .composer-status.error { background: var(--danger-soft); color: var(--danger); }

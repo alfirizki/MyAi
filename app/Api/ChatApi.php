@@ -240,6 +240,19 @@ class ChatApi extends BaseApi
         return ['attachments' => [AttachmentService::store($user, (int) $this->workspace()['id'], $files[0])]];
     }
 
+    /** Status OCR latar belakang lampiran milik pengguna (?ids=a,b). */
+    public function attachmentStatus(): array
+    {
+        $user = $this->user();
+        $ids = array_slice(array_filter(explode(',', (string) $this->request->getGet('ids')), static fn ($v) => (bool) preg_match('/^[a-f0-9]{32}$/', $v)), 0, 20);
+        if (! $ids) {
+            return ['attachments' => []];
+        }
+        $own = array_column($this->db->table('attachments')->select('public_id')->where('user_id', $user['id'])->whereIn('public_id', $ids)->get()->getResultArray(), 'public_id');
+
+        return ['attachments' => array_values(array_filter(array_map([AttachmentService::class, 'summary'], $own)))];
+    }
+
     public function documentDownload(): ResponseInterface
     {
         $user = $this->user();
@@ -559,6 +572,7 @@ class ChatApi extends BaseApi
         $userText = $text !== '' ? $text : 'Tolong analisis lampiran berikut.';
         $images = [];
         $budget = $cfg->attachmentTextLimit;
+        $attachments = AttachmentService::awaitExtraction($attachments, $emit); // OCR latar belakang yang belum selesai
         foreach ($attachments as $att) {
             $extracted = (string) ($att['extracted_text'] ?? '');
             $vision = $att['kind'] === 'image' && (int) $model['vision_enabled'] === 1;

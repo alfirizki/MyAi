@@ -22,14 +22,16 @@ class Reconcile extends BaseCommand
                 'details_json' => json_encode(['reconciled' => $n]), 'correlation_id' => Util::token(16), 'ip' => 'cli', 'created_at' => Util::now()]);
         }
         $hooks = ['sent' => 0, 'failed' => 0];
+        $ocr = 0;
         $ann = ['sent' => 0, 'done' => 0];
         try {
+            $ocr = \App\Libraries\AttachmentService::reconcileStale();
             $hooks = \App\Libraries\Webhooks::processQueue();
             $ann = \App\Libraries\Notify::emailBatch();
         } catch (\Throwable $e) {
             log_message('error', '[reconcile] {e}', ['e' => $e->getMessage()]);
         }
-        CLI::write(json_encode(['reconciled' => $n, 'webhooks' => $hooks, 'announcement_emails' => $ann, 'at' => gmdate('c')]));
+        CLI::write(json_encode(['reconciled' => $n, 'webhooks' => $hooks, 'announcement_emails' => $ann, 'ocr' => $ocr, 'at' => gmdate('c')]));
 
         return EXIT_SUCCESS;
     }
