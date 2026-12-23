@@ -4,6 +4,14 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.25.3] - 2026-12-30
+
+**Upload file error 500 di server memori kecil (Termux).**
+
+- Proses berat (upload & ekstraksi lampiran, pembuatan dokumen, verifikasi, uji restore) otomatis menaikkan `memory_limit` PHP ke 512M bila batas server lebih kecil (bawaan Termux 128M). Atur lewat `.env`: `chatai.heavyMemoryLimit = 512M`.
+- Ekstraksi Excel hanya memuat 2.000 baris × 100 kolom pertama, jadi sheet dengan area sangat luas tidak lagi menghabiskan memori.
+- Error fatal pada request API (kehabisan memori, batas waktu) kini dijawab dengan pesan jelas dan **kode referensi**, dan tercatat di log sebagai `[api-fatal]`. Sebelumnya hanya tampil "Terjadi kesalahan (HTTP 500)".
+
 ## [1.25.2] - 2026-12-30
 
 **Perbaikan untuk server dengan memori PHP 128 MB (mis. Termux/Android).**

@@ -37,6 +37,7 @@ final class AttachmentService
     public static function store(array $user, int $workspaceId, UploadedFile $file): array
     {
         [$original, $ext, $size] = self::precheck($file);
+        Util::raiseMemory(); // ekstraksi Excel/PDF/OCR bisa melewati 128 MB
 
         // Entitlement paket: jumlah & total byte lampiran bulan ini.
         Period::touch($workspaceId); // siklus Free dimulai pada pemakaian pertama
@@ -412,21 +413,31 @@ final class AttachmentService
             // tidak bisa diarahkan ke pembaca lain (ODS, Gnumeric, HTML, SpreadsheetML) yang tidak kita izinkan.
             $reader = SpreadsheetIO::createReader($ext === 'xls' ? 'Xls' : 'Xlsx');
             $reader->setReadDataOnly(true);
+            // Hanya 2.000 baris × 100 kolom pertama yang dimuat: sheet dengan area sangat luas (format/sel kosong
+            // sampai ribuan baris) tidak lagi menghabiskan memori PHP.
+            $reader->setReadFilter(new class () implements \PhpOffice\PhpSpreadsheet\Reader\IReadFilter {
+                public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
+                {
+                    return $row <= 2001 && \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($columnAddress) <= 100;
+                }
+            });
             $book = $reader->load($path);
             $out = [];
             foreach ($book->getWorksheetIterator() as $sheet) {
                 $out[] = '--- Sheet: ' . $sheet->getTitle() . ' ---';
-                $rows = 0;
-                foreach ($sheet->toArray(null, true, true, false) as $row) {
-                    if (++$rows > 2000) {
-                        $out[] = '… (dipotong)';
-                        break;
-                    }
+                $lastRow = min(2000, $sheet->getHighestDataRow());
+                $lastCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(min(100,
+                    \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestDataColumn())));
+                foreach ($sheet->rangeToArray('A1:' . $lastCol . $lastRow, null, true, true, false) as $row) {
                     $cells = array_map(static fn ($v) => $v === null ? '' : (string) $v, $row);
                     if (implode('', $cells) !== '') {
-                        $out[] = implode("\t", $cells);
+                        $out[] = rtrim(implode("\t", $cells), "\t");
                     }
                 }
+                if ($sheet->getHighestDataRow() > 2000) {
+                    $out[] = '… (dipotong)';
+                }
+                $sheet->disconnectCells();
             }
 
             return implode("\n", $out);

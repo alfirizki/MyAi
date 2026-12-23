@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-22T23:57:48Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-23T03:05:09Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -386,7 +386,8 @@ async function parseApiResponse(response) {
     setTimeout(() => renderRoute(), 0);
   }
   if (!response.ok) {
-    const error = Error(result.error || 'Terjadi kesalahan (HTTP ' + response.status + ').');
+    // `message`: format error bawaan framework (bila error lolos dari penangkap API).
+    const error = Error(result.error || (typeof result.message === 'string' && result.message) || 'Terjadi kesalahan (HTTP ' + response.status + ').');
     error.status = response.status;
     error.data = result;
     throw error;

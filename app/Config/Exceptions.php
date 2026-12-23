@@ -101,6 +101,11 @@ class Exceptions extends BaseConfig
      */
     public function handler(int $statusCode, Throwable $exception): ExceptionHandlerInterface
     {
+        // Request API (?action=…): jawab dengan format API biasa agar pesan error tampil di aplikasi.
+        if (! is_cli() && isset($_GET['action'])) {
+            return new \App\Libraries\ApiFatalHandler($this);
+        }
+
         return new ExceptionHandler($this);
     }
 }

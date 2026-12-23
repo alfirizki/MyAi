@@ -29,6 +29,7 @@ final class SelfTest
     public static function run(bool $callProvider = false, string $trigger = 'cli', ?int $actor = null): array
     {
         @set_time_limit(300);
+        Util::raiseMemory();
         $self = new self();
         $cfg = config(ChatAI::class);
         $tmp = WRITEPATH . 'cache/selftest-' . Util::token(6);

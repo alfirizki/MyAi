@@ -62,6 +62,29 @@ final class Util
         return [$month, Period::utc($start), Period::utc($start->modify('+1 month'))];
     }
 
+    /**
+     * Naikkan memory_limit untuk proses berat (ekstraksi lampiran, pembuatan dokumen, verifikasi, backup) bila batas
+     * saat ini lebih kecil. Banyak instalasi (mis. Termux) memakai bawaan 128 MB. Atur lewat `chatai.heavyMemoryLimit`.
+     */
+    public static function raiseMemory(): void
+    {
+        $target = (string) env('chatai.heavyMemoryLimit', '512M');
+        $bytes = static function (string $v): int {
+            $v = trim($v);
+            if ($v === '' || $v === '-1') {
+                return -1;
+            }
+            $n = (int) $v;
+
+            return match (strtolower(substr($v, -1))) { 'g' => $n << 30, 'm' => $n << 20, 'k' => $n << 10, default => $n };
+        };
+        $current = $bytes((string) ini_get('memory_limit'));
+        $want = $bytes($target);
+        if ($current !== -1 && ($want === -1 || $want > $current)) {
+            @ini_set('memory_limit', $target);
+        }
+    }
+
     /** Bulan berjalan menurut WIB ("YYYY-MM"). */
     public static function localMonth(?int $now = null): string
     {

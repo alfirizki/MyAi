@@ -223,6 +223,7 @@ final class Backup
     public static function restoreTest(?string $id = null, string $trigger = 'cli'): array
     {
         @set_time_limit(1200);
+        Util::raiseMemory();
         $backup = $id ? self::find($id) : (Ops::backups()[0] ?? null);
         if (! $backup) {
             throw new ApiException('Belum ada backup untuk diuji. Buat backup terlebih dahulu.', 409);
