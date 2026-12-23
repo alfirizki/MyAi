@@ -68,11 +68,51 @@ final class Research
         return $out;
     }
 
+    /**
+     * Seberapa butuh pertanyaan ini informasi terkini: 0 = tidak, 1 = lemah (kata waktu + bentuk pertanyaan),
+     * 2 = kuat (topik yang selalu berubah: harga, kurs, cuaca, jadwal, skor, berita, "siapa presiden sekarang", tahun berjalan…).
+     */
+    public static function freshness(string $text): int
+    {
+        $t = ' ' . mb_strtolower(preg_replace('/\s+/u', ' ', $text) ?? '') . ' ';
+        if (mb_strlen(trim($t)) < 6 || preg_match('/^\s*(apa kabar|halo|hai|hi|hello|selamat (pagi|siang|sore|malam))\b[\s!.?]*$/u', $t)) {
+            return 0;
+        }
+        $strong = '(?:harga|kurs|nilai tukar|cuaca|prakiraan|ramalan cuaca|jadwal|skor|klasemen|hasil pertandingan|hasil laga|live score|berita|kabar terbaru|headline|trending|viral|gempa|banjir|bencana|pemilu|pilkada|quick count|hasil pemilihan|siapa (?:presiden|wakil presiden|menteri|gubernur|bupati|wali ?kota|ketua|ceo|pemenang|juara|pelatih|kapolri|panglima)|juara|pemenang|rilis|peluncuran|versi terbaru|terkini|terbaru|terupdate|paling baru|baru saja|barusan|news|latest|price|weather|score|stock|saham|ihsg|bitcoin|kripto|crypto|inflasi|suku bunga|bi rate|ump|umr|lowongan|promo|diskon)';
+        $time = '(?:hari ini|sekarang|saat ini|kini|kemarin|semalam|tadi (?:pagi|siang|malam)|minggu ini|pekan ini|bulan ini|tahun ini|besok|lusa|minggu depan|bulan depan|tahun depan|today|now|currently|this (?:week|month|year)|yesterday|tonight|tomorrow|real ?time|live)';
+        $question = '(?:\?|\b(?:apa|apakah|siapa|berapa|kapan|dimana|di mana|bagaimana|gimana|mengapa|kenapa|ada|info|informasi|cek|cari|carikan|tolong|kasih tahu|beritahu|what|who|how much|when|where|is|are)\b)';
+        $year = (int) gmdate('Y');
+        $hasYear = (bool) preg_match('/\b(' . ($year - 1) . '|' . $year . '|' . ($year + 1) . ')\b/u', $t);
+        $strongHit = (bool) preg_match('/(?<!\p{L})' . $strong . '(?!\p{L})/u', $t);
+        $timeHit = (bool) preg_match('/(?<!\p{L})' . $time . '(?!\p{L})/u', $t);
+        $q = (bool) preg_match('/' . $question . '/u', $t);
+        // kata yang sendirinya berarti "terkini" tidak butuh kata waktu/tanya
+        $intrinsic = '(?:terkini|terbaru|terupdate|paling baru|baru saja|barusan|berita|kabar terbaru|headline|trending|viral|latest|news|live score|klasemen|skor|kurs|nilai tukar|cuaca|prakiraan|quick count|ihsg|update (?:harga|berita|skor|kasus|cuaca|kurs|jadwal|info))';
+        if (preg_match('/(?<!\p{L})' . $intrinsic . '(?!\p{L})/u', $t) || ($strongHit && ($timeHit || $q || $hasYear))) {
+            return 2;
+        }
+        if (($timeHit || $hasYear) && $q) {
+            return 1;
+        }
+
+        return 0;
+    }
+
+    /** Pertanyaan pengguna → kueri mesin pencari: buang kata perintah/basa-basi agar hasil lebih tepat. */
+    public static function query(string $text): string
+    {
+        $q = preg_replace('/\s+/u', ' ', $text) ?? '';
+        $q = preg_replace('/(?<!\p{L})(tolong|mohon|coba|dong|deh|ya|yaa|nih|sih|kak|min|bro|gan|please|pls|carikan|cariin|cari(?:kan)? (?:di|lewat) (?:internet|web|google)|cari|search|googling|kasih tahu|beritahu(?:kan)?|aku|saya|mau|ingin|pengen|tahu|info(?:rmasi)? tentang|jelaskan|tentang|dengan sumber|beserta sumber(?:nya)?|sertakan sumber(?:nya)?)(?!\p{L})/iu', ' ', $q) ?? $q;
+        $q = trim(preg_replace('/\s+/u', ' ', preg_replace('/[?!.]+/u', ' ', $q) ?? $q) ?? $q);
+
+        return mb_substr(mb_strlen($q) >= 3 ? $q : trim($text), 0, 300);
+    }
+
     /** @return list<array{title:string,url:string,snippet:string}> */
     public static function search(string $query): array
     {
         self::$lastProvider = null;
-        $query = mb_substr(trim(preg_replace('/\s+/', ' ', $query) ?? ''), 0, 300);
+        $query = self::query($query);
         $chain = self::chain();
         if ($query === '' || ! $chain) {
             return [];
@@ -130,13 +170,22 @@ final class Research
                 if ($engines !== '') {
                     $params['engines'] = $engines;
                 }
-                $headers = ['Accept: application/json'];
+                // Header seperti peramban: limiter/bot detection SearXNG menolak permintaan tanpa Accept-Language/Accept-Encoding.
+                $headers = ['Accept: application/json', 'Accept-Language: ' . ($country === 'id' ? 'id-ID,id;q=0.9,en;q=0.8' : 'en-US,en;q=0.9'), 'Accept-Encoding: gzip, deflate',
+                    'User-Agent: Mozilla/5.0 (compatible; ChatAI-Research/1.0; +self-hosted)'];
                 $auth = (string) Settings::get('research.searxng_auth');
                 if ($auth !== '' && str_contains($auth, ':')) {
                     $headers[] = 'Authorization: Basic ' . base64_encode($auth);
                 }
-                $json = self::json(SafeHttp::send('GET', rtrim((string) Settings::get('research.url'), '/') . '/search?' . http_build_query($params),
-                    $headers, null, 20, false, null, 'http.research'), 'SearXNG');
+                $base = rtrim((string) Settings::get('research.url'), '/');
+                $json = self::searxJson(SafeHttp::send('GET', $base . '/search?' . http_build_query($params), $headers, null, 20, false, null, 'http.research'));
+                // Engine yang dipaksa (mis. google) sering diblokir di IP server: coba lagi dengan engine bawaan instance.
+                if (empty($json['results']) && isset($params['engines'])) {
+                    $dead = array_map(static fn ($e) => is_array($e) ? (string) ($e[0] ?? '') : (string) $e, (array) ($json['unresponsive_engines'] ?? []));
+                    log_message('info', '[research] SearXNG kosong dengan engine {e} (tidak merespons: {d}); coba engine bawaan', ['e' => $params['engines'], 'd' => implode(', ', $dead)]);
+                    unset($params['engines']);
+                    $json = self::searxJson(SafeHttp::send('GET', $base . '/search?' . http_build_query($params), $headers, null, 20, false, null, 'http.research'));
+                }
                 foreach ($json['results'] ?? [] as $r) {
                     $items[] = [$r['title'] ?? '', $r['url'] ?? '', $r['content'] ?? ''];
                 }
@@ -235,6 +284,34 @@ final class Research
         return $key;
     }
 
+    /** Jawaban SearXNG dengan pesan galat yang menunjuk penyebab sebenarnya (bukan "API key"). */
+    private static function searxJson(array $res): array
+    {
+        $json = json_decode($res['body'], true);
+        $html = ! is_array($json) && preg_match('/<html|<!doctype/i', substr($res['body'], 0, 500));
+        $cloudflare = (bool) preg_match('/cloudflare|cf-ray|cf_chl|challenge-platform|just a moment/i', substr($res['body'], 0, 20000));
+        if ($res['status'] === 401) {
+            throw new ApiException('SearXNG meminta login (HTTP 401): isi "Login SearXNG" dengan user:sandi Basic Auth.', 502);
+        }
+        if ($cloudflare && ($res['status'] >= 400 || $html)) {
+            throw new ApiException('SearXNG diblokir Cloudflare (HTTP ' . $res['status'] . '): matikan Bot Fight/Under Attack untuk domain SearXNG, atau buat aturan WAF "Skip" untuk path /search.', 502);
+        }
+        if ($res['status'] === 403) {
+            throw new ApiException('SearXNG menolak format JSON (HTTP 403): di settings.yml tambahkan "json" pada search → formats (formats: [html, json]), lalu restart SearXNG.', 502);
+        }
+        if ($res['status'] === 429) {
+            throw new ApiException('SearXNG membatasi permintaan server ini (HTTP 429, limiter/bot detection): set "limiter: false" di settings.yml, atau masukkan IP server aplikasi ke pass_ip di limiter.toml.', 502);
+        }
+        if ($res['status'] >= 400) {
+            throw new ApiException('SearXNG gagal (HTTP ' . $res['status'] . ').', 502);
+        }
+        if (! is_array($json)) {
+            throw new ApiException('SearXNG tidak mengembalikan JSON' . ($html ? ' (yang diterima halaman HTML: cek URL, login, atau format JSON di settings.yml)' : '') . '.', 502);
+        }
+
+        return $json;
+    }
+
     private static function json(array $res, string $name): array
     {
         $json = json_decode($res['body'], true);
@@ -261,6 +338,7 @@ final class Research
             $lines[] = '[' . ($i + 1) . '] ' . $s['title'] . "\nURL: " . $s['url'] . "\n" . $s['snippet'];
         }
 
-        return "Hasil pencarian web (" . gmdate('Y-m-d') . "):\n\n" . implode("\n\n", $lines);
+        return 'Hasil pencarian web (diambil ' . \App\Libraries\Period::wib(\App\Libraries\Util::now()) . '). Untuk fakta terkini, utamakan sumber ini dibanding pengetahuan bawaan model, '
+            . "sebutkan sumbernya dengan [n], dan katakan terus terang bila sumber tidak memuat jawabannya:\n\n" . implode("\n\n", $lines);
     }
 }

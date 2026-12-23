@@ -94,12 +94,34 @@ final class ResearchTest extends DbTestCase
         parse_str((string) parse_url($this->calls[0]['url'], PHP_URL_QUERY), $q);
         $this->assertSame('google,bing,duckduckgo', $q['engines']);
         $this->assertSame('json', $q['format']);
-        $this->assertSame(['Accept: application/json'], $this->calls[0]['headers'], 'tanpa login: tanpa header Authorization');
+        $this->assertContains('Accept: application/json', $this->calls[0]['headers']);
+        $this->assertNotEmpty(preg_grep('/^Accept-Language: id-ID/', $this->calls[0]['headers']), 'header seperti peramban agar lolos limiter SearXNG');
+        $this->assertEmpty(preg_grep('/^Authorization:/', $this->calls[0]['headers']), 'tanpa login: tanpa header Authorization');
 
         Settings::set('research.searxng_auth', 'chatai:sandi-rahasia');
         Settings::flush();
         Research::search('kurs dollar');
         $this->assertContains('Authorization: Basic ' . base64_encode('chatai:sandi-rahasia'), $this->calls[1]['headers']);
+    }
+
+    /** 1.29.1: engine yang dipaksa kosong (mis. google diblokir di IP server) → ulangi dengan engine bawaan instance. */
+    public function testSearxngRetriesWithDefaultEngines(): void
+    {
+        $this->use('searxng', 'none', ['research.url' => 'https://cari.example', 'research.searxng_engines' => 'google,bing']);
+        $n = 0;
+        SafeHttp::$fake = function (string $method, string $url) use (&$n): array {
+            $this->calls[] = ['url' => $url];
+            $n++;
+
+            return ['status' => 200, 'body' => json_encode($n === 1
+                ? ['results' => [], 'unresponsive_engines' => [['google', 'CAPTCHA'], ['bing', 'timeout']]]
+                : ['results' => [['title' => 'Baru', 'url' => 'https://b.example/1', 'content' => 'isi']]])];
+        };
+        $out = Research::search('harga emas hari ini');
+        $this->assertCount(1, $out);
+        $this->assertCount(2, $this->calls);
+        parse_str((string) parse_url($this->calls[1]['url'], PHP_URL_QUERY), $q);
+        $this->assertArrayNotHasKey('engines', $q);
     }
 
     public function testWikipediaBuildsArticleLinks(): void

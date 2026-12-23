@@ -78,7 +78,9 @@ final class SafeHttp
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST  => $method,
-            CURLOPT_HTTPHEADER     => array_merge($headers, ['X-Request-Id: ' . Util::correlationId()]),
+            CURLOPT_HTTPHEADER     => array_merge(array_values(array_filter($headers, static fn ($h) => stripos($h, 'Accept-Encoding:') !== 0)), ['X-Request-Id: ' . Util::correlationId()]),
+            // "Accept-Encoding" diminta: biarkan curl mengirim & membuka gzip/deflate sendiri.
+            CURLOPT_ENCODING       => array_filter($headers, static fn ($h) => stripos($h, 'Accept-Encoding:') === 0) ? '' : null,
             CURLOPT_RESOLVE        => [$host . ':' . $port . ':' . (str_contains($ip, ':') ? '[' . $ip . ']' : $ip)],
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS | ($allowPrivate ? CURLPROTO_HTTP : 0),

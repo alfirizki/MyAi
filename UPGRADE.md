@@ -59,6 +59,8 @@ Catatan versi 1.13.0: jalankan `php spark migrate --all` (migrasi `000018`). Unt
 
 Catatan versi 1.14.0: jalankan `php spark migrate --all` (migrasi `000019`). Halaman `/syarat`, `/privasi`, `/refund`, dan `/status` langsung aktif; tinjau teks legalnya. Model embedding/gambar dari provider perlu diubah jenisnya di **Dashboard → Model** dan dicentang **Dapat dipilih** agar muncul di API. Opsional: Turnstile, referral, dan PPN di Pengaturan sistem (README → *Layanan pelanggan*). Bila memakai Cloudflare Turnstile, CSP otomatis mengizinkan `challenges.cloudflare.com`.
 
+Catatan versi 1.30.0: tanpa migrasi. Pertanyaan yang butuh info terkini otomatis memakai pencarian web. Bila memakai SearXNG, pastikan format JSON aktif. Lihat bagian "Pemecahan masalah" di `docs/SEARXNG.md`.
+
 Catatan versi 1.29.0: tanpa migrasi. Pengguna bisa meminta perpaduan warna dokumen langsung di pesannya, misalnya "pakai warna biru dongker dan kuning" atau kode hex brand.
 
 Catatan versi 1.28.0: tanpa migrasi. Warna dan gaya tampilan PPT kini dipilih otomatis sesuai topik. Bisa diatur manual dengan baris `Tema:` dan `Gaya:`.

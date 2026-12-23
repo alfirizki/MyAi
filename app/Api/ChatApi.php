@@ -462,11 +462,13 @@ class ChatApi extends BaseApi
         // Skill & format otomatis dari isi pesan (formulir tidak lagi menampilkan pilihan skill/format).
         $autoSkill = false;
         $researchBlocked = null;
+        $web = false;
         if (! $skill && ! array_key_exists('skill', $this->input) && ! ($reuse && ! $editId)) {
             $routed = \App\Libraries\SkillRouter::route($text, (bool) $attachments, $wsId);
             $skill = $routed['skill'];
             $autoSkill = $skill !== null;
             $researchBlocked = $routed['research_blocked'] ?? null;
+            $web = (bool) ($routed['web'] ?? false);
             if (! array_key_exists('document_format', $this->input) || $this->input['document_format'] === '') {
                 $format = $routed['format'];
             }
@@ -519,6 +521,7 @@ class ChatApi extends BaseApi
         $ctx = compact('user', 'text', 'format', 'skill', 'capability', 'ids', 'attachments', 'conv', 'wsId', 'model', 'fallbacks', 'reuse', 'project');
         $ctx['editText'] = $editId ? $text : null;
         $ctx['autoSkill'] = $autoSkill;
+        $ctx['web'] = $web;   // skill lain + pertanyaan butuh info terkini → tambahkan hasil web
         $ctx['sources'] = [];
         if ($researchBlocked !== null) {
             $ctx['research_error'] = $researchBlocked;
@@ -590,7 +593,7 @@ class ChatApi extends BaseApi
                 $userText .= "\n\n--- Lampiran: " . $att['original_name'] . " (teks tidak dapat diekstrak) ---";
             }
         }
-        if ($capability === 'research') {
+        if ($capability === 'research' || ! empty($ctx['web'])) {
             RateLimiter::hit('research', (string) $user['id']);
             if ($emit) {
                 $emit('status', 'Mencari sumber web…');

@@ -4,6 +4,23 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.30.0] - 2027-01-04
+
+**Chat memakai pencarian web untuk informasi terkini, dan SearXNG lebih andal.**
+
+- **Pencarian web otomatis untuk pertanyaan terkini:**
+  - Sebelumnya pencarian hanya berjalan untuk kata kunci skill Riset ("cari di internet", "berita terbaru", dan sejenisnya). Pertanyaan seperti "harga emas hari ini" atau "siapa juara liga tadi malam" dijawab dari pengetahuan bawaan model.
+  - Kini pertanyaan tentang harga, kurs, cuaca, jadwal, skor, berita, "siapa … sekarang", "hari ini", "terbaru", dan tahun berjalan otomatis memakai pencarian web.
+  - Saat skill lain aktif (mis. PPT atau Word), hasil web ditambahkan sebagai konteks bila pertanyaannya jelas butuh data terkini.
+  - Obrolan biasa tidak memicu pencarian.
+- **Kueri pencarian lebih bersih:** kata perintah dan basa-basi dibuang ("tolong carikan … dong?" → "harga emas hari ini").
+- **AI diarahkan mengutamakan hasil web:** untuk fakta terkini, hasil web didahulukan dibanding pengetahuan bawaan model, lengkap dengan waktu pengambilan (WIB) dan sitasi [n].
+- **SearXNG lebih andal:**
+  - Permintaan dikirim dengan header seperti peramban (Accept-Language, Accept-Encoding gzip, User-Agent), agar lolos limiter/bot detection SearXNG.
+  - Bila engine yang dipilih (mis. Google) kosong karena IP server diblokir, aplikasi otomatis mencoba lagi dengan engine bawaan instance.
+- **Pesan galat SearXNG menunjuk penyebab sebenarnya** (sebelumnya "menolak API key"): format JSON belum aktif (403), limiter (429), diblokir Cloudflare, perlu login (401), atau yang diterima halaman HTML.
+- `docs/SEARXNG.md`: bagian baru "Pemecahan masalah".
+
 ## [1.29.0] - 2027-01-03
 
 **Perpaduan warna sesuai permintaan pengguna (PPT, Word, Excel).**

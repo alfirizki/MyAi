@@ -229,6 +229,13 @@ def main():
     code, j = U.call('chat', {'text': 'Buatkan laporan singkat ' + RUN, 'document_format': 'docx'})
     check(code == 200 and (j.get('document') or {}).get('name', '').endswith('.docx'), 'chat menghasilkan DOCX', j.get('document'))
 
+    # 1.29.1: pertanyaan info terkini diarahkan ke pencarian web walau tanpa kata kunci riset
+    # (di lingkungan uji mesin pencari belum diatur, jadi jawabannya memuat catatan pencarian web)
+    code, j = U.call('chat', {'text': 'berapa harga emas hari ini? ' + RUN})
+    check(code == 200 and bool(j.get('research_error')), 'pertanyaan info terkini memicu pencarian web', (code, j.get('research_error'), j.get('skill')))
+    code, j = U.call('chat', {'text': 'jelaskan proses fotosintesis secara singkat ' + RUN})
+    check(code == 200 and not j.get('research_error') and not j.get('sources'), 'pertanyaan biasa tidak memicu pencarian web', (code, j.get('research_error')))
+
     # 1.29: perpaduan warna dari pesan pengguna dipakai di PPTX
     code, j = U.call('chat', {'text': 'Buatkan presentasi singkat pakai warna #0F4C81 dan #F2A900 ' + RUN, 'document_format': 'pptx'})
     conv_ppt = j.get('uuid') or (j.get('conversation') or {}).get('uuid')

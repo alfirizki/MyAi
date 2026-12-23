@@ -142,3 +142,27 @@ Klik **Simpan**, lalu **Uji pencarian** dengan mesin "SearXNG".
   ```
 
 - **Alternatif tanpa membuka port 80/443** (mis. server di rumah tanpa IP publik): pakai Cloudflare Tunnel (`cloudflared tunnel run --url http://127.0.0.1:8888 …`), lalu batasi aksesnya dengan WAF rule Cloudflare yang hanya mengizinkan IP server aplikasi.
+
+## Pemecahan masalah: SearXNG jalan di browser, tapi chat tidak memakai hasilnya
+
+1. **Uji dari aplikasi dulu.** Buka **Pengaturan sistem → Riset**, klik **Uji pencarian** dengan mesin "SearXNG". Pesan galatnya menyebut penyebab dan cara memperbaikinya.
+2. **Cek dari server aplikasi**, bukan dari HP atau laptop Anda. Browser membuka halaman HTML, sedangkan aplikasi meminta JSON:
+
+   ```bash
+   curl -s -o /dev/null -w "%{http_code}\n" -H "Accept-Language: id-ID" "https://cari.domain-anda/search?q=tes&format=json"
+   ```
+
+   | Hasil | Penyebab | Perbaikan |
+   |---|---|---|
+   | `403` | Format JSON belum aktif | Di `settings.yml`, isi `search: formats: [html, json]`, lalu restart SearXNG |
+   | `429` | Limiter/bot detection menolak server | Isi `server: limiter: false`, atau masukkan IP server aplikasi ke `pass_ip` di `limiter.toml` |
+   | `403`/`503` + halaman "Just a moment" | Cloudflare memblokir permintaan server | Matikan Bot Fight Mode/Under Attack untuk domain SearXNG, atau buat aturan WAF **Skip** untuk path `/search` |
+   | `401` | Basic Auth aktif | Isi **Login SearXNG** dengan `user:sandi` |
+   | `200`, tapi `"results": []` | Engine yang dipilih diblokir di IP server | Kosongkan kolom **Engine SearXNG** agar memakai engine bawaan instance. Sejak 1.30.0 aplikasi otomatis mencoba lagi dengan engine bawaan |
+
+3. **Kapan chat mencari di web?** Sejak 1.30.0, pencarian berjalan otomatis untuk:
+   - pertanyaan yang butuh info terkini, misalnya harga, kurs, cuaca, jadwal, skor, berita, "siapa … sekarang", dan kata "hari ini", "terbaru", atau tahun berjalan;
+   - kata kunci skill Riset, misalnya "cari di internet" atau "dengan sumber".
+
+   Pertanyaan biasa ("jelaskan fotosintesis") dijawab tanpa pencarian.
+4. **Kuota paket:** pencarian web memakai kuota skill Riset (Free 20 kali/bulan). Bila habis, jawaban memuat catatan "Kuota riset web paket Anda bulan ini sudah habis".

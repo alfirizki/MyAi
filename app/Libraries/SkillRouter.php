@@ -117,6 +117,26 @@ final class SkillRouter
                 }
             }
         }
+        // Pertanyaan yang butuh informasi terkini ("harga emas hari ini", "siapa juara liga tadi malam") memakai pencarian web
+        // walau tanpa kata kunci riset. Bila skill lain terpilih (mis. PPT), hasil web ditambahkan sebagai konteks (kuat saja).
+        $fresh = Research::freshness($text);
+        $web = false;
+        $reason = null;
+        if ($fresh > 0 && ($research = Skills::find('research')) !== null) {
+            $wantSkill = ! $best && ($fresh === 2 || ! $hasAttachments);
+            $wantWeb = $best && $best['capability'] !== 'research' && $best['capability'] !== 'image' && $fresh === 2;
+            if ($wantSkill || $wantWeb) {
+                if (self::usable($research, $workspaceId)) {
+                    if ($wantSkill) {
+                        [$best, $reason] = [$research, 'info terkini'];
+                    } else {
+                        $web = true;
+                    }
+                } else {
+                    $researchBlocked = Research::configured() ? 'Kuota riset web paket Anda bulan ini sudah habis.' : 'Mesin pencari belum diatur admin.';
+                }
+            }
+        }
         if (! $best && $hasAttachments) {
             $file = Skills::find('file');
             $best = $file && self::usable($file, $workspaceId) ? $file : null;
@@ -146,7 +166,7 @@ final class SkillRouter
             }
         }
 
-        return ['skill' => $best, 'format' => $format, 'reason' => $best ? 'skor ' . $bestScore : 'tanpa skill',
+        return ['skill' => $best, 'format' => $format, 'reason' => $reason ?? ($best ? 'skor ' . $bestScore : 'tanpa skill'), 'web' => $web,
             // Pesan meminta pencarian web, tetapi riset tidak bisa dipakai: tampilkan catatan di jawaban.
             'research_blocked' => $best === null || $best['capability'] !== 'research' ? $researchBlocked : null];
     }
