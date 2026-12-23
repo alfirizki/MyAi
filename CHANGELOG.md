@@ -4,6 +4,23 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.31.0] - 2027-01-07
+
+**Pencarian web lebih pintar, dan Pengaturan sistem memakai tab.**
+
+### Pencarian web
+- **Kata kunci disusun AI dari percakapan.** Pertanyaan lanjutan seperti "berapa umurnya?" dilengkapi dengan nama orang yang dibahas sebelumnya. Kondisi terkini diberi tahun berjalan, dan pertanyaan majemuk dipecah menjadi 1–3 kueri. Bila AI gagal atau fitur dimatikan, aplikasi memakai kata kunci biasa. Memakai ±300 token model chat per pencarian.
+- **Beberapa kueri digabung dan diurutkan:** relevansi dengan pertanyaan, muncul di lebih dari satu kueri, situs tepercaya (go.id, ac.id, Wikipedia, media nasional), dan kebaruan (untuk pertanyaan terkini, sumber 7 hari terakhir didahulukan).
+- **Isi halaman teratas dibaca** (bawaan 3 halaman). Paragraf yang paling relevan dikirim ke AI, jadi jawaban tidak hanya berdasar cuplikan pendek. Unduhan dibatasi 600 KB per halaman dan total ±14 detik agar aman di server kecil; PDF dan berkas lain dilewati.
+- Hasil pencarian yang sama disimpan sementara selama 10 menit.
+- Di bawah daftar sumber kini tampil kata kunci yang dipakai ("Dicari: …") dan tanggal sumber bila ada.
+- Pengaturan baru di tab **AI & Riset web**: "Kueri pencarian disusun AI" dan "Jumlah halaman teratas yang dibaca isinya" (0–5).
+
+### Pengaturan sistem
+- **Tab:** Umum, AI & Riset web, Pembayaran, Login & keamanan, Email & notifikasi, Layanan API, Sistem & backup. Tab terakhir diingat selama sesi browser.
+- **Kolom pencarian** lintas tab (mis. "SMTP", "QRIS", "Telegram"): menampilkan bagian yang cocok, nama tabnya, dan menyorot kolom yang cocok.
+- Tombol lompat ke tiap bagian di dalam tab, penanda status (titik hijau) pada tab, dan tanda **Belum disimpan** pada bagian yang isiannya diubah.
+
 ## [1.30.2] - 2027-01-06
 
 **SearXNG memakai engine yang sama dengan saat dibuka di browser.**

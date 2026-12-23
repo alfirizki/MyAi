@@ -128,6 +128,7 @@ class ChatApi extends BaseApi
             $m['id'] = (int) $m['id'];
             $meta = $m['meta_json'] ? json_decode($m['meta_json'], true) : null;
             $m['sources'] = $meta['sources'] ?? [];
+            $m['queries'] = $meta['queries'] ?? [];
             $m['stopped'] = ! empty($meta['stopped']);
             $m['research_error'] = self::researchNote($meta['research_error'] ?? null, $user);
             $m['feedback'] = $m['feedback'] === null ? 0 : (int) $m['feedback'];
@@ -599,7 +600,25 @@ class ChatApi extends BaseApi
                 $emit('status', 'Mencari sumber web…');
             }
             try {
-                $ctx['sources'] = Research::search($text !== '' ? $text : ($attachments[0]['original_name'] ?? ''));
+                $question = $text !== '' ? $text : ($attachments[0]['original_name'] ?? '');
+                // 1) AI menyusun kueri dari percakapan, 2) cari semua kueri & urutkan, 3) baca isi halaman teratas.
+                if ($emit && Settings::get('research.smart_query')) {
+                    $emit('status', 'Menyusun kata kunci pencarian…');
+                }
+                $history = array_values(array_filter($messages, static fn ($m) => $m['role'] !== 'system'));
+                $planner = static fn (array $msgs): string => ProviderClient::chat(self::providerOf($model), $model['upstream'], $msgs, 160, 15)['content'];
+                $queries = Research::plan($question, $history, $planner);
+                $ctx['research_queries'] = $queries;
+                if ($emit) {
+                    $emit('status', 'Mencari: ' . implode(' · ', $queries));
+                }
+                $ctx['sources'] = Research::searchMany($question, $queries);
+                if ($ctx['sources'] && (int) Settings::get('research.read_pages') > 0) {
+                    if ($emit) {
+                        $emit('status', 'Membaca isi halaman sumber…');
+                    }
+                    $ctx['extracts'] = Research::readPages($ctx['sources'], $question . ' ' . implode(' ', $queries));
+                }
             } catch (\Throwable $e) {
                 log_message('warning', '[research] {e}', ['e' => $e->getMessage()]);
                 $ctx['research_error'] = $e->getMessage();
@@ -607,7 +626,7 @@ class ChatApi extends BaseApi
             if (! $ctx['sources'] && ! isset($ctx['research_error'])) {
                 $ctx['research_error'] = Research::configured() ? 'Tidak ada hasil pencarian web untuk pertanyaan ini.' : 'Mesin pencari belum diatur admin.';
             }
-            $userText = ($ctx['sources'] ? Research::context($ctx['sources']) . "\n\n---\nPertanyaan: " : "(Pencarian web tidak tersedia saat ini.)\n\nPertanyaan: ") . $userText;
+            $userText = ($ctx['sources'] ? Research::context($ctx['sources'], $ctx['extracts'] ?? []) . "\n\n---\nPertanyaan: " : "(Pencarian web tidak tersedia saat ini.)\n\nPertanyaan: ") . $userText;
         }
         $messages[] = ['role' => 'user', 'content' => $images ? array_merge([['type' => 'text', 'text' => $userText]], $images) : $userText];
 
@@ -669,7 +688,7 @@ class ChatApi extends BaseApi
                 $result = ['content' => "Gambar dibuat.\n\n" . ($img['revised_prompt'] ? '_Prompt: ' . $img['revised_prompt'] . '_' : '_Prompt: ' . $text . '_'), 'usage' => null, 'image' => $img];
             } else {
                 if ($emit && $ctx['sources']) {
-                    $emit('sources', ['sources' => $ctx['sources']]);
+                    $emit('sources', ['sources' => $ctx['sources'], 'queries' => $ctx['research_queries'] ?? []]);
                 }
                 // Model utama lalu cadangan (failover hanya bila belum ada teks yang terkirim).
                 $hasImages = false;
@@ -790,7 +809,7 @@ class ChatApi extends BaseApi
                 $content = '_Dokumen ' . strtoupper($format) . " gagal dibuat; berikut isinya sebagai teks._\n\n" . $answer;
             }
         }
-        $meta = $ctx['sources'] ? ['sources' => $ctx['sources']] : (isset($ctx['research_error']) ? ['research_error' => $ctx['research_error']] : []);
+        $meta = $ctx['sources'] ? ['sources' => $ctx['sources'], 'queries' => $ctx['research_queries'] ?? []] : (isset($ctx['research_error']) ? ['research_error' => $ctx['research_error']] : []);
         if ($stopped) {
             $meta['stopped'] = true;
         }
@@ -813,7 +832,7 @@ class ChatApi extends BaseApi
         $fresh = $this->db->table('users')->where('id', $user['id'])->get()->getRowArray();
 
         return ['id' => (int) $conv['id'], 'uuid' => $conv['uuid'], 'message_id' => $assistantId, 'answer' => $content, 'document' => $document,
-            'skill' => $skill['code'] ?? null, 'sources' => $ctx['sources'], 'research_error' => self::researchNote($ctx['research_error'] ?? null, $user), 'quota' => Quota::status($fresh, $wsId), 'stopped' => $stopped,
+            'skill' => $skill['code'] ?? null, 'sources' => $ctx['sources'], 'queries' => $ctx['research_queries'] ?? [], 'research_error' => self::researchNote($ctx['research_error'] ?? null, $user), 'quota' => Quota::status($fresh, $wsId), 'stopped' => $stopped,
             'model' => $model['name'], 'user_message_id' => $userMessageId, 'created_at' => Util::now()];
     }
 

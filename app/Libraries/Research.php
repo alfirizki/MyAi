@@ -124,7 +124,7 @@ final class Research
     /** Kata inti kueri (tanpa tahun & kata umum) untuk menyaring hasil yang tidak nyambung. */
     public static function keywords(string $query): array
     {
-        $stop = ['hari', 'ini', 'itu', 'yang', 'dan', 'atau', 'di', 'ke', 'dari', 'untuk', 'pada', 'dengan', 'terbaru', 'terkini', 'update', 'berita', 'kabar', 'info', 'informasi', 'data', 'tahun', 'bulan', 'minggu', 'the', 'and', 'for', 'of', 'in'];
+        $stop = ['siapa', 'siapakah', 'apa', 'apakah', 'berapa', 'kapan', 'dimana', 'mana', 'bagaimana', 'gimana', 'mengapa', 'kenapa', 'nama', 'sekarang', 'saat', 'kini', 'adalah', 'tolong', 'dong', 'hari', 'ini', 'itu', 'yang', 'dan', 'atau', 'di', 'ke', 'dari', 'untuk', 'pada', 'dengan', 'terbaru', 'terkini', 'update', 'berita', 'kabar', 'info', 'informasi', 'data', 'tahun', 'bulan', 'minggu', 'the', 'and', 'for', 'of', 'in'];
         $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($query), -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
         return array_values(array_unique(array_filter($words, static fn ($w) => mb_strlen($w) >= 3 && ! preg_match('/^\d+$/', $w) && ! in_array($w, $stop, true))));
@@ -160,6 +160,12 @@ final class Research
             return [];
         }
         $max = max(1, min(10, (int) Settings::get('research.max_results')));
+        $cacheKey = 'research_' . md5(implode(',', $chain) . '|' . Settings::get('research.searxng_engines') . '|' . $max . '|' . mb_strtolower($query));
+        if (ENVIRONMENT !== 'testing' && is_array($hit = cache($cacheKey))) {
+            self::$lastProvider = $hit['p'];
+
+            return $hit['r'];
+        }
         $error = null;
         // Wikipedia gratis jadi cadangan terakhir bila semua mesin tidak memberi hasil yang nyambung.
         $implicit = ! in_array('wikipedia', $chain, true);
@@ -183,6 +189,9 @@ final class Research
             }
             if ($out) {
                 self::$lastProvider = $provider;
+                if (ENVIRONMENT !== 'testing') {
+                    cache()->save($cacheKey, ['p' => $provider, 'r' => $out], 600); // pertanyaan sama dalam 10 menit tidak mencari ulang
+                }
 
                 return $out;
             }
@@ -242,7 +251,7 @@ final class Research
                     $json = self::searxJson(SafeHttp::send('GET', $base . '/search?' . http_build_query($params), $headers, null, 20, false, null, 'http.research'));
                 }
                 foreach ($json['results'] ?? [] as $r) {
-                    $items[] = [$r['title'] ?? '', $r['url'] ?? '', $r['content'] ?? ''];
+                    $items[] = [$r['title'] ?? '', $r['url'] ?? '', $r['content'] ?? '', $r['publishedDate'] ?? ''];
                 }
                 break;
 
@@ -266,7 +275,7 @@ final class Research
                     $items[] = [$box['title'] ?? '', $box['link'], $box['answer'] ?? ($box['snippet'] ?? '')];
                 }
                 foreach ($json['organic'] ?? [] as $r) {
-                    $items[] = [$r['title'] ?? '', $r['link'] ?? '', $r['snippet'] ?? ''];
+                    $items[] = [$r['title'] ?? '', $r['link'] ?? '', $r['snippet'] ?? '', $r['date'] ?? ''];
                 }
                 break;
 
@@ -305,7 +314,7 @@ final class Research
                 break;
         }
 
-        return array_map(static fn ($i) => ['title' => (string) $i[0], 'url' => (string) $i[1], 'snippet' => (string) $i[2]], $items);
+        return array_map(static fn ($i) => ['title' => (string) $i[0], 'url' => (string) $i[1], 'snippet' => (string) $i[2], 'date' => is_string($i[3] ?? null) ? $i[3] : ''], $items);
     }
 
     private static function normalize(array $items, int $max): array
@@ -320,6 +329,10 @@ final class Research
                 'url'     => mb_substr($it['url'], 0, 500),
                 'snippet' => mb_substr(trim(preg_replace('/\s+/', ' ', strip_tags($it['snippet'])) ?? ''), 0, 700),
             ];
+            $ts = ($it['date'] ?? '') !== '' ? strtotime((string) $it['date']) : false;
+            if ($ts && $ts > 946684800 && $ts < time() + 86400 * 2) {
+                $out[$it['url']]['date'] = gmdate('Y-m-d', $ts);
+            }
             if (count($out) >= $max) {
                 break;
             }
@@ -383,14 +396,268 @@ final class Research
         return $json;
     }
 
-    public static function context(array $sources): string
+    /**
+     * Kueri pencarian yang disusun AI dari percakapan: melengkapi rujukan ("umurnya" → nama orang dari pesan sebelumnya),
+     * menambah tahun untuk kondisi terkini, dan memecah pertanyaan majemuk. Gagal/nonaktif → kueri kata kunci biasa.
+     *
+     * @param list<array{role:string,content:mixed}> $history pesan sebelumnya (tanpa system)
+     * @param callable(array $messages):string|null $ask pemanggil model (null = tanpa AI)
+     * @return list<string>
+     */
+    public static function plan(string $text, array $history, ?callable $ask): array
+    {
+        $fallback = [self::query($text)];
+        if ($ask === null || ! Settings::get('research.smart_query') || trim($text) === '') {
+            return $fallback;
+        }
+        $ctx = [];
+        foreach (array_slice($history, -4) as $m) {
+            $c = is_string($m['content'] ?? null) ? $m['content'] : '';
+            // buang konteks hasil web lama agar prompt tetap kecil
+            $c = preg_replace('/^Hasil pencarian web.*?\n---\nPertanyaan: /su', '', $c) ?? $c;
+            if (trim($c) !== '') {
+                $ctx[] = ($m['role'] === 'assistant' ? 'Asisten: ' : 'Pengguna: ') . mb_substr(trim(preg_replace('/\s+/u', ' ', $c) ?? ''), 0, 400);
+            }
+        }
+        $today = Period::wib(Util::now(), false);
+        $messages = [
+            ['role' => 'system', 'content' => "Anda penyusun kueri mesin pencari. Hari ini: {$today}.\n"
+                . "Tulis 1 sampai 3 kueri pencarian web yang singkat (2–8 kata) untuk menemukan jawaban pertanyaan terakhir pengguna.\n"
+                . "- Lengkapi rujukan yang hilang dari percakapan (mis. \"umurnya\" → nama orangnya).\n"
+                . "- Untuk kondisi saat ini (jabatan, harga, jadwal, berita), sertakan tahun berjalan.\n"
+                . "- Pecah pertanyaan yang menanyakan beberapa hal menjadi kueri terpisah.\n"
+                . "- Pakai bahasa yang paling banyak sumbernya: Indonesia untuk topik Indonesia; topik global boleh satu kueri bahasa Inggris.\n"
+                . "- Tanpa kata tanya, tanpa tanda kutip, tanpa operator.\n"
+                . 'Balas HANYA JSON: {"queries":["kueri 1","kueri 2"]}'],
+            ['role' => 'user', 'content' => ($ctx ? "Percakapan sebelumnya:\n" . implode("\n", $ctx) . "\n\n" : '') . 'Pertanyaan terakhir: ' . mb_substr($text, 0, 600)],
+        ];
+        try {
+            $raw = $ask($messages);
+        } catch (\Throwable $e) {
+            log_message('info', '[research] penyusun kueri AI gagal: {e}', ['e' => $e->getMessage()]);
+
+            return $fallback;
+        }
+        $json = preg_match('/\{.*\}/su', (string) $raw, $m) ? json_decode($m[0], true) : null;
+        $out = [];
+        foreach ((array) ($json['queries'] ?? []) as $q) {
+            $q = is_string($q) ? trim(preg_replace('/[\x00-\x1f"]+/u', ' ', $q) ?? '') : '';
+            if (mb_strlen($q) >= 3 && mb_strlen($q) <= 120 && ! in_array(mb_strtolower($q), array_map('mb_strtolower', $out), true)) {
+                $out[] = $q;
+            }
+        }
+
+        return $out ? array_slice($out, 0, 3) : $fallback;
+    }
+
+    /**
+     * Pencarian beberapa kueri → gabung, buang duplikat, urutkan menurut relevansi, sumber tepercaya, dan kebaruan.
+     *
+     * @param list<string> $queries
+     * @return list<array{title:string,url:string,snippet:string}>
+     */
+    public static function searchMany(string $question, array $queries): array
+    {
+        $queries = array_values(array_unique(array_filter(array_map('trim', $queries))));
+        if (! $queries) {
+            return self::search($question);
+        }
+        $max = max(1, min(10, (int) Settings::get('research.max_results')));
+        $all = [];
+        $error = null;
+        $provider = null;
+        foreach (array_slice($queries, 0, 3) as $qi => $q) {
+            try {
+                foreach (self::search($q) as $pos => $it) {
+                    $provider ??= self::$lastProvider;
+                    if (! isset($all[$it['url']])) {
+                        $all[$it['url']] = $it + ['_hits' => 0, '_pos' => $pos + $qi * 0.5];
+                    }
+                    $all[$it['url']]['_hits']++;
+                }
+            } catch (\Throwable $e) {
+                $error ??= $e;
+            }
+        }
+        self::$lastProvider = $provider;
+        if (! $all) {
+            if ($error) {
+                throw $error instanceof ApiException ? $error : new ApiException('Mesin pencari gagal.', 502);
+            }
+
+            return [];
+        }
+        $ranked = self::rank(array_values($all), $question . ' ' . implode(' ', $queries), self::freshness($question) > 0);
+
+        return array_map(static fn ($r) => array_diff_key($r, ['_hits' => 1, '_pos' => 1, '_score' => 1]), array_slice($ranked, 0, $max));
+    }
+
+    /** Domain yang umumnya tepercaya untuk fakta/berita (bonus peringkat, bukan penyaring). */
+    private const TRUSTED = '/(\.go\.id|\.ac\.id|\.gov|\.edu|wikipedia\.org|kompas\.(com|id)|detik\.com|tempo\.co|antaranews\.com|cnnindonesia\.com|cnbcindonesia\.com|liputan6\.com|tribunnews\.com|kumparan\.com|katadata\.co\.id|bisnis\.com|kontan\.co\.id|republika\.co\.id|okezone\.com|idntimes\.com|bbc\.(com|co\.uk)|reuters\.com|apnews\.com|bloomberg\.com|theguardian\.com|nytimes\.com|cnn\.com|bi\.go\.id|bps\.go\.id|bmkg\.go\.id|logammulia\.com)$/i';
+
+    /** @return list<array> diurutkan dari skor tertinggi */
+    public static function rank(array $items, string $question, bool $fresh): array
+    {
+        $keys = self::keywords($question);
+        $now = time();
+        foreach ($items as &$it) {
+            $hay = mb_strtolower($it['title'] . ' ' . $it['snippet'] . ' ' . rawurldecode($it['url']));
+            $hit = 0;
+            foreach ($keys as $k) {
+                $hit += str_contains($hay, $k) ? 1 : 0;
+            }
+            $score = $keys ? 4 * $hit / count($keys) : 0;
+            $score += 1.2 * max(0, ($it['_hits'] ?? 1) - 1);                       // muncul di beberapa kueri
+            $score += max(0, 1.5 - 0.15 * ($it['_pos'] ?? 5));                       // urutan dari mesin pencari
+            $host = (string) parse_url($it['url'], PHP_URL_HOST);
+            $score += preg_match(self::TRUSTED, $host) ? 1.5 : 0;
+            if (! empty($it['date']) && ($ts = strtotime($it['date']))) {
+                $days = ($now - $ts) / 86400;
+                $score += $fresh ? ($days <= 7 ? 2 : ($days <= 31 ? 1 : ($days > 730 ? -1 : 0))) : 0;
+            }
+            $it['_score'] = round($score, 3);
+        }
+        unset($it);
+        usort($items, static fn ($a, $b) => $b['_score'] <=> $a['_score']);
+
+        return $items;
+    }
+
+    /**
+     * Baca isi beberapa halaman teratas dan ambil paragraf yang paling relevan, supaya AI tidak hanya mengandalkan
+     * cuplikan pendek mesin pencari. Dibatasi ukuran (600 KB/halaman) dan total waktu agar aman di server kecil.
+     *
+     * @return array<string,string> url → cuplikan isi
+     */
+    public static function readPages(array $sources, string $question, ?int $limit = null): array
+    {
+        $limit ??= max(0, min(5, (int) Settings::get('research.read_pages')));
+        if ($limit === 0 || ! $sources) {
+            return [];
+        }
+        $keys = self::keywords($question);
+        $deadline = microtime(true) + 14;
+        $out = [];
+        foreach (array_slice($sources, 0, $limit) as $s) {
+            $left = (int) floor($deadline - microtime(true));
+            if ($left < 2) {
+                break;
+            }
+            if (preg_match('#\.(pdf|docx?|xlsx?|pptx?|zip|jpe?g|png|gif|mp4|mp3)(\?|$)#i', $s['url'])) {
+                continue;
+            }
+            try {
+                $text = self::pageText(self::download($s['url'], min(7, $left)));
+            } catch (\Throwable $e) {
+                log_message('info', '[research] gagal membaca {u}: {e}', ['u' => $s['url'], 'e' => $e->getMessage()]);
+
+                continue;
+            }
+            if (($pick = self::bestParagraphs($text, $keys, 1400)) !== '') {
+                $out[$s['url']] = $pick;
+            }
+        }
+
+        return $out;
+    }
+
+    private static function download(string $url, int $timeout): string
+    {
+        $buf = '';
+        $limit = 600 * 1024;
+        $stop = new \RuntimeException('cukup');
+        try {
+            $res = SafeHttp::send('GET', $url, ['Accept: text/html,application/xhtml+xml', 'Accept-Language: id-ID,id;q=0.9,en;q=0.8', 'Accept-Encoding: gzip, deflate',
+                'User-Agent: Mozilla/5.0 (compatible; ChatAI-Research/1.0; +self-hosted)'], null, $timeout, false, static function (string $chunk) use (&$buf, $limit, $stop): void {
+                    $buf .= $chunk;
+                    if (strlen($buf) >= $limit) {
+                        throw $stop;
+                    }
+                }, 'http.research_page');
+        } catch (\RuntimeException $e) {
+            if ($e !== $stop) {
+                throw $e;
+            }
+
+            return $buf;
+        }
+        if ($res['status'] >= 300) {
+            throw new ApiException('HTTP ' . $res['status'], 502);
+        }
+
+        return $buf !== '' ? $buf : (string) $res['body'];
+    }
+
+    /** HTML → teks paragraf (tanpa skrip, menu, kaki halaman). */
+    public static function pageText(string $html): string
+    {
+        if (! preg_match('/<(html|body|p|div)\b/i', substr($html, 0, 4000))) {
+            return '';
+        }
+        if (preg_match('/<meta[^>]+charset=["\']?([\w-]+)/i', substr($html, 0, 3000), $m) && ! preg_match('/utf-?8/i', $m[1])) {
+            $html = @mb_convert_encoding($html, 'UTF-8', $m[1]) ?: $html;
+        }
+        $html = preg_replace('#<(script|style|noscript|svg|nav|header|footer|aside|form|iframe|template)\b.*?</\1>#is', ' ', $html) ?? $html;
+        $html = preg_replace('#<!--.*?-->#s', ' ', $html) ?? $html;
+        $html = preg_replace('#</?(p|div|li|h[1-6]|tr|br|section|article|blockquote|td|th|dd|dt)\b[^>]*>#i', "\n", $html) ?? $html;
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $lines = [];
+        foreach (preg_split('/\n+/u', $text) ?: [] as $l) {
+            $l = trim(preg_replace('/[ \t\x{00A0}]+/u', ' ', $l) ?? '');
+            if (mb_strlen($l) >= 40) {
+                $lines[] = $l;
+            }
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /** Paragraf dengan kata inti terbanyak, dikembalikan sesuai urutan aslinya. */
+    public static function bestParagraphs(string $text, array $keys, int $budget): string
+    {
+        if ($text === '') {
+            return '';
+        }
+        $paras = preg_split('/\n/u', $text) ?: [];
+        $scored = [];
+        foreach ($paras as $i => $p) {
+            $low = mb_strtolower($p);
+            $hit = 0;
+            foreach ($keys as $k) {
+                $hit += substr_count($low, $k) > 0 ? 1 : 0;
+            }
+            if ($hit > 0 || ! $keys) {
+                $scored[$i] = $hit + min(1, mb_strlen($p) / 400);
+            }
+        }
+        arsort($scored);
+        $chosen = [];
+        $used = 0;
+        foreach (array_keys($scored) as $i) {
+            $p = mb_substr($paras[$i], 0, 600);
+            if ($used + mb_strlen($p) > $budget && $chosen) {
+                break;
+            }
+            $chosen[$i] = $p;
+            $used += mb_strlen($p);
+        }
+        ksort($chosen);
+
+        return implode(' … ', $chosen);
+    }
+
+    public static function context(array $sources, array $extracts = []): string
     {
         if (! $sources) {
             return '';
         }
         $lines = [];
         foreach ($sources as $i => $s) {
-            $lines[] = '[' . ($i + 1) . '] ' . $s['title'] . "\nURL: " . $s['url'] . "\n" . $s['snippet'];
+            $line = '[' . ($i + 1) . '] ' . $s['title'] . "\nURL: " . $s['url'] . (! empty($s['date']) ? "\nTanggal: " . $s['date'] : '') . "\n" . $s['snippet'];
+            if (! empty($extracts[$s['url']])) {
+                $line .= "\nIsi halaman (cuplikan relevan): " . $extracts[$s['url']];
+            }
+            $lines[] = $line;
         }
 
         return 'Hasil pencarian web (diambil ' . \App\Libraries\Period::wib(\App\Libraries\Util::now()) . '). Untuk fakta terkini, utamakan sumber ini dibanding pengetahuan bawaan model, '

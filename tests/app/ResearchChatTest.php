@@ -87,8 +87,8 @@ final class ResearchChatTest extends DbTestCase
 
         $this->assertSame('research', $r['skill'] ?? null, 'skill Riset dipilih otomatis');
         $this->assertSame('https://sejarah.example/borobudur', $r['sources'][0]['url'] ?? null, 'sumber dikirim ke tampilan chat');
-        $this->assertStringContainsString('Hasil pencarian web', $this->prompts[0], 'hasil pencarian masuk ke prompt AI');
-        $this->assertStringContainsString('wangsa Syailendra', $this->prompts[0]);
+        $this->assertStringContainsString('Hasil pencarian web', end($this->prompts), 'hasil pencarian masuk ke prompt AI');
+        $this->assertStringContainsString('wangsa Syailendra', end($this->prompts));
         $this->assertStringContainsString('sumber [1]', $r['answer']);
         $saved = db_connect()->table('messages')->where('role', 'assistant')->orderBy('id', 'DESC')->get()->getRowArray();
         $this->assertStringContainsString('sejarah.example', (string) $saved['meta_json'], 'sumber tersimpan di riwayat');
@@ -123,7 +123,7 @@ final class ResearchChatTest extends DbTestCase
         $this->assertSame('Pencarian web sedang tidak tersedia.', $r['research_error'], 'pengguna biasa melihat pesan umum');
         $saved = db_connect()->table('messages')->where('role', 'assistant')->orderBy('id', 'DESC')->get()->getRowArray();
         $this->assertStringContainsString('menolak API key', (string) $saved['meta_json'], 'penyebab teknis tersimpan untuk admin');
-        $this->assertStringContainsString('Pencarian web tidak tersedia', $this->prompts[0]);
+        $this->assertStringContainsString('Pencarian web tidak tersedia', end($this->prompts));
     }
 
     public function testNoticeWhenSearchNotConfigured(): void

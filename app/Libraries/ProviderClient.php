@@ -286,14 +286,14 @@ final class ProviderClient
     }
 
     /** @return array{content:string, usage:?array} */
-    public static function chat(array $provider, string $model, array $messages, int $maxTokens): array
+    public static function chat(array $provider, string $model, array $messages, int $maxTokens, ?int $timeout = null): array
     {
         $json = self::request($provider, 'POST', '/chat/completions', [
             'model'      => $model,
             'messages'   => $messages,
             'max_tokens' => $maxTokens,
             'stream'     => false,
-        ], null, 'provider.chat');
+        ], $timeout, 'provider.chat');
         $content = $json['choices'][0]['message']['content'] ?? null;
         if (is_array($content)) {
             $content = implode("\n", array_map(static fn ($p) => is_array($p) ? ($p['text'] ?? '') : (string) $p, $content));

@@ -1747,7 +1747,7 @@ async function mountChat() {
       if (documentFile.kind === 'image') body.append(generatedImage(documentFile, (blob) => openPreview({ ...documentFile }, blob)), docCard(documentFile, content));
       else body.append(docCard(documentFile, content));
     }
-    const sources = sourcesList(extra.sources);
+    const sources = sourcesList(extra.sources, extra.queries);
     if (sources) body.append(sources);
     else if (extra.research_error) body.append(h('div', { class: 'msg-research-note', role: 'note' }, icon('globe'), h('span', { text: extra.research_error + ' Jawaban dibuat tanpa sumber web terkini.' })));
     if (extra.stopped) body.append(h('div', { class: 'msg-stopped' }, icon('circle-stop'), 'Dihentikan oleh pengguna'));
@@ -1932,7 +1932,7 @@ async function mountChat() {
       }
       const docs = new Map((result.documents || []).map((file) => [String(file.message_id), file]));
       messagesInner.replaceChildren(...(result.messages || []).map((m) => messageEl(m.role, m.content, byMessage.get(String(m.id)) || [], docs.get(String(m.id)),
-        { id: m.id, skill: m.skill, sources: m.sources, research_error: m.research_error, feedback: m.feedback, stopped: m.stopped, model: m.model, created_at: m.created_at })));
+        { id: m.id, skill: m.skill, sources: m.sources, queries: m.queries, research_error: m.research_error, feedback: m.feedback, stopped: m.stopped, model: m.model, created_at: m.created_at })));
       if (!result.messages?.length) messagesInner.replaceChildren(welcome());
       refreshActions();
       document.title = (conv?.title || 'Percakapan') + ' · ' + appName();
@@ -2100,6 +2100,7 @@ async function mountChat() {
     ui.abort = ui.streamOk ? ctrl : null;
     updateSend();
     let sources = null;
+    let queries = null;
     let frame = 0;
     let gotEvent = false;
     const paint = () => {
@@ -2120,10 +2121,11 @@ async function mountChat() {
               const label = typing.querySelector('.typing-label');
               if (label) label.textContent = data.text || 'Memproses…';
               if (state$.live) { const name = state$.live.querySelector('.msg-name'); (name.querySelector('.stream-status') || name.appendChild(h('small', { class: 'stream-status' }))).textContent = ' · ' + (data.text || ''); }
-            } else if (type === 'sources') sources = data.sources;
+            } else if (type === 'sources') { sources = data.sources; queries = data.queries; }
           }, ctrl.signal);
           if (frame) cancelAnimationFrame(frame);
           if (sources && !result.sources) result.sources = sources;
+          if (queries && !result.queries) result.queries = queries;
         } catch (error) {
           if (frame) cancelAnimationFrame(frame);
           if (ctrl.signal.aborted) {
@@ -2171,7 +2173,7 @@ async function mountChat() {
   function finishAnswer(result, typing, skillCode) {
     if (result.quota) { ui.quota = normalizeQuota(result.quota); renderQuota(); }
     const finalEl = messageEl('assistant', result.answer, [], result.document, {
-      id: result.message_id, skill: result.skill || skillCode, sources: result.sources, research_error: result.research_error, stopped: result.stopped, model: result.model, created_at: result.created_at || new Date(),
+      id: result.message_id, skill: result.skill || skillCode, sources: result.sources, queries: result.queries, research_error: result.research_error, stopped: result.stopped, model: result.model, created_at: result.created_at || new Date(),
     });
     (result.live || typing).replaceWith(finalEl);
     if (typing.isConnected) typing.remove();
@@ -3903,7 +3905,7 @@ function previewLocalFile(file) {
 }
 
 /** Daftar sumber riset web. */
-function sourcesList(sources) {
+function sourcesList(sources, queries) {
   if (!Array.isArray(sources) || !sources.length) return null;
   const safe = sources.filter((s) => /^https?:\/\//i.test(String(s.url || '')));
   if (!safe.length) return null;
@@ -3912,8 +3914,9 @@ function sourcesList(sources) {
     h('ol', null, safe.map((s) => {
       let host = '';
       try { host = new URL(s.url).hostname.replace(/^www\./, ''); } catch { host = ''; }
-      return h('li', null, h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer nofollow' }, h('strong', { text: String(s.title || s.url) }), h('small', { text: host })));
-    })));
+      return h('li', null, h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer nofollow' }, h('strong', { text: String(s.title || s.url) }), h('small', { text: host + (s.date ? ' · ' + s.date : '') })));
+    })),
+    Array.isArray(queries) && queries.length ? h('p', { class: 'sources-queries' }, icon('magnifying-glass'), h('span', { text: 'Dicari: ' + queries.slice(0, 3).map(String).join(' · ') })) : null);
 }
 
 /* ---------- PWA & notifikasi */
@@ -4175,7 +4178,7 @@ async function adminSystem(ctx) {
 
   const metricsExtra = h('div', { class: 'stack' }, callout('info', 'chart-line', 'Endpoint Prometheus', 'GET ' + location.origin + '/metrics dengan header "Authorization: Bearer <token>". Kosong = endpoint nonaktif (404).'));
 
-  return [
+  const cards = [
     section('Aplikasi', 'Nama aplikasi tampil di judul halaman, landing page, menu, email, PWA, dokumen, dan kwitansi. Versi terpasang: ' + (appVersion() || '—') + '.', [
       ['app.name', { placeholder: 'Chat AI', hint: 'Maks. 40 karakter. Kosongkan untuk memakai nama bawaan.' }],
       ['app.tagline', { span: true, placeholder: 'Asisten AI untuk dokumen, riset, kode & gambar', hint: 'Judul besar dan deskripsi landing page (maks. 160 karakter).' }],
@@ -4232,14 +4235,16 @@ async function adminSystem(ctx) {
       ['status.level', { labels: { none: 'Normal (otomatis)', minor: 'Gangguan sebagian', major: 'Gangguan besar', maintenance: 'Pemeliharaan' } }],
       ['status.notice', { span: true, rows: 3, placeholder: 'mis. Pemeliharaan server 23.00–23.30 WIB; chat mungkin lambat.' }]],
       h('div', { class: 'row wrap' }, h('a', { class: 'btn sm ghost', href: '/status', target: '_blank', rel: 'noopener' }, icon('arrow-up-right-from-square'), ' Lihat halaman status'))),
-    section('Riset web', 'Mesin pencari untuk skill Riset (sumber terkini dengan sitasi). Bila mesin utama gagal atau tidak memberi hasil, mesin cadangan dipakai otomatis.', [
+    section('Riset web', 'Mesin pencari untuk pertanyaan yang butuh info terkini dan skill Riset (dengan sitasi). Alurnya: AI menyusun kata kunci → mencari di beberapa kueri → sumber diurutkan (relevansi, situs tepercaya, kebaruan) → isi halaman teratas dibaca. Bila mesin utama gagal, mesin cadangan dan Wikipedia dipakai otomatis.', [
       ['research.provider', { labels: RESEARCH_LABELS }], ['research.fallback', { labels: RESEARCH_LABELS, hint: 'Saran: Wikipedia (gratis, tanpa API key) sebagai cadangan.' }],
       ['research.url', { placeholder: 'https://search.contoh.id', hint: 'Instance SearXNG milik sendiri dengan format JSON aktif.' }],
-      ['research.searxng_engines', { placeholder: 'google,bing,duckduckgo', hint: 'Engine yang dipakai SearXNG untuk setiap pencarian.' }],
+      ['research.searxng_engines', { placeholder: 'kosong = engine bawaan instance (disarankan)', hint: 'Kosongkan agar hasilnya sama dengan saat SearXNG dibuka di browser. Isi (mis. bing,wikipedia) hanya bila ingin memaksa engine tertentu.' }],
       ['research.searxng_auth', { hint: 'Isi bila SearXNG dilindungi Basic Auth di Nginx/Caddy (lihat docs/SEARXNG.md). Kosongkan bila tidak.' }],
       ['research.key_serper', { hint: 'serper.dev → API key. Kuota gratis saat daftar.' }], ['research.key_serpapi', { hint: 'serpapi.com → API key. Satu kunci untuk Google & Bing; paket gratis bulanan.' }],
       ['research.key', { hint: 'app.tavily.com → API key. Kredit gratis bulanan.' }], ['research.key_brave', { hint: 'api-dashboard.search.brave.com' }],
-      ['research.country', { placeholder: 'id', hint: 'Kode negara 2 huruf untuk hasil lokal (id = Indonesia).' }], 'research.max_results'], researchExtra),
+      ['research.country', { placeholder: 'id', hint: 'Kode negara 2 huruf untuk hasil lokal (id = Indonesia).' }], 'research.max_results',
+      ['research.smart_query', { hint: 'AI menyusun 1–3 kata kunci dari percakapan, mis. "berapa umurnya?" → nama orang yang dibahas sebelumnya. Memakai ±300 token model chat per pencarian.' }],
+      ['research.read_pages', { hint: 'Isi halaman teratas dibaca agar jawaban tidak hanya berdasar cuplikan pendek. 0–5; makin banyak makin akurat tapi lebih lambat (±1–3 detik per halaman).' }]], researchExtra),
     section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size']),
     section('Layanan API', 'Endpoint OpenAI-compatible ' + location.origin + '/v1 untuk pelanggan. Akses per workspace diatur lewat fitur paket "Akses API".', [
       'api.enabled', ['api.billing_mode', { labels: { quota: 'Kuota paket (token termasuk langganan)', credit: 'Bayar per token (saldo prabayar)' }, hint: 'Bayar per token: atur harga tiap model di halaman Model, pelanggan top up saldo lewat QRIS/transfer.' }],
@@ -4250,18 +4255,122 @@ async function adminSystem(ctx) {
       ['api.accept_legacy_keys', { hint: data.legacy_keys ? data.legacy_keys + ' kunci lama (mai-…) masih aktif. Bila dimatikan, kunci itu langsung ditolak (HTTP 401) dan pemiliknya perlu membuat kunci baru.' : 'Tidak ada kunci lama (mai-…) yang aktif; aman dimatikan.' }]]),
     section('Pembaruan aplikasi', 'Notifikasi & update dari GitHub (Dashboard → Pembaruan). Repo dan branch diatur di .env (chatai.updateRepo, chatai.updateBranch).', [
       ['update.github_token', { span: true, hint: 'Wajib untuk repo privat. GitHub → Settings → Developer settings → Fine-grained token: pilih repo ini saja, izin Contents: Read-only.' }], 'update.auto_check']),
-    h('div', { class: 'grid cols-2' },
       section('Alert', 'Notifikasi operasional ke tim: gangguan sistem, bukti bayar, tiket, dan pembaruan.', [['alerts.webhook_url', { span: true }], ['alerts.email', { span: true }],
         ['alerts.telegram_bot_token', { span: true, hint: 'Buat bot lewat @BotFather, kirim satu pesan ke bot (atau tambahkan ke grup), lalu ambil chat ID dari @userinfobot.' }], ['alerts.telegram_chat_id', { placeholder: 'mis. 123456789 atau -100…' }],
         ['alerts.events', { labels: { all: 'Semua', ops: 'Gangguan sistem saja', business: 'Pembayaran, tiket & pembaruan saja' }, hint: 'Berlaku untuk Telegram & WhatsApp.' }],
         ['alerts.whatsapp_token', { span: true, hint: 'fonnte.com → hubungkan nomor WhatsApp pengirim → salin token perangkat.' }], ['alerts.whatsapp_target', { span: true, placeholder: '08123456789' }]], alertExtra),
-      section('Metrics', 'Observability untuk Prometheus/Grafana.', [['metrics.token', { span: true }]], metricsExtra)),
+      section('Metrics', 'Observability untuk Prometheus/Grafana.', [['metrics.token', { span: true }]], metricsExtra),
     section('Backup ke luar server', 'Salinan otomatis setiap backup database, supaya data tetap aman bila server rusak.', [
       ['backup.remote', { labels: { none: 'Nonaktif (hanya di server ini)', s3: 'Bucket S3 / Cloudflare R2 / Backblaze B2', telegram: 'Kirim ke Telegram (bot Alert)' } }],
       ['backup.s3_endpoint', { span: true, placeholder: 'https://<id-akun>.r2.cloudflarestorage.com' }], ['backup.s3_bucket', { placeholder: 'backup-chatai' }],
       ['backup.s3_region', { placeholder: 'auto', hint: 'R2: auto. AWS: mis. ap-southeast-1.' }], ['backup.s3_prefix', { placeholder: 'chatai-backup/' }],
       ['backup.s3_access_key'], ['backup.s3_secret_key', { span: true }]], remoteExtra),
   ];
+  return settingsTabs(cards, byKey);
+}
+
+/* Tab Pengaturan sistem: [id, label, ikon, judul kartu]. Kartu yang belum terdaftar masuk tab "Lainnya". */
+const SETTINGS_TABS = [
+  ['umum', 'Umum', 'sliders', ['Aplikasi', 'Privasi & fitur AI', 'Status layanan', 'Halaman legal']],
+  ['ai', 'AI & Riset web', 'wand-magic-sparkles', ['Riset web', 'Pembuatan gambar', 'Moderasi konten', 'Audit konten']],
+  ['bayar', 'Pembayaran', 'credit-card', ['Pembayaran', 'QRIS otomatis (API DANA)', 'Midtrans (opsional)', 'Kwitansi & pengingat', 'Pajak (PPN) & faktur', 'Referral / afiliasi']],
+  ['keamanan', 'Login & keamanan', 'shield-halved', ['Login Google', 'Keamanan: anti-robot', 'Jaringan, IP & domain']],
+  ['notif', 'Email & notifikasi', 'bell', ['Email (SMTP)', 'Alert']],
+  ['api', 'Layanan API', 'code', ['Layanan API']],
+  ['sistem', 'Sistem & backup', 'server', ['Pembaruan aplikasi', 'Backup ke luar server', 'Metrics']],
+];
+
+/** Kartu pengaturan → tab + pencarian lintas tab. Tab terakhir diingat selama sesi browser. */
+function settingsTabs(cards, byKey) {
+  const titleOf = (c) => c.querySelector('.card-head h2')?.textContent || '';
+  const tabOf = new Map();
+  for (const c of cards) {
+    const t = SETTINGS_TABS.find((x) => x[3].includes(titleOf(c)));
+    tabOf.set(c, t ? t[0] : 'lain');
+  }
+  const tabs = [...SETTINGS_TABS];
+  if ([...tabOf.values()].includes('lain')) tabs.push(['lain', 'Lainnya', 'ellipsis', []]);
+  const labelOf = Object.fromEntries(tabs.map((t) => [t[0], t[1]]));
+
+  // Ringkasan status di tiap tab (titik hijau/abu): membantu melihat apa yang sudah/belum diatur.
+  const val = (k) => byKey.get(k)?.value;
+  const has = (k) => Boolean(byKey.get(k)?.has_value || (val(k) && val(k) !== 'none'));
+  const status = {
+    ai: has('research.provider') ? ['ok', 'Riset web aktif'] : ['off', 'Mesin pencari belum diatur'],
+    bayar: val('billing.gateway') && val('billing.gateway') !== 'none' ? ['ok', 'Pembayaran aktif'] : ['off', 'Pembayaran nonaktif'],
+    notif: has('mail.host') ? ['ok', 'SMTP diatur'] : ['off', 'SMTP dari .env / belum diatur'],
+  };
+
+  const KEY = 'chatai.sysTab';
+  let active = sessionStorage.getItem(KEY);
+  if (!tabs.some((t) => t[0] === active)) active = 'umum';
+
+  const search = input('search', { placeholder: 'Cari pengaturan… (mis. SMTP, QRIS, SearXNG, Telegram)', 'aria-label': 'Cari pengaturan', class: 'sys-search-input' });
+  const info = h('small', { class: 'muted sys-search-info' });
+  const bar = h('div', { class: 'sys-tabs', role: 'tablist' });
+  const jump = h('div', { class: 'sys-jump' });
+  const body = h('div', { class: 'sys-body stack' });
+  const empty = callout('info', 'magnifying-glass', 'Tidak ditemukan', 'Coba kata lain, mis. "email", "bank", "token", atau "backup".');
+
+  // Tanda "belum disimpan" saat isian diubah.
+  for (const c of cards) {
+    const mark = () => {
+      if (c.classList.contains('is-dirty')) return;
+      c.classList.add('is-dirty');
+      c.querySelector('.card-head > div')?.append(h('span', { class: 'badge warning dirty-badge', text: 'Belum disimpan' }));
+    };
+    c.addEventListener('input', mark);
+    c.addEventListener('change', (e) => { if (!e.target.matches('input[type="search"], input[type="file"]')) mark(); });
+  }
+  window.onbeforeunload = () => (cards.some((c) => c.isConnected && c.classList.contains('is-dirty')) ? true : undefined);
+
+  function renderBar() {
+    bar.replaceChildren(...tabs.map(([id, label, ic]) => {
+      const st = status[id];
+      const b = h('button', { type: 'button', role: 'tab', class: 'sys-tab' + (id === active && !search.value.trim() ? ' is-active' : ''), 'aria-selected': String(id === active), title: st ? st[1] : label },
+        icon(ic), h('span', { text: label }), st ? h('i', { class: 'tab-dot ' + st[0], 'aria-hidden': 'true' }) : null,
+        h('small', { class: 'tab-count', text: String(cards.filter((c) => tabOf.get(c) === id).length) }));
+      b.addEventListener('click', () => { active = id; sessionStorage.setItem(KEY, id); search.value = ''; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+      return b;
+    }));
+  }
+
+  function render() {
+    const q = search.value.trim().toLowerCase();
+    renderBar();
+    cards.forEach((c) => c.querySelectorAll('.is-match').forEach((n) => n.classList.remove('is-match')));
+    for (const c of cards) c.querySelector('.sys-tab-tag')?.remove();
+    let shown;
+    if (q) {
+      const words = q.split(/\s+/);
+      shown = cards.filter((c) => {
+        const text = (c.textContent + ' ' + [...c.querySelectorAll('input, textarea')].map((n) => n.placeholder || '').join(' ')).toLowerCase();
+        return words.every((w) => text.includes(w));
+      });
+      for (const c of shown) {
+        c.querySelectorAll('.field').forEach((f) => { if (words.some((w) => f.textContent.toLowerCase().includes(w))) f.classList.add('is-match'); });
+        c.querySelector('.card-head > div')?.prepend(h('span', { class: 'badge sys-tab-tag', text: labelOf[tabOf.get(c)] }));
+      }
+      info.textContent = shown.length ? shown.length + ' bagian cocok' : '';
+      jump.replaceChildren();
+    } else {
+      const order = (tabs.find((t) => t[0] === active) || [])[3] || [];
+      const pos = (c) => { const i = order.indexOf(titleOf(c)); return i < 0 ? 99 : i; };
+      shown = cards.filter((c) => tabOf.get(c) === active).sort((a, b) => pos(a) - pos(b));
+      info.textContent = '';
+      // Lompat cepat ke bagian di dalam tab.
+      jump.replaceChildren(...(shown.length > 1 ? shown.map((c) => h('button', { type: 'button', class: 'chip', text: titleOf(c), onclick: () => c.scrollIntoView({ behavior: 'smooth', block: 'start' }) })) : []));
+    }
+    body.replaceChildren(...(shown.length ? shown : [empty]));
+    bar.querySelector('.is-active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  let timer;
+  search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 120); });
+  search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { search.value = ''; render(); } });
+  render();
+  return h('div', { class: 'sys-shell' },
+    h('div', { class: 'sys-nav' }, h('div', { class: 'sys-search' }, icon('magnifying-glass'), search, info), bar, jump),
+    body);
 }
 
 /** Diagnosis IP asli: header proxy yang diterima server, kesimpulan, dan perbaikan sekali klik. */
