@@ -26,6 +26,7 @@ final class ResearchTest extends DbTestCase
     private function fake(array $routes): void
     {
         $this->calls = [];
+        Research::$searxDead = [];
         SafeHttp::$fake = function (string $method, string $url, array $headers, ?string $body) use ($routes): array {
             $this->calls[] = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body];
             $host = parse_url($url, PHP_URL_HOST);
@@ -37,6 +38,7 @@ final class ResearchTest extends DbTestCase
 
     private function use(string $provider, string $fallback = 'none', array $extra = []): void
     {
+        Research::$searxDead = [];
         Settings::set('research.provider', $provider);
         Settings::set('research.fallback', $fallback);
         foreach ($extra as $k => $v) {

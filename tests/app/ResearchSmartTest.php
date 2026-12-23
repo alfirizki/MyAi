@@ -20,6 +20,7 @@ final class ResearchSmartTest extends DbTestCase
 
     private function searx(array $byQuery, array $pages = []): void
     {
+        Research::$searxDead = [];
         Settings::set('research.provider', 'searxng');
         Settings::set('research.fallback', 'none');
         Settings::set('research.url', 'https://cari.example');
@@ -187,5 +188,40 @@ final class ResearchSmartTest extends DbTestCase
         $brief = Research::deepBrief($r['plan'], $r['gaps']);
         $this->assertStringContainsString('Ringkasan eksekutif', $brief);
         $this->assertStringContainsString('Bagaimana kinerja ekspor?', $brief);
+    }
+
+    /** 1.32.1: engine bawaan instance gagal (google cse ditangguhkan, duckduckgo timeout) → engine cadangan; tidak diulang di kueri berikutnya. */
+    public function testSearxngFallbackEnginesWhenDefaultsSuspended(): void
+    {
+        $this->searx([]);
+        Research::$searxDead = [];
+        $calls = [];
+        SafeHttp::$fake = function (string $method, string $url) use (&$calls): array {
+            parse_str((string) parse_url($url, PHP_URL_QUERY), $q);
+            if (str_contains($url, 'wikipedia.org')) {
+                return ['status' => 200, 'body' => json_encode(['query' => ['search' => []]])];
+            }
+            $calls[] = ($q['engines'] ?? '*') . '|' . $q['language'];
+            if (($q['engines'] ?? '') === Research::SEARX_FALLBACK) {
+                return ['status' => 200, 'body' => json_encode(['results' => [['title' => 'SINTA - Evis Ritawani Hasibuan', 'url' => 'https://sinta.kemdiktisaintek.go.id/authors/profile/6026297', 'content' => 'EVIS RITAWANI HASIBUAN Institut Kesehatan Helvetia']]])];
+            }
+
+            return ['status' => 200, 'body' => json_encode(['results' => [], 'unresponsive_engines' => [['google cse', 'too many requests'], ['duckduckgo', 'timeout']]])];
+        };
+        $out = Research::search('evis ritawani hasibuan');
+        $this->assertSame(['*|id-ID', '*|auto', Research::SEARX_FALLBACK . '|auto'], $calls);
+        $this->assertStringContainsString('sinta', $out[0]['url']);
+
+        $calls = [];
+        Research::search('evis ritawani hasibuan helvetia');
+        $this->assertSame([Research::SEARX_FALLBACK . '|auto'], $calls, 'percobaan yang sudah gagal dilewati');
+    }
+
+    public function testPlanSearchesPlainNameFirstForPeople(): void
+    {
+        Settings::set('research.smart_query', '1');
+        Settings::flush();
+        $q = Research::plan('siapa itu evis ritawani hasibuan, SST., M.Kes', [], static fn () => '{"queries":["Evis Ritawani Hasibuan profil biografi","Evis Ritawani Hasibuan kebidanan"]}');
+        $this->assertSame(['evis ritawani hasibuan', 'Evis Ritawani Hasibuan profil biografi', 'Evis Ritawani Hasibuan kebidanan'], $q);
     }
 }

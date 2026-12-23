@@ -37,6 +37,12 @@ final class Research
     /** Nama mesin yang dipakai pada pencarian terakhir (untuk log/uji). */
     public static ?string $lastProvider = null;
 
+    /** Engine SearXNG cadangan bila engine bawaan instance gagal (nama yang tidak ada diabaikan SearXNG). */
+    public const SEARX_FALLBACK = 'bing,yahoo,keenable,brave,mojeek,startpage,qwant,yandex,wikipedia';
+
+    /** Percobaan SearXNG yang kosong karena engine gagal, selama satu permintaan chat. */
+    public static array $searxDead = [];
+
     /** Catatan langkah pencarian terakhir (untuk diagnosis admin saat hasil kosong). */
     public static array $trail = [];
 
@@ -290,14 +296,24 @@ final class Research
                     $attempts[] = array_diff_key($params, ['engines' => 1]);
                 }
                 $attempts[] = ['language' => 'auto'] + array_diff_key($params, ['engines' => 1]);
+                // 4) engine cadangan: engine bawaan instance (mis. google cse/duckduckgo) sering ditangguhkan atau kehabisan waktu
+                //    di IP server, sementara engine lain (yang mungkin hanya aktif di preferensi browser) tetap jalan.
+                $attempts[] = ['language' => 'auto', 'engines' => self::SEARX_FALLBACK] + array_diff_key($params, ['engines' => 1]);
                 $json = [];
                 foreach ($attempts as $n => $try) {
+                    $sig = ($try['engines'] ?? '*') . '|' . $try['language'];
+                    if (isset(self::$searxDead[$sig]) && $n < count($attempts) - 1) {
+                        continue; // percobaan ini sudah kosong untuk kueri sebelumnya: jangan membebani engine yang sedang ditangguhkan
+                    }
                     $json = self::searxJson(SafeHttp::send('GET', $base . '/search?' . http_build_query($try), $headers, null, 20, false, null, 'http.research'));
                     $dead = array_map(static fn ($e) => is_array($e) ? implode(' ', array_map('strval', $e)) : (string) $e, (array) ($json['unresponsive_engines'] ?? []));
                     self::trace('SearXNG ' . (isset($try['engines']) ? 'engine ' . $try['engines'] : 'engine bawaan') . ', bahasa ' . $try['language'] . ': '
                         . count((array) ($json['results'] ?? [])) . ' hasil' . ($dead ? ' (tidak merespons: ' . mb_substr(implode(', ', $dead), 0, 120) . ')' : ''));
                     if ($useful($json)) {
                         break;
+                    }
+                    if (! ($json['results'] ?? []) && $dead) {
+                        self::$searxDead[$sig] = true;
                     }
                 }
                 foreach ($json['results'] ?? [] as $r) {
@@ -477,7 +493,8 @@ final class Research
                 . "- Untuk kondisi saat ini (jabatan, harga, jadwal, berita), sertakan tahun berjalan.\n"
                 . "- Pecah pertanyaan yang menanyakan beberapa hal menjadi kueri terpisah.\n"
                 . "- Pakai bahasa yang paling banyak sumbernya: Indonesia untuk topik Indonesia; topik global boleh satu kueri bahasa Inggris.\n"
-                . "- Tanpa kata tanya, tanpa tanda kutip, tanpa operator, tanpa gelar akademik (S.ST., M.Kes, Dr., …): cukup nama orangnya.\n"
+                . "- Tanpa kata tanya, tanpa tanda kutip, tanpa operator, tanpa gelar akademik (S.ST., M.Kes, Dr., …).\n"
+                . "- Untuk pertanyaan tentang orang/lembaga: kueri pertama cukup nama lengkapnya saja (tanpa tambahan seperti profil/biografi); kueri berikutnya boleh nama + instansi/bidang bila diketahui dari percakapan.\n"
                 . 'Balas HANYA JSON: {"queries":["kueri 1","kueri 2"]}'],
             ['role' => 'user', 'content' => ($ctx ? "Percakapan sebelumnya:\n" . implode("\n", $ctx) . "\n\n" : '') . 'Pertanyaan terakhir: ' . mb_substr($text, 0, 600)],
         ];
@@ -495,6 +512,10 @@ final class Research
             if (mb_strlen($q) >= 3 && mb_strlen($q) <= 120 && ! in_array(mb_strtolower($q), array_map('mb_strtolower', $out), true)) {
                 $out[] = $q;
             }
+        }
+
+        if ($out && self::isLookup($text) && ! in_array(mb_strtolower($fallback[0]), array_map('mb_strtolower', $out), true)) {
+            array_unshift($out, $fallback[0]); // nama polos selalu dicari lebih dulu
         }
 
         return $out ? array_slice($out, 0, 3) : $fallback;

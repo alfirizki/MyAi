@@ -4,6 +4,16 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.32.1] - 2027-01-10
+
+**SearXNG memakai engine cadangan bila engine bawaan server ditangguhkan.**
+
+- Diagnosis dari produksi: engine bawaan server (google cse, duckduckgo) "terlalu banyak permintaan" atau kehabisan waktu, sementara di browser hasil datang dari engine lain (keenable, yahoo, bing) yang aktif lewat preferensi/cookie browser.
+- Urutan percobaan kini: engine sesuai pengaturan → engine bawaan → bahasa auto → **engine cadangan** (`bing, yahoo, keenable, brave, mojeek, startpage, qwant, yandex, wikipedia`).
+- Percobaan yang sudah kosong karena engine gagal tidak diulang untuk kueri berikutnya dalam chat yang sama, agar engine yang sedang ditangguhkan tidak makin dibebani.
+- Pertanyaan tentang orang/lembaga: kata kunci pertama selalu nama polosnya (tanpa tambahan seperti "profil biografi").
+- `docs/SEARXNG.md`: penjelasan engine di browser vs di server, dan cara mengaktifkan engine bawaan.
+
 ## [1.32.0] - 2027-01-09
 
 **Riset mendalam, dan pencarian nama yang lebih andal.**

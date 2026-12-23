@@ -606,6 +606,7 @@ class ChatApi extends BaseApi
                     $emit('status', 'Menyusun kata kunci pencarian…');
                 }
                 Research::$trail = [];
+                Research::$searxDead = [];
                 $history = array_values(array_filter($messages, static fn ($m) => $m['role'] !== 'system'));
                 $planner = static fn (array $msgs): string => ProviderClient::chat(self::providerOf($model), $model['upstream'], $msgs, 160, 15)['content'];
                 if (Settings::get('research.deep_enabled') && Research::isDeep($question)) {

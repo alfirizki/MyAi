@@ -166,3 +166,21 @@ Klik **Simpan**, lalu **Uji pencarian** dengan mesin "SearXNG".
 
    Pertanyaan biasa ("jelaskan fotosintesis") dijawab tanpa pencarian.
 4. **Kuota paket:** pencarian web memakai kuota skill Riset (Free 20 kali/bulan). Bila habis, jawaban memuat catatan "Kuota riset web paket Anda bulan ini sudah habis".
+
+### Hasil di browser ada, tapi di chat kosong ("tidak merespons: google cse, duckduckgo")
+
+Engine yang dipakai browser bisa berbeda dari yang dipakai aplikasi. Pilihan engine di menu **Preferensi** SearXNG disimpan sebagai cookie di browser Anda saja. Aplikasi memakai engine **bawaan server**. Bila engine bawaan itu sedang ditangguhkan ("too many requests") atau kehabisan waktu (timeout), hasil untuk aplikasi kosong.
+
+Sejak 1.32.1 aplikasi otomatis mencoba engine cadangan (`bing, yahoo, keenable, brave, mojeek, startpage, qwant, yandex, wikipedia`). Agar lebih stabil, aktifkan engine yang terbukti jalan di server sebagai bawaan di `settings.yml`, lalu restart SearXNG:
+
+```yaml
+engines:
+  - name: bing
+    disabled: false
+  - name: yahoo
+    disabled: false
+  - name: duckduckgo
+    timeout: 6.0
+```
+
+Bisa juga langsung mengisi kolom **Engine SearXNG** di aplikasi, misalnya `bing,yahoo,keenable,wikipedia`.
