@@ -4,6 +4,24 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.29.0] - 2027-01-03
+
+**Perpaduan warna sesuai permintaan pengguna (PPT, Word, Excel).**
+
+- Pengguna cukup menulis di pesannya, misalnya:
+  - "pakai warna hijau dan emas"
+  - "kombinasi warna biru dongker + kuning"
+  - "warna brand kami #0F4C81 dan #F2A900"
+- Permintaan ini selalu dipakai dan mengalahkan `Tema:` yang ditulis AI. Warna yang ditolak ("jangan merah") diabaikan.
+- Baris `Warna: utama, aksen` di Markdown juga dikenali: nama warna Indonesia/Inggris (±90 nama, termasuk "biru tua", "hijau tosca", "marun") atau kode hex.
+  - `Warna:` hanya dianggap opsi bila isinya murni daftar warna, sehingga baris seperti "Warna: Merah, ukuran L" di isi dokumen tidak terpengaruh.
+- **Warna pertama** dipakai untuk judul, grafik, dan latar. **Warna kedua** menjadi aksen: garis judul, kaki slide, lingkaran dekoratif, nomor bagian, agenda, dan seri grafik kedua.
+- **Warna dijaga agar tetap terbaca:**
+  - Warna yang terlalu terang untuk teks (mis. kuning) digelapkan otomatis; versi aslinya menjadi aksen.
+  - Hitam atau dongker dipakai sebagai latar gelap.
+  - Nomor pada lingkaran agenda memilih teks putih atau gelap sesuai kontras.
+- Satu nama tema bawaan (mis. "Tema: hijau") tetap memakai palet bawaan yang sudah diselaraskan.
+
 ## [1.28.0] - 2027-01-02
 
 **PPT: warna dan tampilan menyesuaikan topik.**

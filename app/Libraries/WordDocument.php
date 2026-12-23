@@ -41,9 +41,10 @@ final class WordDocument
     private int $headingShift = 0;
     private array $charts = [];
 
-    public static function build(string $path, string $md, string $title): void
+    /** $colors: permintaan warna dari pesan pengguna (Presentation::colorRequest), mengalahkan "Tema:". */
+    public static function build(string $path, string $md, string $title, string $colors = ''): void
     {
-        (new self())->render($md, $title, $path);
+        (new self())->render($md, $title, $path, $colors);
     }
 
     /** Pecah teks berformat Markdown inline menjadi potongan bergaya. @return list<array{0:string,1:array<string,mixed>}> */
@@ -72,15 +73,26 @@ final class WordDocument
         return $out;
     }
 
-    private function render(string $md, string $title, string $path): void
+    private function render(string $md, string $title, string $path, string $colors = ''): void
     {
         $blocks = Markdown::blocks($md);
         // Opsi dokumen: "Tema: x" (dibuang dari isi).
         $themeWanted = '';
         foreach ($blocks as $i => $b) {
-            if ($b['type'] === 'paragraph' && preg_match('/^tema\s*:\s*([\p{L}]+)\s*$/imu', $b['text'], $m)) {
-                $themeWanted = $m[1];
-                $rest = trim((string) preg_replace('/^tema\s*:\s*[\p{L}]+\s*$/imu', '', $b['text']));
+            if ($b['type'] !== 'paragraph') {
+                continue;
+            }
+            $keep = [];
+            $found = false;
+            foreach (preg_split('/\R/u', $b['text']) as $line) {
+                if (! $found && ($v = Presentation::themeLine($line)) !== null) {
+                    [$themeWanted, $found] = [$v, true];
+                } else {
+                    $keep[] = $line;
+                }
+            }
+            if ($found) {
+                $rest = trim(implode("\n", $keep));
                 if ($rest === '') {
                     unset($blocks[$i]);
                 } else {
@@ -106,8 +118,7 @@ final class WordDocument
         $sections = count(array_filter($blocks, fn ($b) => $b['type'] === 'heading' && $b['level'] - $this->headingShift === 1));
         $words = str_word_count(Markdown::plain($md));
 
-        $theme = Presentation::themeFor($themeWanted, $docTitle . ' ' . $subtitle, 'biru');
-        [$p, $dark, $soft, $ink, $muted, $series] = Presentation::THEMES[$theme];
+        [, [$p, $dark, $soft, $ink, $muted, $series]] = Presentation::palette($colors !== '' ? $colors : $themeWanted, $docTitle . ' ' . $subtitle, 'biru');
         $this->t = ['p' => $p, 'dark' => $dark, 'soft' => $soft, 'ink' => $ink, 'muted' => $muted, 'series' => $series, 'line' => 'D9DEE8', 'body' => '262B40',
             'band' => self::mix($soft, 'FFFFFF', 0.45)];
 

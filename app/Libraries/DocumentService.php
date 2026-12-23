@@ -18,7 +18,7 @@ final class DocumentService
     /** Panduan format deck untuk model: mesin Presentation memilih tata letak dari pola ini. */
     public const PPTX_GUIDE = <<<'TXT'
         Keluarkan presentasi dalam Markdown dengan format berikut (tanpa pengantar di luar slide). Mesin kami menata setiap slide secara otomatis menjadi desain profesional berdasarkan pola isinya, jadi pilih pola yang paling cocok untuk tiap slide:
-        - Baris 1: "# Judul presentasi"; baris 2: subjudul singkat (audiens/tanggal/tujuan); baris 3 opsional: "Tema: biru|navy|indigo|hijau|teal|merah|oranye|ungu|pink|emas|cokelat|gelap" dan/atau "Gaya: modern|korporat|ceria|teknologi|alam|elegan". Bila tidak ditulis, warna dan gaya dipilih otomatis sesuai topik (mis. kesehatan → teal/alam, keuangan → biru/korporat, anak → oranye/ceria, teknologi → gelap/teknologi, properti → emas/elegan), jadi tulis hanya bila pengguna meminta warna/gaya tertentu atau ada warna brand; baris berikutnya opsional: "Sumber: asal data" (tampil di kaki setiap slide; boleh juga per slide).
+        - Baris 1: "# Judul presentasi"; baris 2: subjudul singkat (audiens/tanggal/tujuan); baris 3 opsional: "Tema: biru|navy|indigo|hijau|teal|merah|oranye|ungu|pink|emas|cokelat|gelap" dan/atau "Gaya: modern|korporat|ceria|teknologi|alam|elegan". Bila tidak ditulis, warna dan gaya dipilih otomatis sesuai topik (mis. kesehatan → teal/alam, keuangan → biru/korporat, anak → oranye/ceria, teknologi → gelap/teknologi, properti → emas/elegan), jadi tulis hanya bila pengguna meminta warna/gaya tertentu atau ada warna brand. Bila pengguna meminta perpaduan warna, tulis "Warna: warna utama, warna aksen" dengan nama warna atau kode hex (mis. "Warna: biru dongker, kuning" atau "Warna: #0F4C81, #F2A900"); warna pertama untuk judul/grafik, warna kedua untuk aksen; baris berikutnya opsional: "Sumber: asal data" (tampil di kaki setiap slide; boleh juga per slide).
         - Setiap slide diawali "## Judul slide" berupa kesimpulan/insight yang memuat angka (mis. "Realisasi baru 50% dari plan, PKU 1 paling tertinggal"), bukan sekadar topik.
         - Poin biasa: 3–5 baris "- " (maks. 14 kata). Bentuk "- Label: penjelasan" menebalkan label; 3–4 poin seperti ini tampil sebagai kartu.
         - Ringkasan eksekutif/KPI: 2–4 baris "- 38% | Pertumbuhan pendapatan" (nilai | keterangan); tebalkan satu nilai terpenting ("- **Rp598 jt** | Realisasi") agar menjadi kartu sorotan. Boleh diikuti 2–4 baris "- Label: penjelasan" (mis. Distrik/Lokasi/Data) yang tampil sebagai baris rincian.
@@ -37,7 +37,7 @@ final class DocumentService
     /** Panduan untuk model: mesin Workbook mengubah pola ini menjadi spreadsheet berformat, berumus, dan bergrafik. */
     public const XLSX_GUIDE = <<<'TXT'
         Keluarkan spreadsheet dalam Markdown (tanpa pengantar). Mesin kami membuat file Excel profesional otomatis: format Rupiah/persen/tanggal, rumus hidup, baris total, filter, header beku, dan grafik.
-        - Baris 1: "# Judul workbook"; baris 2 opsional: subjudul singkat; opsional "Tema: biru|hijau|teal|merah|oranye|ungu|indigo|gelap".
+        - Baris 1: "# Judul workbook"; baris 2 opsional: subjudul singkat; opsional "Tema: biru|hijau|teal|merah|oranye|ungu|indigo|gelap" atau, bila pengguna meminta perpaduan warna, "Warna: biru dongker, kuning" / "Warna: #0F4C81, #F2A900".
         - Setiap sheet diawali "## Nama sheet" (maks. 31 karakter), berisi satu tabel utama. "### Judul tabel" opsional di atas tabel.
         - Tabel: baris header jelas dengan satuan di judul kolom (mis. "Harga (Rp)", "Porsi (%)"). Angka boleh 1.250.000 atau 1250000; persen ditulis 12,5%; tanggal 2026-01-31 atau 31/01/2026. Nomor telepon/rekening ditulis apa adanya.
         - Kolom hasil hitung (Total = Qty × Harga, Sisa = Anggaran − Realisasi, Margin = Laba ÷ Pendapatan) cukup diisi angkanya; mesin mengubahnya menjadi rumus. Rumus juga boleh ditulis langsung, mis. "=B2*C2" atau "=SUM(B2:B6)", dengan anggapan tabel dimulai di sel A1 (header = baris 1). Rumus antar-sheet: "='Nama sheet'!D2".
@@ -49,7 +49,7 @@ final class DocumentService
     /** Panduan untuk model: mesin WordDocument menata Markdown menjadi dokumen Word profesional. */
     public const DOCX_GUIDE = <<<'TXT'
         Tulis dokumen lengkap dalam Markdown tanpa basa-basi pembuka. Mesin kami menatanya otomatis menjadi dokumen Word profesional (judul berwarna, daftar isi untuk dokumen panjang, header/footer bernomor halaman, tabel rapi, grafik).
-        - Laporan/proposal/SOP: mulai dengan "# Judul", baris berikutnya subjudul singkat (instansi/tujuan), lalu bagian "## " dan subbagian "### ". Opsional "Tema: biru|hijau|teal|merah|oranye|ungu|indigo|gelap".
+        - Laporan/proposal/SOP: mulai dengan "# Judul", baris berikutnya subjudul singkat (instansi/tujuan), lalu bagian "## " dan subbagian "### ". Opsional "Tema: biru|hijau|teal|merah|oranye|ungu|indigo|gelap", atau "Warna: warna utama, warna aksen" (nama warna atau kode hex) bila pengguna meminta perpaduan warna.
         - Surat resmi: JANGAN pakai "# "; mulai dari kop/nomor, tiap baris "Nomor: …", "Lampiran: …", "Perihal: …" di baris sendiri, lalu tujuan, salam, isi, "Hormat kami," dan nama penanda tangan **tebal** + jabatan.
         - Gunakan **tebal**, *miring*, daftar bernomor/berpoin (boleh bertingkat), daftar centang "- [ ] tugas", dan tabel Markdown untuk data (baris "Total" di akhir bila relevan).
         - Kotak sorotan: "> [!NOTE] …", "> [!TIP] …", "> [!WARNING] …", "> [!IMPORTANT] …" atau "> **Catatan:** …".
@@ -72,7 +72,8 @@ final class DocumentService
     }
 
     /** @return array{name:string, stored_name:string, mime:string, size:int} */
-    public static function generate(string $format, string $markdown, string $title, int $userId = 0): array
+    /** $colors: permintaan warna dari pesan pengguna (mis. "#1D4ED8, #FACC15"), dipakai DOCX/XLSX/PPTX. */
+    public static function generate(string $format, string $markdown, string $title, int $userId = 0, string $colors = ''): array
     {
         Util::raiseMemory(); // PPTX/XLSX dengan grafik & PDF bisa melewati 128 MB
         @set_time_limit(300);
@@ -88,9 +89,9 @@ final class DocumentService
             'txt'  => file_put_contents($path, self::toText($markdown)),
             'html' => file_put_contents($path, self::html($markdown, $title)),
             'pdf'  => self::pdf($path, $markdown, $title),
-            'docx' => self::docx($path, $markdown, $title),
-            'xlsx' => self::xlsx($path, $markdown, $title),
-            'pptx' => self::pptx($path, $markdown, $title),
+            'docx' => WordDocument::build($path, $markdown, $title, $colors),
+            'xlsx' => Workbook::build($path, $markdown, $title, $colors),
+            'pptx' => Presentation::build($path, $markdown, $title, $colors),
         };
         chmod($path, 0640);
 
@@ -137,16 +138,6 @@ final class DocumentService
         file_put_contents($path, $dompdf->output());
     }
 
-    private static function docx(string $path, string $md, string $title): void
-    {
-        WordDocument::build($path, $md, $title);
-    }
-
-    private static function xlsx(string $path, string $md, string $title): void
-    {
-        Workbook::build($path, $md, $title);
-    }
-
     /** HTML mandiri: pakai blok ```html dari jawaban bila ada; selain itu render Markdown dengan gaya bawaan. */
     private static function html(string $md, string $title): string
     {
@@ -166,10 +157,5 @@ final class DocumentService
             . 'h1,h2,h3{line-height:1.25}h1{font-size:2rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:8px 10px;text-align:left}'
             . 'pre{background:#0f1222;color:#e8eaf4;padding:14px;border-radius:10px;overflow:auto}code{font-family:ui-monospace,Menlo,monospace}blockquote{border-left:3px solid var(--accent);margin:0;padding:4px 14px;color:var(--muted)}'
             . "</style>\n</head>\n<body>\n{$body}\n</body>\n</html>\n";
-    }
-
-    private static function pptx(string $path, string $md, string $title): void
-    {
-        Presentation::build($path, $md, $title);
     }
 }

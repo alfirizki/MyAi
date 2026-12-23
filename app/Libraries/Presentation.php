@@ -128,9 +128,13 @@ final class Presentation
     private int $page = 0;
     private int $pages = 0;
 
-    public static function build(string $path, string $md, string $title): void
+    /** $colors: permintaan warna dari pesan pengguna (Presentation::colorRequest), mengalahkan "Tema:" di Markdown. */
+    public static function build(string $path, string $md, string $title, string $colors = ''): void
     {
         $deck = self::parse($md, $title);
+        if ($colors !== '') {
+            $deck['theme'] = $colors;
+        }
         (new self())->render($deck, $path);
     }
 
@@ -181,8 +185,8 @@ final class Presentation
                 if ($type === 'paragraph') {
                     foreach (preg_split('/\R/', $b['text']) as $line) {
                         $line = trim(Markdown::plain($line));
-                        if (preg_match('/^tema\s*:\s*(\w+)/iu', $line, $m)) {
-                            $deck['theme'] = mb_strtolower($m[1]);
+                        if (($v = self::themeLine($line)) !== null) {
+                            $deck['theme'] = $v;
                         } elseif (preg_match('/^(gaya|style)\s*:\s*(\w+)/iu', $line, $m)) {
                             $deck['style'] = mb_strtolower($m[2]);
                         } elseif (preg_match('/^(sumber|source)\s*:\s*(.+)$/iu', $line, $m)) {
@@ -458,6 +462,200 @@ final class Presentation
         return $best;
     }
 
+    /** Nama warna (Indonesia & Inggris) → hex. Frasa lebih panjang dicocokkan dulu ("biru tua" sebelum "biru"). */
+    public const COLOR_NAMES = [
+        'biru dongker' => '1E3A8A', 'biru tua' => '1E3A8A', 'biru navy' => '1E3A8A', 'biru muda' => '38BDF8', 'biru langit' => '0EA5E9', 'biru laut' => '0369A1',
+        'hijau tua' => '166534', 'hijau muda' => '4ADE80', 'hijau army' => '4B5320', 'hijau botol' => '14532D', 'hijau mint' => '34D399', 'hijau tosca' => '0D9488',
+        'merah tua' => '7F1D1D', 'merah muda' => 'EC4899', 'merah marun' => '7F1D1D', 'merah bata' => 'B45309', 'abu tua' => '374151', 'abu muda' => 'CBD5E1',
+        'ungu muda' => 'A78BFA', 'ungu tua' => '4C1D95', 'kuning emas' => 'CA8A04', 'kuning muda' => 'FDE68A', 'cokelat muda' => 'C08457', 'coklat muda' => 'C08457',
+        'abu-abu' => '6B7280', 'dongker' => '1E3A8A', 'navy' => '1E3A8A', 'biru' => '1D4ED8', 'hijau' => '15803D', 'merah' => 'B91C1C', 'kuning' => 'FACC15',
+        'oranye' => 'EA580C', 'orange' => 'EA580C', 'jingga' => 'EA580C', 'ungu' => '7E22CE', 'violet' => '7C3AED', 'lavender' => 'A78BFA', 'pink' => 'DB2777',
+        'magenta' => 'C026D3', 'fuchsia' => 'C026D3', 'tosca' => '0D9488', 'toska' => '0D9488', 'teal' => '0F766E', 'cyan' => '06B6D4', 'sian' => '06B6D4',
+        'turquoise' => '14B8A6', 'mint' => '34D399', 'lime' => '84CC16', 'olive' => '708238', 'zaitun' => '708238', 'emas' => 'CA8A04', 'gold' => 'CA8A04',
+        'perak' => '94A3B8', 'silver' => '94A3B8', 'cokelat' => '92400E', 'coklat' => '92400E', 'brown' => '92400E', 'krem' => 'E7D7B5', 'cream' => 'E7D7B5',
+        'beige' => 'D6C7A1', 'marun' => '7F1D1D', 'maroon' => '7F1D1D', 'burgundy' => '800020', 'salem' => 'FA8072', 'salmon' => 'FA8072', 'koral' => 'F97362',
+        'coral' => 'F97362', 'peach' => 'FDBA8C', 'persik' => 'FDBA8C', 'nila' => '4F46E5', 'indigo' => '4F46E5', 'hitam' => '111827', 'black' => '111827',
+        'abu' => '6B7280', 'grey' => '6B7280', 'gray' => '6B7280', 'blue' => '1D4ED8', 'green' => '15803D', 'red' => 'B91C1C', 'yellow' => 'FACC15', 'purple' => '7E22CE',
+    ];
+
+    /** Daftar warna (hex, tanpa #) dari teks: kode #RGB/#RRGGBB dan nama warna, urut kemunculan, maks. 4; putih diabaikan (latar). */
+    public static function colorSpec(string $text): array
+    {
+        $names = array_keys(self::COLOR_NAMES);
+        usort($names, static fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a));
+        $alt = implode('|', array_map(static fn ($n) => preg_quote($n, '/'), $names));
+        preg_match_all('/#([0-9a-f]{6}|[0-9a-f]{3})\b|(?<!\p{L})(' . $alt . ')(?!\p{L})/iu', $text, $m, PREG_SET_ORDER);
+        $out = [];
+        foreach ($m as $hit) {
+            if (($hit[1] ?? '') !== '') {
+                $h = strtoupper($hit[1]);
+                $out[] = strlen($h) === 3 ? $h[0] . $h[0] . $h[1] . $h[1] . $h[2] . $h[2] : $h;
+            } else {
+                $out[] = self::COLOR_NAMES[mb_strtolower($hit[2])];
+            }
+        }
+
+        return array_slice(array_values(array_unique($out)), 0, 4);
+    }
+
+    /**
+     * Permintaan warna di pesan pengguna, mis. "pakai warna hijau dan emas", "kombinasi biru dongker + kuning",
+     * "warna brand #0F4C81 #F2A900". Kembali "" bila tidak ada. Warna setelah "jangan/tanpa/selain/bukan" diabaikan.
+     */
+    public static function colorRequest(string $msg): string
+    {
+        if (! preg_match_all('/(?<!\p{L})(warna|warnanya|tema|palet|palette|kombinasi warna|perpaduan warna|paduan warna|nuansa|bernuansa|dominan|colou?rs?|brand colou?rs?)(?!\p{L})(.{0,90})/iu', $msg, $mm, PREG_SET_ORDER)) {
+            return '';
+        }
+        $colors = [];
+        foreach ($mm as $hit) {
+            $window = preg_split('/[.\n;!?]/u', $hit[2])[0];
+            // buang warna yang ditolak: "jangan merah", "selain biru"
+            $window = preg_replace('/(?<!\p{L})(jangan|tanpa|selain|bukan|hindari|kecuali|no|not)(?!\p{L})\s+(?:pakai\s+|warna\s+)?(#[0-9a-f]{3,6}|[\p{L}-]+(?:\s(?:tua|muda))?)/iu', ' ', $window);
+            $colors = array_merge($colors, self::colorSpec((string) $window));
+        }
+        $colors = array_slice(array_values(array_unique($colors)), 0, 4);
+
+        return $colors ? '#' . implode(', #', $colors) : '';
+    }
+
+    /**
+     * Baris opsi warna: "Tema: x" selalu; "Warna:/Palet:" hanya bila isinya murni daftar warna
+     * (agar "Warna: Merah" di isi spesifikasi produk tidak dianggap perintah). Kembali nilainya atau null.
+     */
+    public static function themeLine(string $line): ?string
+    {
+        if (! preg_match('/^\s*(tema|warna|palet|palette|colou?rs?)\s*:\s*(.{2,120})$/iu', $line, $m)) {
+            return null;
+        }
+        $v = trim($m[2]);
+        if (mb_strtolower($m[1]) === 'tema') {
+            return $v;
+        }
+        $names = array_keys(self::COLOR_NAMES);
+        usort($names, static fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a));
+        $rest = preg_replace('/#[0-9a-f]{3,6}\b/iu', ' ', mb_strtolower($v));
+        $rest = preg_replace('/(?<!\p{L})(' . implode('|', array_map(static fn ($n) => preg_quote($n, '/'), $names)) . '|putih|white|dan|and|dengan|serta|tua|muda|aksen|utama|kombinasi|perpaduan)(?!\p{L})/u', ' ', $rest);
+
+        return trim(preg_replace('/[\s,&+\/\-–—]+/u', '', $rest)) === '' && self::colorSpec($v) ? $v : null;
+    }
+
+    /** Luminans relatif WCAG. */
+    public static function luminance(string $hex): float
+    {
+        $c = array_map(static function ($i) use ($hex) {
+            $v = hexdec(substr($hex, $i, 2)) / 255;
+
+            return $v <= 0.03928 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4;
+        }, [0, 2, 4]);
+
+        return 0.2126 * $c[0] + 0.7152 * $c[1] + 0.0722 * $c[2];
+    }
+
+    public static function contrast(string $a, string $b): float
+    {
+        [$x, $y] = [self::luminance($a), self::luminance($b)];
+
+        return (max($x, $y) + 0.05) / (min($x, $y) + 0.05);
+    }
+
+    /** Warna teks yang terbaca di atas latar $bg. */
+    public static function onColor(string $bg, string $dark = '111827'): string
+    {
+        return self::contrast($bg, 'FFFFFF') >= 3 ? 'FFFFFF' : $dark;
+    }
+
+    /**
+     * Palet lengkap: [nama, [primary, dark, soft, ink, muted, series], accent]. $wanted boleh nama tema ("hijau"),
+     * atau perpaduan warna ("biru dongker dan emas", "#0F4C81, #F2A900"); kosong = tebakan topik.
+     */
+    public static function palette(string $wanted, string $topic, string $default = 'indigo', string $body = ''): array
+    {
+        $plain = mb_strtolower(trim($wanted));
+        $theme = self::themeFor($plain, '', '');
+        $colors = self::colorSpec($plain);
+        // satu kata yang memang nama tema bawaan → tema bawaan (palet yang sudah diselaraskan)
+        if ($theme !== '' && ! str_contains($plain, '#') && count($colors) <= 1 && ! preg_match('/\s(dan|&|\+|,)\s?/u', $plain)) {
+            return [$theme, self::THEMES[$theme], self::THEMES[$theme][0]];
+        }
+        if ($colors) {
+            return ['kustom', self::customTheme($colors), self::accentOf($colors)];
+        }
+        $theme = self::themeFor('', $topic, $default, $body);
+
+        return [$theme, self::THEMES[$theme], self::THEMES[$theme][0]];
+    }
+
+    /** Warna aksen (warna kedua permintaan, atau versi terang warna pertama bila warna itu terlalu terang untuk teks). */
+    private static function accentOf(array $colors): string
+    {
+        $usable = array_values(array_filter($colors, static fn ($c) => self::luminance($c) > 0.02 || count($colors) === 1));
+        if (isset($usable[1])) {
+            return $usable[1];
+        }
+
+        return $usable[0] ?? $colors[0];
+    }
+
+    /** Tema dari 1–4 warna pengguna; warna utama digelapkan seperlunya agar teks berwarna tetap terbaca (kontras ≥ 3:1). */
+    public static function customTheme(array $colors): array
+    {
+        // warna sangat gelap (hitam/dongker) dipakai sebagai latar sampul bila ada warna lain
+        $darkPick = null;
+        if (count($colors) > 1) {
+            foreach ($colors as $i => $c) {
+                if (self::luminance($c) < 0.03) {
+                    $darkPick = $c;
+                    unset($colors[$i]);
+                    break;
+                }
+            }
+            $colors = array_values($colors);
+        }
+        $p = $colors[0];
+        for ($i = 0; $i < 20 && self::contrast($p, 'FFFFFF') < 3.2; $i++) {
+            $p = self::mix($p, '000000', 0.08);
+        }
+        $dark = $darkPick ?? (self::luminance($p) < 0.03 ? self::mix($p, '000000', 0.35) : self::mix($p, '0A0F1C', 0.72));
+        $soft = self::mix($p, 'FFFFFF', 0.92);
+        $ink = self::mix($p, '0F1115', 0.86);
+        $muted = self::mix($p, '6B7280', 0.78);
+        $series = [$p];
+        foreach (array_slice($colors, 1) as $c) {
+            $series[] = $c;
+        }
+        if ($darkPick) {
+            $series[] = $darkPick;
+        }
+        foreach (['64748B', '0EA5E9', 'F59E0B', '10B981', 'E11D48', '8B5CF6'] as $c) {
+            if (count($series) >= 6) {
+                break;
+            }
+            $close = false;
+            foreach ($series as $x) {
+                $close = $close || self::distance($x, $c) < 60;
+            }
+            if (! $close) {
+                $series[] = $c;
+            }
+        }
+        while (count($series) < 6) {
+            $series[] = self::mix($p, 'FFFFFF', 0.25 * (count($series) - 1));
+        }
+
+        return [$p, $dark, $soft, $ink, $muted, $series];
+    }
+
+    private static function distance(string $a, string $b): float
+    {
+        $d = 0;
+        foreach ([0, 2, 4] as $i) {
+            $d += (hexdec(substr($a, $i, 2)) - hexdec(substr($b, $i, 2))) ** 2;
+        }
+
+        return sqrt($d);
+    }
+
     /** Tema yang diminta ("Tema: x") atau ditebak dari topik; dipakai juga oleh pembuat Excel & Word. */
     public static function themeFor(string $wanted, string $topic, string $default = 'indigo', string $body = ''): string
     {
@@ -494,11 +692,10 @@ final class Presentation
         // Warna dan gaya mengikuti topik seluruh deck (judul berbobot lebih), kecuali ditulis "Tema:" / "Gaya:".
         $head = $deck['title'] . ' ' . $deck['subtitle'];
         $body = implode("\n", array_map(static fn ($s) => $s['title'] . ' ' . implode(' ', $s['lead']) . ' ' . implode(' ', $s['items']), $deck['slides']));
-        $theme = self::themeFor($deck['theme'], $head, 'indigo', $body);
+        [$theme, [$p, $dark, $soft, $ink, $muted, $series], $accent] = self::palette($deck['theme'], $head, 'indigo', $body);
         $style = self::styleFor($deck['style'] ?? '', $head, $body);
-        [$p, $dark, $soft, $ink, $muted, $series] = self::THEMES[$theme];
         $this->t = ['p' => $p, 'dark' => $dark, 'soft' => $soft, 'ink' => $ink, 'muted' => $muted, 'series' => $series, 'line' => 'E3E6EF', 'body' => '2B3150', 'bg' => 'FFFFFF',
-            'style' => $style, 'hfont' => self::HEAD_FONT[$style] ?? self::FONT];
+            'style' => $style, 'hfont' => self::HEAD_FONT[$style] ?? self::FONT, 'a' => $accent];
         $this->theme = $theme;
         $this->deckTitle = $deck['title'];
         $this->deckSource = $deck['source'] ?? '';
@@ -709,12 +906,12 @@ final class Presentation
     {
         $t = $this->t;
         match ($t['style']) {
-            'korporat' => [$this->rect($slide, self::M, $y + 1, self::W - 2 * self::M, 1, $t['line']), $this->rect($slide, self::M, $y, 64, 3, $t['p'])],
+            'korporat' => [$this->rect($slide, self::M, $y + 1, self::W - 2 * self::M, 1, $t['line']), $this->rect($slide, self::M, $y, 64, 3, $t['p']), $this->rect($slide, self::M + 64, $y, 16, 3, $t['a'])],
             'ceria' => array_map(fn ($i) => $this->rect($slide, self::M + $i * 22, $y, 16, 6, $t['series'][$i], true), [0, 1, 2]),
-            'teknologi' => [$this->rect($slide, self::M, $y, 28, 4, $t['p']), $this->rect($slide, self::M + 34, $y, 8, 4, $t['p']), $this->rect($slide, self::M + 48, $y, 4, 4, $t['p'])],
-            'alam' => [$this->rect($slide, self::M, $y, 44, 5, $t['p'], true), $this->rect($slide, self::M + 50, $y, 14, 5, self::mix($t['p'], 'FFFFFF', 0.5), true)],
-            'elegan' => [$this->rect($slide, self::M, $y + 1, 70, 2, $t['p']), $this->rect($slide, self::M + 76, $y - 1, 6, 6, $t['p'], false, AutoShape::TYPE_DIAMOND)],
-            default => $this->rect($slide, self::M, $y, 44, 4, $t['p'], true),
+            'teknologi' => [$this->rect($slide, self::M, $y, 28, 4, $t['p']), $this->rect($slide, self::M + 34, $y, 8, 4, $t['a']), $this->rect($slide, self::M + 48, $y, 4, 4, $t['a'])],
+            'alam' => [$this->rect($slide, self::M, $y, 44, 5, $t['p'], true), $this->rect($slide, self::M + 50, $y, 14, 5, $t['a'] !== $t['p'] ? $t['a'] : self::mix($t['p'], 'FFFFFF', 0.5), true)],
+            'elegan' => [$this->rect($slide, self::M, $y + 1, 70, 2, $t['p']), $this->rect($slide, self::M + 76, $y - 1, 6, 6, $t['a'], false, AutoShape::TYPE_DIAMOND)],
+            default => $t['a'] !== $t['p'] ? [$this->rect($slide, self::M, $y, 44, 4, $t['p'], true), $this->rect($slide, self::M + 48, $y, 12, 4, $t['a'], true)] : $this->rect($slide, self::M, $y, 44, 4, $t['p'], true),
         };
     }
 
@@ -728,6 +925,7 @@ final class Presentation
                 $this->rect($slide, self::M, self::H - 40, self::W - 2 * self::M, 1, $t['line']);
                 $this->rect($slide, 0, self::H - 4, self::W, 4, $t['dark']);
                 $this->rect($slide, 0, self::H - 4, 220, 4, $t['p']);
+                $this->rect($slide, 220, self::H - 4, 60, 4, $t['a']);
                 break;
             case 'ceria':
                 $w = self::W / 4;
@@ -740,21 +938,26 @@ final class Presentation
             case 'teknologi':
                 $this->rect($slide, 0, self::H - 3, self::W, 3, $t['dark']);
                 $this->rect($slide, 0, self::H - 3, self::W * 0.32, 3, $t['p']);
+                $this->rect($slide, self::W * 0.32, self::H - 3, self::W * 0.08, 3, $t['a']);
                 foreach ([0, 1, 2] as $i) {
-                    $this->rect($slide, self::W - self::M - 10 - $i * 12, 22, 6, 6, self::mix($t['p'], 'FFFFFF', $i * 0.3));
+                    $this->rect($slide, self::W - self::M - 10 - $i * 12, 22, 6, 6, self::mix($i === 0 ? $t['a'] : $t['p'], 'FFFFFF', $i * 0.3));
                 }
                 break;
             case 'alam':
-                $this->rect($slide, 0, $y, self::W, 6, self::mix($t['p'], 'FFFFFF', 0.55));
+                $this->rect($slide, 0, $y, self::W, 6, $t['a'] !== $t['p'] ? $t['a'] : self::mix($t['p'], 'FFFFFF', 0.55));
                 $this->rect($slide, 0, $y, self::W * 0.6, 6, $t['p']);
                 $this->rect($slide, self::W - 90, -60, 150, 150, $t['soft'], false, AutoShape::TYPE_OVAL);
                 break;
             case 'elegan':
                 $this->rect($slide, self::M, self::H - 40, self::W - 2 * self::M, 1, self::mix($t['p'], 'FFFFFF', 0.55));
                 $this->rect($slide, 0, self::H - 3, self::W, 3, $t['p']);
+                $this->rect($slide, self::W / 2 - 40, self::H - 3, 80, 3, $t['a']);
                 break;
             default:
                 $this->rect($slide, 0, $y, self::W, 6, $t['p']);
+                if ($t['a'] !== $t['p']) {
+                    $this->rect($slide, self::W * 0.78, $y, self::W * 0.22, 6, $t['a']);
+                }
         }
     }
 
@@ -775,7 +978,7 @@ final class Presentation
                 $slide->setBackground((new BgColor())->setColor(new Color('FF' . $bg)));
                 if ($kind === 'cover') {
                     $this->rect($slide, self::W * 0.7, 0, self::W * 0.3, self::H, $bg === $p ? self::mix($p, $t['dark'], 0.4) : $p);
-                    $this->rect($slide, self::W * 0.7 - 10, 0, 4, self::H, self::mix($p, 'FFFFFF', 0.35));
+                    $this->rect($slide, self::W * 0.7 - 10, 0, 4, self::H, $t['a'] !== $p ? $t['a'] : self::mix($p, 'FFFFFF', 0.35));
                     $this->rect($slide, self::W * 0.7 + 40, self::H - 120, self::W * 0.3 - 80, 1, self::mix('FFFFFF', $p, 0.5));
                 } else {
                     $this->rect($slide, 0, 0, self::W, 8, $bg === $p ? $t['dark'] : $p);
@@ -808,11 +1011,12 @@ final class Presentation
                         if ($k < 0.35) {
                             continue;
                         }
-                        $this->rect($slide, $x0 + $c * 32, ($closing ? 36 : 60) + $r * 32, 12, 12, self::mix($p, $bg, 1.05 - $k));
+                        $dot = $k >= 0.9 && $t['a'] !== $p ? $t['a'] : self::mix($p, $bg, 1.05 - $k);   // sebagian titik memakai warna aksen
+                        $this->rect($slide, $x0 + $c * 32, ($closing ? 36 : 60) + $r * 32, 12, 12, $dot);
                     }
                 }
                 $this->rect($slide, 0, self::H - 4, self::W, 4, $bg === $p ? $t['dark'] : $p);
-                $this->rect($slide, $closing ? self::W - 260 : self::W - 300, self::H - 110, 220, 1, self::mix($p, $bg, 0.4));
+                $this->rect($slide, $closing ? self::W - 260 : self::W - 300, self::H - 110, 220, 1, $t['a'] !== $p ? $t['a'] : self::mix($p, $bg, 0.4));
                 break;
             case 'alam':
                 $slide->setBackground((new BgColor())->setColor(new Color('FF' . $bg)));
@@ -820,7 +1024,7 @@ final class Presentation
                 $hill = $bg === $p ? self::mix('FFFFFF', $p, 0.15) : $p;
                 $this->rect($slide, -200, self::H - 120, 760, 320, self::mix($hill, $bg, 0.55), false, AutoShape::TYPE_OVAL);
                 $this->rect($slide, 380, self::H - 90, 820, 340, self::mix($hill, $bg, 0.3), false, AutoShape::TYPE_OVAL);
-                $this->rect($slide, self::W - 210, 46, 120, 120, self::mix($hill, $bg, 0.75), false, AutoShape::TYPE_OVAL);
+                $this->rect($slide, self::W - 210, 46, 120, 120, $t['a'] !== $p ? $t['a'] : self::mix($hill, $bg, 0.75), false, AutoShape::TYPE_OVAL);
                 break;
             case 'elegan':
                 $slide->setBackground((new BgColor())->setColor(new Color('FF' . $bg)));
@@ -828,19 +1032,19 @@ final class Presentation
                 $frame->setOffsetX(28)->setOffsetY(28)->setWidth(self::W - 56)->setHeight(self::H - 56);
                 $frame->getFill()->setFillType(Fill::FILL_NONE);
                 $frame->getOutline()->setWidth(1)->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF' . ($bg === $p ? self::mix('FFFFFF', $p, 0.5) : $p)));
-                $this->rect($slide, self::W / 2 - 5, 23, 10, 10, $bg === $p ? 'FFFFFF' : $p, false, AutoShape::TYPE_DIAMOND);
-                $this->rect($slide, self::W / 2 - 5, self::H - 33, 10, 10, $bg === $p ? 'FFFFFF' : $p, false, AutoShape::TYPE_DIAMOND);
+                $this->rect($slide, self::W / 2 - 5, 23, 10, 10, $bg === $p ? 'FFFFFF' : $t['a'], false, AutoShape::TYPE_DIAMOND);
+                $this->rect($slide, self::W / 2 - 5, self::H - 33, 10, 10, $bg === $p ? 'FFFFFF' : $t['a'], false, AutoShape::TYPE_DIAMOND);
                 break;
             default:
                 $slide->setBackground((new BgColor())->setColor(new Color('FF' . $bg)));
                 if ($kind === 'cover') {
                     $this->rect($slide, self::W - 300, -140, 460, 460, $p, false, AutoShape::TYPE_OVAL);
-                    $this->rect($slide, self::W - 150, 300, 300, 300, self::mix($p, $t['dark'], 0.45), false, AutoShape::TYPE_OVAL);
+                    $this->rect($slide, self::W - 150, 300, 300, 300, $t['a'] !== $p ? $t['a'] : self::mix($p, $t['dark'], 0.45), false, AutoShape::TYPE_OVAL);
                 } elseif ($kind === 'section') {
                     $this->rect($slide, self::W - 260, -80, 380, 380, self::mix('FFFFFF', $p, 0.12), false, AutoShape::TYPE_OVAL);
                 } else {
                     $this->rect($slide, -120, self::H - 220, 360, 360, $p, false, AutoShape::TYPE_OVAL);
-                    $this->rect($slide, self::W - 140, -100, 260, 260, self::mix($p, $t['dark'], 0.45), false, AutoShape::TYPE_OVAL);
+                    $this->rect($slide, self::W - 140, -100, 260, 260, $t['a'] !== $p ? $t['a'] : self::mix($p, $t['dark'], 0.45), false, AutoShape::TYPE_OVAL);
                 }
         }
 
@@ -891,7 +1095,7 @@ final class Presentation
         $x = $center ? (self::W - 700) / 2 : self::M;
         $w = $center ? 700 : $w;
         $align = $center ? Alignment::HORIZONTAL_CENTER : Alignment::HORIZONTAL_LEFT;
-        $accent = $t['style'] === 'ceria' ? $t['series'][1] : $t['p'];
+        $accent = $t['style'] === 'ceria' ? $t['series'][1] : $t['a'];
         $this->rect($slide, $center ? self::W / 2 - 28 : self::M, 150, 56, 6, $accent, true);
         $title = self::clip($deck['title'], 140);
         $size = $this->hfit($title, $w, 186, 44, 20);
@@ -908,7 +1112,7 @@ final class Presentation
     {
         $t = $this->t;
         $this->rect($slide, 0, 0, 330, self::H, $t['style'] === 'ceria' ? $t['p'] : $t['dark']);
-        $this->rect($slide, 56, 200, 44, 5, $t['style'] === 'ceria' ? $t['series'][1] : $t['p'], true);
+        $this->rect($slide, 56, 200, 44, 5, $t['style'] === 'ceria' ? $t['series'][1] : $t['a'], true);
         $this->text($slide, 56, 214, 240, 60, 'Agenda', 38, 'FFFFFF', ['bold' => true, 'font' => $t['hfont']]);
         $this->text($slide, 56, 272, 240, 40, count($items) . ' pokok bahasan', 14, self::mix('FFFFFF', $t['dark'], 0.4));
         $items = array_slice($items, 0, 7);
@@ -918,8 +1122,9 @@ final class Presentation
         $fs = max(12, min(19, (int) floor((self::W - 440 - self::M) / (max(array_map('mb_strlen', $labels)) * 0.62))));
         foreach ($items as $i => $it) {
             $cy = $y + $i * $rowH;
-            $this->rect($slide, 384, $cy + ($rowH - 38) / 2, 38, 38, $i === 0 ? $t['p'] : $t['soft'], false, AutoShape::TYPE_OVAL);
-            $this->text($slide, 384, $cy + ($rowH - 38) / 2 + 9, 38, 22, sprintf('%02d', $i + 1), 13, $i === 0 ? 'FFFFFF' : $t['p'], ['bold' => true, 'align' => Alignment::HORIZONTAL_CENTER]);
+            $first = $t['a'];
+            $this->rect($slide, 384, $cy + ($rowH - 38) / 2, 38, 38, $i === 0 ? $first : $t['soft'], false, AutoShape::TYPE_OVAL);
+            $this->text($slide, 384, $cy + ($rowH - 38) / 2 + 9, 38, 22, sprintf('%02d', $i + 1), 13, $i === 0 ? self::onColor($first, $t['ink']) : $t['p'], ['bold' => true, 'align' => Alignment::HORIZONTAL_CENTER]);
             $label = $labels[$i];
             $this->text($slide, 440, $cy + ($rowH - $fs * 1.4) / 2, self::W - 440 - self::M, $fs * 1.6, $label, $fs, $t['ink'], ['bold' => $i === 0]);
             if ($i < count($items) - 1) {
@@ -936,7 +1141,7 @@ final class Presentation
         $x = $center ? 130 : self::M;
         $w = $center ? self::W - 260 : ($t['style'] === 'teknologi' ? 560 : 700);
         $align = $center ? Alignment::HORIZONTAL_CENTER : Alignment::HORIZONTAL_LEFT;
-        $numColor = in_array($t['style'], ['teknologi', 'elegan'], true) ? $t['p'] : self::mix('FFFFFF', $t['p'], 0.35);
+        $numColor = in_array($t['style'], ['teknologi', 'elegan'], true) ? $t['a'] : ($t['a'] !== $t['p'] && self::contrast($t['a'], $t['p']) >= 1.8 ? $t['a'] : self::mix('FFFFFF', $t['p'], 0.35));
         $this->text($slide, $x, 150, $center ? $w : 300, 110, sprintf('%02d', $no), 80, $numColor, ['bold' => true, 'align' => $align, 'font' => $t['hfont']]);
         $title = self::clip(preg_replace('/^(bagian|section|bab)\s*\d+\s*[:.\-–]\s*/iu', '', $s['title']), 90);
         $this->text($slide, $x, 268, $w, 130, $title, $this->hfit($title, $w, 120, 38, 22), $ink, ['bold' => true, 'align' => $align, 'font' => $t['hfont']]);
@@ -952,7 +1157,7 @@ final class Presentation
         [$ink, $sub] = $this->heroDecor($slide, 'closing');
         $closeTitle = self::clip($s['title'], 60);
         $this->text($slide, 120, 180, self::W - 240, 80, $closeTitle, $this->hfit($closeTitle, self::W - 240, 70, 48, 26), $ink, ['bold' => true, 'align' => Alignment::HORIZONTAL_CENTER, 'font' => $t['hfont']]);
-        $this->rect($slide, self::W / 2 - 28, 272, 56, 5, $t['style'] === 'ceria' ? $t['series'][1] : $t['p'], true);
+        $this->rect($slide, self::W / 2 - 28, 272, 56, 5, $t['style'] === 'ceria' ? $t['series'][1] : $t['a'], true);
         $lines = array_merge($s['lead'], $s['items']);
         if ($lines) {
             $this->text($slide, 140, 296, self::W - 280, 90, array_map(static fn ($l) => self::clip($l, 110), array_slice($lines, 0, 3)), 17,

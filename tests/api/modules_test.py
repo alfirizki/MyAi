@@ -229,6 +229,21 @@ def main():
     code, j = U.call('chat', {'text': 'Buatkan laporan singkat ' + RUN, 'document_format': 'docx'})
     check(code == 200 and (j.get('document') or {}).get('name', '').endswith('.docx'), 'chat menghasilkan DOCX', j.get('document'))
 
+    # 1.29: perpaduan warna dari pesan pengguna dipakai di PPTX
+    code, j = U.call('chat', {'text': 'Buatkan presentasi singkat pakai warna #0F4C81 dan #F2A900 ' + RUN, 'document_format': 'pptx'})
+    conv_ppt = j.get('uuid') or (j.get('conversation') or {}).get('uuid')
+    mid = (j.get('document') or {}).get('message_id') or j.get('message_id') or j.get('assistant_id')
+    if conv_ppt and not mid:
+        _, g = U.call('messages', {'uuid': conv_ppt})
+        mid = (g.get('documents') or [{}])[-1].get('message_id', 0)
+    code2, body, _ = U.call('document_download', {'uuid': conv_ppt, 'message_id': mid}, raw=True)
+    xml = b''
+    if code2 == 200 and body[:2] == b'PK':
+        import io, zipfile
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            xml = b''.join(z.read(n) for n in z.namelist() if n.startswith('ppt/slides/slide'))
+    check(code == 200 and b'0F4C81' in xml and b'F2A900' in xml, 'PPTX memakai perpaduan warna yang diminta pengguna', (code, code2, len(xml)))
+
     # ---------------------------------------------------------------- 1.25: profil wajib, foto profil, email oleh admin, WIB
     P = S.Client()
     P.call('session', get=True)

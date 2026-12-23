@@ -777,7 +777,9 @@ class ChatApi extends BaseApi
                 if ($emit) {
                     $emit('status', 'Menyusun dokumen ' . strtoupper($format) . '…');
                 }
-                $docFile = ['kind' => 'document'] + DocumentService::generate($format, $answer, $conv['title'], (int) $user['id']);
+                // Perpaduan warna yang diminta pengguna di pesannya ("pakai warna hijau dan emas") selalu dipakai.
+                $colors = in_array($format, ['pptx', 'docx', 'xlsx'], true) ? \App\Libraries\Presentation::colorRequest($text) : '';
+                $docFile = ['kind' => 'document'] + DocumentService::generate($format, $answer, $conv['title'], (int) $user['id'], $colors);
                 $docFile['name'] = UserStorage::fileName($conv['title'], 'dokumen') . '.' . $format;
                 $content = 'Dokumen ' . strtoupper($format) . " siap diunduh.\n\n" . $answer;
             } catch (\Throwable $e) {

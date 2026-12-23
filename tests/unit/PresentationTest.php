@@ -320,4 +320,68 @@ final class PresentationTest extends CIUnitTestCase
             }
         }
     }
+
+    /** 1.29.0: perpaduan warna permintaan pengguna. */
+    public function testUserColorCombination(): void
+    {
+        $this->assertSame('#15803D, #CA8A04', Presentation::colorRequest('buatkan presentasi pemasaran pakai warna hijau dan emas'));
+        $this->assertSame('#1E3A8A, #FACC15', Presentation::colorRequest('kombinasi warna biru dongker + kuning ya'));
+        $this->assertSame('#0F4C81, #F2A900', Presentation::colorRequest('pakai warna brand kami #0F4C81 dan #f2a900'));
+        $this->assertSame('#A78BFA', Presentation::colorRequest('warnanya ungu muda, jangan merah'));
+        $this->assertSame('', Presentation::colorRequest('presentasi tentang sejarah warna batik'));
+        $this->assertSame('', Presentation::colorRequest('buat presentasi 8 slide tentang kesehatan mental'));
+        $this->assertSame(['AABBCC', '1D4ED8'], Presentation::colorSpec('#abc lalu biru, putih'));
+
+        // "Warna:" hanya opsi bila isinya murni daftar warna
+        $this->assertSame('merah dan emas', Presentation::themeLine('Warna: merah dan emas'));
+        $this->assertNull(Presentation::themeLine('Warna: Merah, ukuran L, bahan katun'));
+        $this->assertSame('hijau', Presentation::themeLine('Tema: hijau'));
+
+        // nama tema tunggal tetap memakai tema bawaan; perpaduan → tema kustom
+        $this->assertSame('hijau', Presentation::palette('hijau', '')[0]);
+        [$name, $colors, $accent] = Presentation::palette('#0F4C81, #F2A900', '');
+        $this->assertSame(['kustom', '0F4C81', 'F2A900'], [$name, $colors[0], $accent]);
+        $this->assertSame('F2A900', $colors[5][1], 'warna kedua = seri grafik kedua');
+        // warna terlalu terang untuk teks digelapkan; aslinya jadi aksen
+        [, $colors, $accent] = Presentation::palette('kuning', '');
+        $this->assertSame('emas', Presentation::palette('kuning', '')[0], 'nama "kuning" sendiri = tema emas bawaan');
+        [, $colors, $accent] = Presentation::palette('#FACC15', '');
+        $this->assertGreaterThanOrEqual(3.0, Presentation::contrast($colors[0], 'FFFFFF'));
+        $this->assertSame('FACC15', $accent);
+        // hitam dipakai sebagai latar gelap
+        [, $colors] = Presentation::palette('hitam dan merah', '');
+        $this->assertSame(['B91C1C', '111827'], [$colors[0], $colors[1]]);
+
+        // permintaan di pesan pengguna mengalahkan "Tema:" di Markdown; aksen ikut tampil
+        $path = WRITEPATH . 'uploads/phpunit-colors.pptx';
+        @mkdir(dirname($path), 0750, true);
+        Presentation::build($path, "# Laporan\nSub\nTema: merah\n\n## Isi\n- a: b\n- c: d\n- e: f\n\n## Terima kasih\nSalam", 'x', '#0F4C81, #F2A900');
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($path) === true);
+        $all = '';
+        for ($i = 1; $i <= 4; $i++) {
+            $all .= (string) $zip->getFromName("ppt/slides/slide{$i}.xml");
+        }
+        $zip->close();
+        @unlink($path);
+        $this->assertStringContainsString('0F4C81', $all);
+        $this->assertStringContainsString('F2A900', $all);
+        $this->assertStringNotContainsString('B91C1C', $all, 'Tema: merah dikalahkan permintaan pengguna');
+
+        // Excel & Word ikut memakai perpaduan warna
+        foreach (['xlsx' => \App\Libraries\Workbook::class, 'docx' => \App\Libraries\WordDocument::class] as $ext => $class) {
+            $file = WRITEPATH . "uploads/phpunit-colors.{$ext}";
+            $class::build($file, "# Data\nWarna: #0F4C81, #F2A900\n\n## Sheet\n| A | B |\n|---|---|\n| x | 1 |\n\nIsi paragraf.", 'x');
+            $zip = new ZipArchive();
+            $this->assertTrue($zip->open($file) === true, $ext);
+            $xml = '';
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $xml .= (string) $zip->getFromIndex($i);
+            }
+            $zip->close();
+            @unlink($file);
+            $this->assertStringContainsStringIgnoringCase('0F4C81', $xml, $ext);
+            $this->assertStringNotContainsString('Warna: #0F4C81', $xml, "{$ext}: baris opsi tidak ikut jadi isi");
+        }
+    }
 }

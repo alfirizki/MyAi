@@ -70,9 +70,14 @@ final class Workbook
     private array $t = [];
     private array $layout = [];   // nama sheet (lower) → baris header tabel pertama
 
-    public static function build(string $path, string $md, string $title): void
+    /** $colors: permintaan warna dari pesan pengguna (Presentation::colorRequest), mengalahkan "Tema:". */
+    public static function build(string $path, string $md, string $title, string $colors = ''): void
     {
-        (new self())->render(self::parse($md, $title), $path);
+        $wb = self::parse($md, $title);
+        if ($colors !== '') {
+            $wb['theme'] = $colors;
+        }
+        (new self())->render($wb, $path);
     }
 
     /* ------------------------------------------------------------------ parsing */
@@ -124,8 +129,8 @@ final class Workbook
                     $lines = [];
                     foreach (preg_split('/\R/u', $b['text']) as $line) {
                         $plain = trim(Markdown::plain($line));
-                        if (preg_match('/^tema\s*:\s*([\p{L}]+)/iu', $plain, $m)) {
-                            $wb['theme'] = mb_strtolower($m[1]);
+                        if (($v = Presentation::themeLine($plain)) !== null) {
+                            $wb['theme'] = $v;
                         } elseif (preg_match('/^(?:grafik|chart|diagram)\s*:\s*([\p{L}]+)\s*(?:[—–\-:|]\s*(.+))?$/iu', $plain, $m)) {
                             $kind = self::CHART_ALIAS[mb_strtolower($m[1])] ?? 'column';
                             $chart = ['kind' => $kind, 'title' => trim($m[2] ?? '')];
@@ -509,8 +514,7 @@ final class Workbook
 
     private function render(array $wb, string $path): void
     {
-        $theme = Presentation::themeFor($wb['theme'], $wb['title'] . ' ' . $wb['subtitle'], 'biru');
-        [$p, $dark, $soft, $ink, $muted, $series] = Presentation::THEMES[$theme];
+        [, [$p, $dark, $soft, $ink, $muted, $series]] = Presentation::palette($wb['theme'], $wb['title'] . ' ' . $wb['subtitle'], 'biru');
         $this->t = ['p' => $p, 'dark' => $dark, 'soft' => $soft, 'ink' => $ink, 'muted' => $muted, 'series' => $series, 'line' => 'D9DEE8', 'band' => self::mix($soft, 'FFFFFF', 0.5)];
 
         $book = new Spreadsheet();
