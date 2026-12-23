@@ -139,4 +139,122 @@ final class PresentationTest extends CIUnitTestCase
         $zip->close();
         @unlink($path);
     }
+
+    /** 1.27.0: pola laporan (gaya deck analisis) dan diagram infografis. */
+    private const REPORT = <<<'MD'
+        # Laporan Outdoor
+        Per Desember
+        Tema: merah
+        Sumber: rekap outdoor 2026
+
+        ## Realisasi baru separuh dari plan
+        - Rp1.193 jt | Plan 2026
+        - **Rp598 jt** | Actual 2026
+        - Distrik: IND 1 naik paling besar
+        - Data: 148 baris tanpa brand
+
+        ## Plan vs actual per distrik
+        Grafik: kolom
+        | Distrik | Plan 2026 | Actual 2026 |
+        |---|---|---|
+        | PKU 1 | 232 | 46 |
+        | PKU 2 | 359 | 218 |
+        - 20% | PKU 1 realisasi
+        - 61% | PKU 2 realisasi
+
+        ## Komposisi data
+        Grafik: donat
+        | Status | Baris |
+        |---|---|
+        | Lama | 393 |
+        | Baru | 49 |
+
+        | Komponen | Plan | Propose | Selisih |
+        |---|---|---|---|
+        | Pajak | 489 | 457 | -32 |
+        | Sewa | 95 | 111 | +16 |
+        | Total | 584 | 568 | -16 |
+
+        ## Alur pengajuan
+        - Tahap 1: Rekap — kumpulkan data
+        - Tahap 2: Validasi — cek rumus
+        - Tahap 3: Persetujuan — ajukan ke regional
+
+        ## Piramida prioritas
+        - Billboard: dampak tertinggi
+        - Papan nama: jangkauan luas
+        - Spanduk: event musiman
+
+        ## Corong konversi lokasi
+        - Usulan: 120 lokasi
+        - Survei: 78 lokasi
+        - Disetujui: 49 lokasi
+
+        ## Siklus evaluasi bulanan
+        - Rencana: tetapkan target
+        - Pasang: eksekusi
+        - Evaluasi: bandingkan dengan plan
+
+        ## Rekomendasi tindak lanjut
+        - Isi brand: 148 baris kosong
+        - Perbaiki rumus: kolom #REF!
+        - Tinjau batal: tiga baris IND 1
+
+        ## Ringkasan
+        Sumber: catatan rapat
+        Layout: baris
+        - Fokus: distrik tertinggal
+        - Waktu: kuartal pertama
+        MD;
+
+    public function testReportPatterns(): void
+    {
+        $deck = Presentation::parse(self::REPORT, 'x');
+        $this->assertSame('rekap outdoor 2026', $deck['source']);
+        $layouts = [];
+        foreach ($deck['slides'] as $s) {
+            $layouts[$s['title']] = Presentation::layoutOf($s);
+        }
+        $this->assertSame([
+            'Realisasi baru separuh dari plan' => 'stats', 'Plan vs actual per distrik' => 'chart', 'Komposisi data' => 'chart',
+            'Alur pengajuan' => 'process', 'Piramida prioritas' => 'pyramid', 'Corong konversi lokasi' => 'funnel',
+            'Siklus evaluasi bulanan' => 'cycle', 'Rekomendasi tindak lanjut' => 'actions', 'Ringkasan' => 'rows',
+        ], $layouts);
+        $kpi = $deck['slides'][0]['items'];
+        $this->assertStringStartsWith('!', $kpi[1], 'nilai tebal = kartu sorotan');
+        $this->assertSame(['Rp598 jt', 'Actual 2026'], Presentation::statParts($kpi[1]));
+        $this->assertFalse(str_starts_with($kpi[0], '!'));
+        $this->assertCount(2, $deck['slides'][2]['tables'], 'tabel kedua = rincian samping grafik');
+        $this->assertSame(['20% | PKU 1 realisasi', '61% | PKU 2 realisasi'], $deck['slides'][1]['items'], 'butir tepat di bawah tabel tetap butir');
+        $this->assertCount(3, $deck['slides'][1]['table']);
+        $this->assertSame('catatan rapat', $deck['slides'][8]['source']);
+
+        $path = WRITEPATH . 'uploads/phpunit-report.pptx';
+        @mkdir(dirname($path), 0750, true);
+        Presentation::build($path, self::REPORT, 'x');
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($path) === true);
+        $all = '';
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = $zip->getNameIndex($i);
+            if (str_ends_with($name, '.xml')) {
+                $this->assertNotFalse(@simplexml_load_string($zip->getFromIndex($i)), 'XML rusak: ' . $name);
+            }
+            if (preg_match('#^ppt/slides/slide\d+\.xml$#', $name)) {
+                $all .= $zip->getFromIndex($i);
+            }
+        }
+        $chart = $zip->getFromName('ppt/charts/' . basename(array_values(array_filter(array_map([$zip, 'getNameIndex'], range(0, $zip->numFiles - 1)), static fn ($n) => preg_match('#^ppt/charts/chart[^/]*\.xml$#', (string) $n)))[0]));
+        $zip->close();
+        @unlink($path);
+        $this->assertStringContainsString('Sumber: rekap outdoor 2026', $all);
+        $this->assertStringContainsString('Sumber: catatan rapat', $all);
+        $this->assertStringContainsString('prstGeom prst="chevron"', $all);
+        $this->assertStringContainsString('prstGeom prst="trapezoid"', $all);
+        $this->assertStringContainsString('<a:t><![CDATA[442]]></a:t>', $all, 'total di tengah donat');
+        $this->assertStringContainsString('Selisih', $all);
+        $this->assertStringContainsString('anchor="ctr"', $all);
+        $this->assertStringNotContainsString('anchorCtr="1"', $all);
+        $this->assertNotFalse($chart);
+    }
 }

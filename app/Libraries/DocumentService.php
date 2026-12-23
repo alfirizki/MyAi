@@ -18,18 +18,20 @@ final class DocumentService
     /** Panduan format deck untuk model: mesin Presentation memilih tata letak dari pola ini. */
     public const PPTX_GUIDE = <<<'TXT'
         Keluarkan presentasi dalam Markdown dengan format berikut (tanpa pengantar di luar slide). Mesin kami menata setiap slide secara otomatis menjadi desain profesional berdasarkan pola isinya, jadi pilih pola yang paling cocok untuk tiap slide:
-        - Baris 1: "# Judul presentasi"; baris 2: subjudul singkat (audiens/tanggal/tujuan); baris 3 opsional: "Tema: biru|indigo|hijau|teal|merah|oranye|ungu|gelap" sesuai topik.
-        - Setiap slide diawali "## Judul slide" berupa kesimpulan/insight (mis. "Penjualan Q4 naik 39%"), bukan sekadar topik.
+        - Baris 1: "# Judul presentasi"; baris 2: subjudul singkat (audiens/tanggal/tujuan); baris 3 opsional: "Tema: biru|indigo|hijau|teal|merah|oranye|ungu|gelap" sesuai topik; baris 4 opsional: "Sumber: asal data" (tampil di kaki setiap slide; boleh juga per slide).
+        - Setiap slide diawali "## Judul slide" berupa kesimpulan/insight yang memuat angka (mis. "Realisasi baru 50% dari plan, PKU 1 paling tertinggal"), bukan sekadar topik.
         - Poin biasa: 3–5 baris "- " (maks. 14 kata). Bentuk "- Label: penjelasan" menebalkan label; 3–4 poin seperti ini tampil sebagai kartu.
-        - Angka kunci/KPI: 2–4 baris "- 38% | Pertumbuhan pendapatan" (nilai | keterangan).
-        - Grafik: tulis "Grafik: kolom|batang|garis|area|pai|donat|tumpuk" lalu tabel Markdown (kolom pertama = kategori, kolom lain = angka tanpa satuan di sel, satuan di judul kolom, mis. "Pendapatan (Rp juta)"). Boleh tambah 2–3 poin insight di bawah tabel. Gunakan garis untuk tren waktu, pai/donat untuk komposisi (≤6 bagian), batang untuk peringkat, tumpuk untuk komposisi per periode.
-        - Linimasa/tahapan: 3–8 baris "- Q1 2026: kegiatan" atau "- Tahap 1: kegiatan".
+        - Ringkasan eksekutif/KPI: 2–4 baris "- 38% | Pertumbuhan pendapatan" (nilai | keterangan); tebalkan satu nilai terpenting ("- **Rp598 jt** | Realisasi") agar menjadi kartu sorotan. Boleh diikuti 2–4 baris "- Label: penjelasan" (mis. Distrik/Lokasi/Data) yang tampil sebagai baris rincian.
+        - Grafik: tulis "Grafik: kolom|batang|garis|area|pai|donat|tumpuk" lalu tabel Markdown (kolom pertama = kategori, kolom lain = angka tanpa satuan di sel, satuan di judul kolom, mis. "Pendapatan (Rp juta)"). Untuk rencana vs realisasi pakai 2 kolom dengan kolom pertama "Plan/Target/Anggaran" (otomatis abu-abu) dan kolom kedua realisasi (warna utama). Di samping grafik boleh salah satu: tabel kedua (rincian, maks. 6 baris), 2–3 KPI "nilai | keterangan", atau 1–3 poin insight; "- Cara membaca: …" tampil sebagai kotak penjelasan berjudul. Garis untuk tren waktu, donat untuk komposisi (≤6 bagian, total tampil di tengah), batang untuk peringkat, tumpuk untuk komposisi per periode.
+        - Linimasa: 3–8 baris "- Q1 2026: kegiatan". Proses/alur: 3–6 baris "- Tahap 1: Nama tahap — penjelasan" (tampil sebagai panah chevron).
+        - Diagram: 3–6 baris "- Label: penjelasan" dengan judul berisi kata piramida/hierarki (piramida), corong/funnel (corong), atau siklus/daur (siklus); atau tulis "Layout: piramida|corong|siklus|proses".
+        - Rekomendasi/tindak lanjut: 3–6 baris "- Tindakan: penjelasan" dengan judul berisi "rekomendasi", "langkah", "yang perlu", atau "prioritas" (tampil sebagai baris bernomor). Akhiri laporan dengan slide seperti ini.
         - Perbandingan: subjudul "### Sebelum" dan "### Sesudah" (2–3 kolom), masing-masing berisi poin.
-        - Tabel data biasa (tanpa "Grafik:") untuk rincian; maksimal 8 baris dan 6 kolom; baris "Total" di akhir bila relevan.
+        - Tabel data biasa (tanpa "Grafik:") untuk rincian; maksimal 10 baris dan 6 kolom; baris "Total" di akhir bila relevan; kolom "Selisih/Perubahan" ditulis dengan tanda +/− (kenaikan otomatis disorot).
         - Kutipan: > "isi kutipan" — Nama, jabatan.
         - Pembatas bagian untuk deck panjang: "# Nama bagian" di antara slide.
         - Catatan pembicara per slide: "> Catatan: ...".
-        - Variasikan pola antar slide (jangan semua poin), satu gagasan per slide, data harus konsisten dan masuk akal. Akhiri dengan "## Terima kasih" berisi 1 baris ajakan/kontak.
+        - Alur laporan yang baik: ringkasan KPI → grafik + rincian per dimensi → temuan → rekomendasi bernomor. Variasikan pola antar slide (jangan semua poin), satu gagasan per slide, angka harus konsisten antar slide dan masuk akal. Untuk deck non-laporan, akhiri dengan "## Terima kasih" berisi 1 baris ajakan/kontak.
         TXT;
 
     /** Panduan untuk model: mesin Workbook mengubah pola ini menjadi spreadsheet berformat, berumus, dan bergrafik. */

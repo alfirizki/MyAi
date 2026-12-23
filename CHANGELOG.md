@@ -4,6 +4,35 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.27.0] - 2027-01-01
+
+**Pembuat PPT lebih pintar: gaya deck laporan profesional dan diagram infografis.**
+
+Dipelajari dari contoh deck laporan dan 13 template referensi. Polanya dibuat ulang dengan bentuk asli PowerPoint, tanpa menyalin gambar atau aset template.
+
+- **Ringkasan KPI:** kartu KPI ringkas. Nilai yang ditebalkan (`- **Rp598 jt** | Realisasi`) menjadi kartu sorotan berwarna. Baris "Label: penjelasan" di bawahnya tampil sebagai baris rincian.
+- **Grafik + panel samping:**
+  - Tabel kedua di slide grafik tampil sebagai tabel rincian di samping grafik. Bisa juga kartu KPI, atau kotak penjelasan berjudul ("Cara membaca: …").
+  - Donat menampilkan total di tengah.
+  - "Plan/Target vs Actual" otomatis: rencana abu-abu, realisasi warna utama, dengan label nilai.
+- **Tabel bergaya laporan:**
+  - Kepala tabel gelap, garis tipis, baris Total tebal, angka rata kanan.
+  - Lebar kolom menyesuaikan isi.
+  - Kolom Selisih/Perubahan: kenaikan disorot.
+- **Tata letak baru (dipilih otomatis):**
+  - Proses: panah chevron, dari "Tahap 1: …".
+  - Piramida dan corong: dari judul berisi kata piramida/corong.
+  - Siklus.
+  - Rekomendasi bernomor: dari judul berisi rekomendasi/langkah/yang perlu, atau 5–6 butir "Label: …".
+  - Baris rincian.
+  - Bisa juga dipaksa dengan `Layout: proses|piramida|corong|siklus|aksi|baris`.
+- **Sumber data:** baris `Sumber: …` (per deck atau per slide) tampil di kaki slide.
+- Panduan AI diperbarui: judul berupa insight berangka, alur laporan KPI → grafik + rincian → temuan → rekomendasi.
+- Perbaikan:
+  - Teks yang seharusnya rata tengah vertikal kini benar.
+  - Ukuran huruf agenda seragam.
+  - Butir "nilai | keterangan" tepat di bawah tabel tidak lagi terbaca sebagai baris tabel.
+
 ## [1.26.0] - 2026-12-31
 
 **OCR lampiran di latar belakang: upload langsung selesai.**

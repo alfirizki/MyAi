@@ -41,6 +41,7 @@ Isi migrasi baru:
 - `000019`: layanan pelanggan: kolom `kind`, `price_request`, `cost_request` di `models` (semua model lama otomatis `chat`), tabel `support_tickets`, `support_messages`, `referral_rewards`, `moderation_events`, kolom refund & PPN di `invoices`, profil penagihan di `workspaces`, serta `referral_code`/`referred_by` di `users`. Tanpa pengaturan baru, perilaku lama tetap sama (referral dan PPN nonaktif; moderasi bawaan aktif).
 - `000024` (1.24.0): kolom personalisasi di `users` (`ai_about`, `ai_style`, `memory_enabled`) dan peran staf baru (`support`, `finance`, `moderator`); tabel `user_memories`, `prompt_templates`, `projects`, `project_files`, `knowledge_chunks` (FULLTEXT), `announcements`, `announcement_reads`, `notifications`, `email_templates`, `webhooks`, `webhook_deliveries`; `conversations.project_id`; fitur paket `storage_mb`, `file_retention_days`, `projects`, `webhooks`.
 - `000026` (1.26.0): kolom `extract_status`, `extract_ocr`, `extract_started_at` di `attachments` untuk OCR latar belakang. Lampiran lama otomatis `done`.
+- `000027` (1.27.0): memperbarui instruksi bawaan skill Presentasi, hanya bila admin belum mengubahnya.
 - `000025` (1.25.0): profil pengguna (`gender`, `country`, `province(_code)`, `city(_code)`, `avatar`, `profile_completed_at`, `verify_required`) dan `workspaces.free_cycle_start`.
 - `000010`: umpan balik jawaban, opsi model (dapat dipilih pengguna, urutan cadangan), dan kolom pembayaran manual di invoice (kode unik, bukti bayar, verifikasi).
 
@@ -57,6 +58,8 @@ Catatan versi 1.12.0: tidak ada migrasi. Pengaturan riset lama tetap berlaku (ku
 Catatan versi 1.13.0: jalankan `php spark migrate --all` (migrasi `000018`). Untuk QRIS otomatis, ikuti [`docs/DANA.md`](docs/DANA.md); tanpa itu alur QRIS statis & transfer bank tetap sama. Cron `chatai:alert` (tiap 5 menit) kini juga mengecek status invoice QRIS DANA, jadi tidak perlu cron baru. Pastikan `POST /v1.0/debit/notify` tidak diblokir firewall/WAF.
 
 Catatan versi 1.14.0: jalankan `php spark migrate --all` (migrasi `000019`). Halaman `/syarat`, `/privasi`, `/refund`, dan `/status` langsung aktif; tinjau teks legalnya. Model embedding/gambar dari provider perlu diubah jenisnya di **Dashboard → Model** dan dicentang **Dapat dipilih** agar muncul di API. Opsional: Turnstile, referral, dan PPN di Pengaturan sistem (README → *Layanan pelanggan*). Bila memakai Cloudflare Turnstile, CSP otomatis mengizinkan `challenges.cloudflare.com`.
+
+Catatan versi 1.27.0: ada migrasi kecil (`000027`), dijalankan otomatis. Pembuat PPT kini menghasilkan deck bergaya laporan: kartu KPI sorotan, grafik dengan tabel atau KPI di sampingnya, plan vs actual, tabel dengan selisih tersorot, proses, piramida, corong, siklus, rekomendasi bernomor, dan sumber data di kaki slide. Tidak ada langkah manual.
 
 Catatan versi 1.26.0: **ada migrasi** (`000026`), dijalankan otomatis oleh updater atau auto-upgrade. Upload gambar dan PDF hasil scan kini langsung selesai, karena OCR dikerjakan proses latar belakang (`php spark chatai:extract`). Bila pesan dikirim sebelum OCR selesai, server menunggu teksnya siap. Butuh `proc_open` dan PHP CLI. Bila tidak tersedia, atau `.env` berisi `chatai.backgroundExtract = false`, OCR dikerjakan langsung seperti sebelumnya. Cron `chatai:reconcile` menyelesaikan OCR yang tertinggal.
 

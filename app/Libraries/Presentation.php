@@ -69,7 +69,10 @@ final class Presentation
         'ungu' => 'pendidikan|sekolah|kampus|pelatihan|training|startup|inovasi',
     ];
 
-    private const LAYOUT_ALIAS = ['kartu' => 'cards', 'cards' => 'cards', 'poin' => 'bullets', 'bullets' => 'bullets', 'statistik' => 'stats', 'stats' => 'stats',
+    private const LAYOUT_ALIAS = ['proses' => 'process', 'alur' => 'process', 'process' => 'process', 'chevron' => 'process', 'piramida' => 'pyramid', 'pyramid' => 'pyramid',
+        'hierarki' => 'pyramid', 'corong' => 'funnel', 'funnel' => 'funnel', 'siklus' => 'cycle', 'cycle' => 'cycle', 'daur' => 'cycle', 'aksi' => 'actions', 'actions' => 'actions',
+        'tindakan' => 'actions', 'rekomendasi' => 'actions', 'langkah' => 'actions', 'baris' => 'rows', 'rows' => 'rows', 'ringkasan' => 'rows',
+        'kartu' => 'cards', 'cards' => 'cards', 'poin' => 'bullets', 'bullets' => 'bullets', 'statistik' => 'stats', 'stats' => 'stats',
         'kpi' => 'stats', 'angka' => 'stats', 'timeline' => 'timeline', 'linimasa' => 'timeline', 'tahapan' => 'timeline', 'perbandingan' => 'columns',
         'kolom' => 'columns', 'columns' => 'columns', 'kutipan' => 'quote', 'quote' => 'quote', 'tabel' => 'table', 'table' => 'table', 'grafik' => 'chart', 'chart' => 'chart'];
 
@@ -79,6 +82,8 @@ final class Presentation
 
     private array $t;
     private string $deckTitle;
+    private string $deckSource = '';
+    private string $source = '';
     private int $page = 0;
     private int $pages = 0;
 
@@ -93,7 +98,7 @@ final class Presentation
     /** @return array{title:string, subtitle:string, theme:string, slides:list<array>} */
     public static function parse(string $md, string $title): array
     {
-        $deck = ['title' => $title, 'subtitle' => '', 'theme' => '', 'slides' => []];
+        $deck = ['title' => $title, 'subtitle' => '', 'theme' => '', 'source' => '', 'slides' => []];
         $cur = null;
         $col = null;
         $started = false;
@@ -104,7 +109,7 @@ final class Presentation
             $cur = null;
         };
         $new = static fn (string $t, string $kind = 'content') => ['kind' => $kind, 'title' => $t, 'layout' => '', 'chart' => '', 'lead' => [], 'items' => [],
-            'table' => null, 'columns' => [], 'quote' => null, 'notes' => []];
+            'table' => null, 'tables' => [], 'columns' => [], 'quote' => null, 'notes' => [], 'source' => ''];
 
         foreach (Markdown::blocks($md) as $b) {
             $type = $b['type'];
@@ -137,6 +142,8 @@ final class Presentation
                         $line = trim(Markdown::plain($line));
                         if (preg_match('/^tema\s*:\s*(\w+)/iu', $line, $m)) {
                             $deck['theme'] = mb_strtolower($m[1]);
+                        } elseif (preg_match('/^(sumber|source)\s*:\s*(.+)$/iu', $line, $m)) {
+                            $deck['source'] = mb_substr(trim($m[2]), 0, 160);
                         } elseif ($line !== '' && $deck['subtitle'] === '') {
                             $deck['subtitle'] = mb_substr($line, 0, 160);
                         }
@@ -156,6 +163,8 @@ final class Presentation
                             $cur['layout'] = self::LAYOUT_ALIAS[mb_strtolower($m[2])] ?? '';
                         } elseif (preg_match('/^(grafik|chart|diagram)\s*:\s*([\w-]+)/iu', $plain, $m)) {
                             $cur['chart'] = self::CHART_ALIAS[mb_strtolower($m[2])] ?? 'column';
+                        } elseif (preg_match('/^(sumber|source)\s*:\s*(.+)$/iu', $plain, $m)) {
+                            $cur['source'] = mb_substr(trim($m[2]), 0, 160);
                         } elseif ($col !== null) {
                             $cur['columns'][$col]['items'][] = $plain;
                         } else {
@@ -164,7 +173,13 @@ final class Presentation
                     }
                     break;
                 case 'list':
-                    $items = array_values(array_filter(array_map(static fn ($it) => trim(Markdown::plain($it['text'])), $b['items']), 'strlen'));
+                    // "**Rp598 jt** | Realisasi" = kartu KPI yang disorot (ditandai awalan "!").
+                    $items = array_values(array_filter(array_map(static function ($it) {
+                        $plain = trim(Markdown::plain($it['text']));
+                        $hi = preg_match('/^\s*\*\*[^*]+\*\*\s*(\||—|–|:|-)/u', $it['text']) && self::statParts($plain) ? '!' : '';
+
+                        return $plain === '' ? '' : $hi . $plain;
+                    }, $b['items']), 'strlen'));
                     if ($col !== null) {
                         array_push($cur['columns'][$col]['items'], ...$items);
                     } else {
@@ -173,8 +188,18 @@ final class Presentation
                     break;
                 case 'table':
                     $rows = array_values(array_filter(array_map(static fn ($r) => array_map(static fn ($c) => trim(Markdown::plain($c)), $r), $b['rows']), static fn ($r) => implode('', $r) !== ''));
-                    if ($rows && ! $cur['table']) {
-                        $cur['table'] = $rows;
+                    // Baris "- 20% | keterangan" tepat di bawah tabel (tanpa baris kosong) ikut terbaca sebagai tabel:
+                    // pindahkan kembali menjadi butir daftar.
+                    while (count($rows) > 2 && preg_match('/^\s*[-*•]\s+/u', (string) end($rows)[0])) {
+                        $r = array_pop($rows);
+                        $r[0] = preg_replace('/^\s*[-*•]\s+/u', '', $r[0]);
+                        $line = implode(' | ', array_filter($r, static fn ($c) => trim((string) $c) !== ''));
+                        $cur ??= $new($deck['title']);
+                        array_unshift($cur['items'], $line);
+                    }
+                    if ($rows) {
+                        $cur['tables'][] = $rows;
+                        $cur['table'] ??= $rows;
                     }
                     break;
                 case 'quote':
@@ -225,6 +250,11 @@ final class Presentation
         if ($forced === 'chart' && ! self::chartData($s['table'])) {
             $forced = $s['table'] ? 'table' : '';
         }
+        $n = count($s['items']);
+        $diagram = in_array($forced, ['process', 'pyramid', 'funnel', 'cycle', 'actions', 'rows'], true);
+        if ($diagram && ($n < 2 || $n > 8)) {
+            $forced = '';
+        }
         if ($forced !== '' && ($forced !== 'columns' || count($s['columns']) >= 2) && ($forced !== 'quote' || $s['quote'])) {
             return $forced;
         }
@@ -240,14 +270,36 @@ final class Presentation
         if ($s['quote'] && count($s['items']) <= 1) {
             return 'quote';
         }
-        $n = count($s['items']);
-        if ($n >= 2 && $n <= 4 && count(array_filter($s['items'], [self::class, 'statParts'])) === $n) {
+        $stat = count(array_filter($s['items'], [self::class, 'statParts']));
+        $label = count(array_filter($s['items'], [self::class, 'labelParts']));
+        // 2–4 KPI, boleh diikuti beberapa baris "Label: penjelasan" (ringkasan eksekutif).
+        if ($stat >= 2 && $stat <= 4 && $n - $stat <= 4) {
             return 'stats';
         }
-        if ($n >= 3 && $n <= 8 && count(array_filter($s['items'], [self::class, 'stepParts'])) === $n) {
-            return 'timeline';
+        $title = $s['title'];
+        if ($n >= 3 && $n <= 6 && $label === $n) {
+            if (preg_match('/piramida|hierarki|tingkatan|pyramid/iu', $title)) {
+                return 'pyramid';
+            }
+            if (preg_match('/corong|funnel|konversi|saringan/iu', $title)) {
+                return 'funnel';
+            }
+            if (preg_match('/siklus|daur|cycle|pdca|berulang|berkelanjutan/iu', $title)) {
+                return 'cycle';
+            }
         }
-        if ($n >= 3 && $n <= 4 && count(array_filter($s['items'], [self::class, 'labelParts'])) === $n && ! $s['lead']) {
+        $steps = array_filter(array_map([self::class, 'stepParts'], $s['items']));
+        if ($n >= 3 && $n <= 8 && count($steps) === $n) {
+            // "Tahap/Langkah/Fase n: …" = proses (panah chevron); tanggal/kuartal = linimasa.
+            $phase = count(array_filter($steps, static fn ($st) => preg_match('/^(tahap|langkah|fase|step)\b/iu', $st[0])));
+
+            return $phase === $n && $n <= 6 ? 'process' : 'timeline';
+        }
+        // Daftar "Label: penjelasan" berisi tindakan/rekomendasi, atau 5–6 butir = baris bernomor.
+        if ($n >= 3 && $n <= 6 && $label === $n && ($n >= 5 || preg_match('/langkah|rekomendasi|tindak lanjut|aksi|yang perlu|prioritas|perbaikan|saran|action|next step|hal yang|agenda kerja|rencana kerja/iu', $title))) {
+            return 'actions';
+        }
+        if ($n >= 3 && $n <= 4 && $label === $n && ! $s['lead']) {
             return 'cards';
         }
 
@@ -257,6 +309,7 @@ final class Presentation
     /** "45% | Kenaikan penjualan", "**Rp 2,1 M** — Pendapatan" → [nilai, label] */
     public static function statParts(string $item): ?array
     {
+        $item = ltrim($item, '!');
         if (preg_match('/^\s*([~±+\-−]?\s*(?:Rp\.?\s*|US\$\s*|\$\s*)?[\d][\d.,]*\s*(?:%|x|×|[kKmMbBjJtT]\w{0,6}|rb|ribu|juta|miliar|triliun|jt|M|T|K)?\+?)\s*(?:\||—|–|-|:)\s*(.{3,120})$/u', $item, $m)) {
             return [trim($m[1]), trim($m[2])];
         }
@@ -277,6 +330,7 @@ final class Presentation
     /** "Label: penjelasan" → [label, penjelasan] (label pendek) */
     public static function labelParts(string $item): ?array
     {
+        $item = ltrim($item, '!');
         if (preg_match('/^\s*([^:|—–]{2,40}?)\s*(?::|—|–|\|)\s+(.{3,})$/u', $item, $m)) {
             return [trim($m[1]), trim($m[2])];
         }
@@ -361,6 +415,7 @@ final class Presentation
         [$p, $dark, $soft, $ink, $muted, $series] = self::THEMES[$theme];
         $this->t = ['p' => $p, 'dark' => $dark, 'soft' => $soft, 'ink' => $ink, 'muted' => $muted, 'series' => $series, 'line' => 'E3E6EF', 'body' => '2B3150', 'bg' => 'FFFFFF'];
         $this->deckTitle = $deck['title'];
+        $this->deckSource = $deck['source'] ?? '';
 
         // Slide yang terlalu padat dipecah; agenda disisipkan untuk deck panjang.
         $slides = [];
@@ -401,6 +456,7 @@ final class Presentation
         $sectionNo = 0;
         foreach ($slides as [$s, $layout]) {
             $slide = $this->newSlide($pres);
+            $this->source = ($s['source'] ?? '') !== '' ? $s['source'] : $this->deckSource;
             match ($layout) {
                 'section' => $this->section($slide, $s, ++$sectionNo),
                 'closing' => $this->closing($slide, $s),
@@ -411,6 +467,12 @@ final class Presentation
                 'columns' => $this->columns($slide, $s),
                 'quote' => $this->quote($slide, $s),
                 'cards' => $this->cards($slide, $s),
+                'actions' => $this->actions($slide, $s),
+                'rows' => $this->rows($slide, $s),
+                'process' => $this->process($slide, $s),
+                'pyramid' => $this->pyramid($slide, $s, false),
+                'funnel' => $this->pyramid($slide, $s, true),
+                'cycle' => $this->cycle($slide, $s),
                 default => $this->bullets($slide, $s),
             };
             if ($s['notes']) {
@@ -449,13 +511,12 @@ final class Presentation
         $shape = $slide->createRichTextShape()->setOffsetX((int) round($x))->setOffsetY((int) round($y))->setWidth((int) round($w))->setHeight((int) round($h));
         $shape->setInsetLeft(0)->setInsetRight(0)->setInsetTop(0)->setInsetBottom(0);
         $shape->setAutoFit(RichText::AUTOFIT_NOAUTOFIT);
-        if (! empty($o['middle'])) {
-            $shape->setVerticalAlignCenter(1);
-        }
+        // Perataan vertikal ditulis dari paragraf pertama (atribut anchor); anchorCtr justru memusatkan horizontal.
+        $vAlign = empty($o['middle']) ? Alignment::VERTICAL_TOP : Alignment::VERTICAL_CENTER;
         $paras = is_array($paras) ? $paras : [$paras];
         foreach (array_values($paras) as $i => $para) {
             $p = $i === 0 ? $shape->getActiveParagraph() : $shape->createParagraph();
-            $p->getAlignment()->setHorizontal($o['align'] ?? Alignment::HORIZONTAL_LEFT)->setVertical(Alignment::VERTICAL_TOP);
+            $p->getAlignment()->setHorizontal($o['align'] ?? Alignment::HORIZONTAL_LEFT)->setVertical($vAlign);
             if (isset($o['spacing'])) {
                 $p->setSpacingAfter($o['spacing']);
             }
@@ -483,6 +544,7 @@ final class Presentation
             $p->getBulletStyle()->setBulletType(\PhpOffice\PhpPresentation\Style\Bullet::TYPE_BULLET)->setBulletChar('■')->setBulletColor(new Color('FF' . $bullet))
                 ->setBulletFont(self::FONT);
             $p->setSpacingAfter((int) round($gap));
+            $it = ltrim($it, '!');
             $parts = self::labelParts($it);
             $runs = $parts ? [[$parts[0] . ': ', true, $t['ink']], [$parts[1], false, $t['body']]] : [[$it, false, $t['body']]];
             foreach ($runs as [$txt, $bold, $color]) {
@@ -547,7 +609,9 @@ final class Presentation
         $this->rect($slide, self::M, $y, 44, 4, $t['p'], true);
         // footer
         $this->rect($slide, 0, self::H - 6, self::W, 6, $t['p']);
-        $this->text($slide, self::M, self::H - 30, 600, 16, self::clip($this->deckTitle, 80), 10, $t['muted']);
+        // Kaki slide: sumber data (bila ada) atau judul deck.
+        $foot = $this->source !== '' ? 'Sumber: ' . self::clip($this->source, 130) : self::clip($this->deckTitle, 80);
+        $this->text($slide, self::M, self::H - 30, self::W - 2 * self::M - 90, 16, $foot, $this->source !== '' ? 9 : 10, $t['muted']);
         $this->text($slide, self::W - self::M - 80, self::H - 30, 80, 16, $this->page . ' / ' . $this->pages, 10, $t['muted'], ['align' => Alignment::HORIZONTAL_RIGHT]);
 
         return $y + 22;
@@ -582,12 +646,13 @@ final class Presentation
         $items = array_slice($items, 0, 7);
         $rowH = min(64, (self::H - 120) / max(1, count($items)));
         $y = (self::H - $rowH * count($items)) / 2;
+        $labels = array_map(static fn ($it) => self::clip($it, 52), $items);
+        $fs = max(12, min(19, (int) floor((self::W - 440 - self::M) / (max(array_map('mb_strlen', $labels)) * 0.62))));
         foreach ($items as $i => $it) {
             $cy = $y + $i * $rowH;
             $this->rect($slide, 384, $cy + ($rowH - 38) / 2, 38, 38, $i === 0 ? $t['p'] : $t['soft'], false, AutoShape::TYPE_OVAL);
             $this->text($slide, 384, $cy + ($rowH - 38) / 2 + 9, 38, 22, sprintf('%02d', $i + 1), 13, $i === 0 ? 'FFFFFF' : $t['p'], ['bold' => true, 'align' => Alignment::HORIZONTAL_CENTER]);
-            $label = self::clip($it, 52);
-            $fs = max(12, min(19, (int) floor((self::W - 440 - self::M) / (mb_strlen($label) * 0.62))));
+            $label = $labels[$i];
             $this->text($slide, 440, $cy + ($rowH - $fs * 1.4) / 2, self::W - 440 - self::M, $fs * 1.6, $label, $fs, $t['ink'], ['bold' => $i === 0]);
             if ($i < count($items) - 1) {
                 $this->rect($slide, 440, $cy + $rowH - 1, self::W - 440 - self::M, 1, $t['line']);
@@ -695,38 +760,260 @@ final class Presentation
         }
     }
 
+    /**
+     * Kartu KPI (maks. 4; nilai "**…**" = kartu sorotan berwarna) + baris "Label: penjelasan" di bawahnya
+     * (gaya ringkasan eksekutif) atau poin biasa.
+     */
     private function stats(Slide $slide, array $s): void
     {
         $t = $this->t;
         $y = $this->frame($slide, $s['title']);
         $y = $this->lead($slide, $s, $y);
-        $stats = array_values(array_filter(array_map([self::class, 'statParts'], $s['items'])));
-        $other = array_values(array_filter($s['items'], static fn ($i) => ! self::statParts($i)));
-        $n = max(1, count($stats));
-        $gap = 20;
-        $w = (self::W - 2 * self::M - ($n - 1) * $gap) / $n;
-        $avail = self::H - 64 - $y;
-        $h = $other ? min(210, $avail - 110) : min(280, $avail);
-        $y += $other ? 0 : ($avail - $h) / 2;
-        // nilai harus muat satu baris
-        $valSize = 48;
-        foreach ($stats as [$val]) {
-            $valSize = min($valSize, max(20, (int) floor(($w - 52) / (mb_strlen(self::clip($val, 16)) * 0.6))));
+        $stats = [];
+        $other = [];
+        foreach ($s['items'] as $it) {
+            if (($st = self::statParts($it)) && count($stats) < 4) {
+                $stats[] = [$st[0], $st[1], str_starts_with($it, '!')];
+            } else {
+                $other[] = ltrim($it, '!');
+            }
         }
-        $labelSize = min(array_map(static fn ($st) => self::fit([$st[1]], $w - 52, $h - $valSize * 1.6 - 70, 18, 11), $stats ?: [['', '']]));
-        foreach ($stats as $i => [$val, $label]) {
+        $n = max(1, count($stats));
+        $gap = 18;
+        $w = (self::W - 2 * self::M - ($n - 1) * $gap) / $n;
+        $avail = self::H - 60 - $y;
+        $valSize = 40;
+        foreach ($stats as [$val]) {
+            $valSize = min($valSize, max(20, (int) floor(($w - 44) / (mb_strlen(self::clip($val, 16)) * 0.6))));
+        }
+        $labelSize = min(array_map(static fn ($st) => self::fit([$st[1]], $w - 44, 60, 15, 11), $stats ?: [['', '']]));
+        $labelLines = max(array_map(static fn ($st) => max(1, (int) ceil(mb_strlen($st[1]) * $labelSize * 0.6 / ($w - 44))), $stats ?: [['', '']]));
+        $h = min($other ? 150 : 210, max(110, 30 + $valSize * 1.35 + 8 + $labelLines * $labelSize * 1.45 + 24));
+        if (! $other) {
+            $y += max(0, ($avail - $h) / 2 - 20);
+        }
+        foreach ($stats as $i => [$val, $label, $hi]) {
             $x = self::M + $i * ($w + $gap);
-            $c = $t['series'][$i % count($t['series'])];
-            $this->rect($slide, $x, $y, $w, $h, $t['soft'], true);
-            $this->text($slide, $x + 26, $y + 34, $w - 46, $valSize * 1.5, self::clip($val, 16), $valSize, $c, ['bold' => true]);
-            $this->rect($slide, $x + 26, $y + 34 + $valSize * 1.55, 32, 3, $c);
-            $this->text($slide, $x + 26, $y + 50 + $valSize * 1.55, $w - 52, $h - $valSize * 1.55 - 60, self::clip(self::ucfirst($label), 120), $labelSize, $t['body']);
+            $this->rect($slide, $x, $y, $w, $h, $hi ? self::mix($t['p'], $t['dark'], 0.3) : $t['soft']);
+            $this->text($slide, $x + 22, $y + 24, $w - 40, $valSize * 1.4, self::clip($val, 16), $valSize, $hi ? 'FFFFFF' : $t['p'], ['bold' => true]);
+            $this->text($slide, $x + 22, $y + 30 + $valSize * 1.35, $w - 44, $h - $valSize * 1.35 - 40, self::clip(self::ucfirst($label), 110), $labelSize,
+                $hi ? self::mix('FFFFFF', $t['p'], 0.15) : $t['body']);
         }
         if ($other) {
-            $items = array_map(static fn ($i) => self::clip($i, 160), array_slice($other, 0, 3));
-            $yy = $y + $h + 22;
-            $size = self::fit($items, self::W - 2 * self::M - 30, self::H - 60 - $yy, 17, 12);
-            $this->list($slide, self::M, $yy, self::W - 2 * self::M, self::H - 50 - $yy, $items, $size, $t['p'], 6);
+            $yy = $y + $h + 26;
+            $this->labelRows($slide, array_slice($other, 0, 4), self::M, $yy, self::W - 2 * self::M, self::H - 56 - $yy);
+        }
+    }
+
+    /** Baris "Label  penjelasan" (label tebal berwarna di kolom kiri); butir tanpa label menjadi poin biasa. */
+    private function labelRows(Slide $slide, array $items, float $x, float $y, float $w, float $h): void
+    {
+        $t = $this->t;
+        $parts = array_map(static fn ($i) => self::labelParts($i), $items);
+        if (count(array_filter($parts)) < count($items)) {
+            $items = array_map(static fn ($i) => self::clip($i, 180), $items);
+            $this->list($slide, $x, $y, $w, $h, $items, self::fitList($items, $w, $h, 17, 11), $t['p'], 8);
+
+            return;
+        }
+        $labelW = min(200, max(110, max(array_map(static fn ($p) => mb_strlen($p[0]), $parts)) * 9.5 + 10));
+        $descW = $w - $labelW - 20;
+        $n = count($items);
+        $rowH = min(64, $h / $n);
+        $size = min(array_map(static fn ($p) => self::fit([$p[1]], $descW, $rowH - 8, 16, 10), $parts));
+        foreach ($parts as $i => [$label, $desc]) {
+            $yy = $y + $i * $rowH;
+            $this->text($slide, $x, $yy, $labelW, $rowH, self::clip($label, 32), min(17, $size + 1), $t['p'], ['bold' => true]);
+            $this->text($slide, $x + $labelW + 20, $yy, $descW, $rowH, self::clip(self::ucfirst($desc), 220), $size, $t['body']);
+        }
+    }
+
+    private function rows(Slide $slide, array $s): void
+    {
+        $y = $this->frame($slide, $s['title']);
+        $y = $this->lead($slide, $s, $y);
+        $this->labelRows($slide, array_slice(array_map(static fn ($i) => ltrim($i, '!'), $s['items']), 0, 7), self::M, $y + 6, self::W - 2 * self::M, self::H - 62 - $y);
+    }
+
+    /** Daftar tindakan bernomor: lingkaran nomor, label tebal, penjelasan di kolom kanan. */
+    private function actions(Slide $slide, array $s): void
+    {
+        $t = $this->t;
+        $y = $this->frame($slide, $s['title']);
+        $y = $this->lead($slide, $s, $y);
+        $items = array_slice(array_map(static fn ($i) => ltrim($i, '!'), $s['items']), 0, 6);
+        $n = count($items);
+        $avail = self::H - 56 - $y;
+        $rowH = min(76, $avail / $n);
+        $parts = array_map(static fn ($i) => self::labelParts($i) ?? [self::clip($i, 60), ''], $items);
+        $hasDesc = (bool) array_filter(array_column($parts, 1));
+        $labelW = $hasDesc ? 270 : self::W - 2 * self::M - 60;
+        $descX = self::M + 58 + $labelW + 14;
+        $descW = self::W - self::M - $descX;
+        $labelSize = min(array_map(static fn ($p) => self::fit([$p[0]], $labelW, $rowH - 14, 18, 12), $parts));
+        $descSize = $hasDesc ? min(array_map(static fn ($p) => self::fit([$p[1]], $descW, $rowH - 10, 15, 10), $parts)) : 12;
+        $d = min(40, $rowH - 16);
+        foreach ($parts as $i => [$label, $desc]) {
+            $cy = $y + $i * $rowH;
+            $this->rect($slide, self::M, $cy + ($rowH - $d) / 2, $d, $d, $t['p'], false, AutoShape::TYPE_OVAL);
+            $this->text($slide, self::M, $cy + ($rowH - $d) / 2, $d, $d, (string) ($i + 1), $d * 0.42, 'FFFFFF', ['bold' => true, 'align' => Alignment::HORIZONTAL_CENTER, 'middle' => true]);
+            $this->text($slide, self::M + 58, $cy, $labelW, $rowH, self::clip($label, 70), $labelSize, $t['p'], ['bold' => true, 'middle' => true]);
+            if ($desc !== '') {
+                $this->text($slide, $descX, $cy, $descW, $rowH, self::clip(self::ucfirst($desc), 220), $descSize, $t['body'], ['middle' => true]);
+            }
+            if ($i < $n - 1) {
+                $this->rect($slide, self::M + 58, $cy + $rowH - 1, self::W - 2 * self::M - 58, 1, $t['line']);
+            }
+        }
+    }
+
+    /** Warna bertingkat dari aksen terang ke gelap (untuk proses/piramida/siklus). */
+    private function shade(int $i, int $n): string
+    {
+        $t = $this->t;
+        $k = $n > 1 ? $i / ($n - 1) : 0.5;
+
+        return self::mix(self::mix($t['p'], 'FFFFFF', 0.28), self::mix($t['p'], $t['dark'], 0.38), $k);
+    }
+
+    /** Butir → [label, penjelasan] dari "Tahap 1: …" atau "Label: …". */
+    private static function pair(string $item): array
+    {
+        $item = ltrim($item, '!');
+        $p = self::stepParts($item) ?? self::labelParts($item) ?? ['', $item];
+        // "Tahap 1: Riset — wawancara pelanggan" → label "Riset", keterangan sisanya
+        if (preg_match('/^(tahap|langkah|fase|step)\b/iu', $p[0]) && preg_match('/^(.{2,40}?)\s*(?:—|–|:| - )\s*(.{3,})$/u', $p[1], $m)) {
+            return [trim($m[1]), trim($m[2]), $p[0]];
+        }
+
+        return [$p[0], $p[1], ''];
+    }
+
+    /** Proses: panah chevron berurutan berisi nama tahap, penjelasan di bawah masing-masing. */
+    private function process(Slide $slide, array $s): void
+    {
+        $t = $this->t;
+        $y = $this->frame($slide, $s['title']);
+        $y = $this->lead($slide, $s, $y);
+        $items = array_slice($s['items'], 0, 6);
+        $n = count($items);
+        $w = self::W - 2 * self::M;
+        $over = 14;
+        $cw = ($w + $over * ($n - 1)) / $n;
+        $ch = 62;
+        $y += 10;
+        $pairs = array_map([self::class, 'pair'], $items);
+        $labelSize = min(array_map(static fn ($p) => self::fit([$p[0] !== '' ? $p[0] : 'Tahap'], $cw - 40, $ch - 10, 16, 10), $pairs));
+        $descW = $cw - $over - 12;
+        $descH = self::H - 70 - ($y + $ch + 24);
+        $descSize = min(array_map(static fn ($p) => self::fit([$p[1]], $descW - 24, $descH - 46, 15, 10), $pairs));
+        // Tinggi kartu mengikuti isi terpanjang, dan proses dipusatkan vertikal bila ruang tersisa.
+        $lines = max(array_map(static fn ($p) => ceil(mb_strlen($p[1]) * $descSize * 0.6 / ($descW - 24)), $pairs));
+        $fitH = min($descH, max(110, 60 + $lines * $descSize * 1.5));
+        $y += max(0, ($descH - $fitH) / 2 - 10);
+        $descH = $fitH;
+        foreach ($pairs as $i => [$label, $desc, $kicker]) {
+            $x = self::M + $i * ($cw - $over);
+            $c = $this->shade($i, $n);
+            $this->rect($slide, $x, $y, $cw, $ch, $c, false, $i === 0 ? AutoShape::TYPE_PENTAGON : AutoShape::TYPE_CHEVRON);
+            $this->text($slide, $x + ($i === 0 ? 14 : 26), $y, $cw - 46, $ch, self::clip($label !== '' ? $label : 'Tahap ' . ($i + 1), 34), $labelSize, 'FFFFFF',
+                ['bold' => true, 'middle' => true, 'align' => Alignment::HORIZONTAL_CENTER]);
+            $dx = $x + ($i === 0 ? 0 : $over / 2);
+            $dy = $y + $ch + 22;
+            $this->rect($slide, $dx, $dy, $descW, $descH, $t['soft']);
+            $this->rect($slide, $dx, $dy, $descW, 4, $c);
+            $this->text($slide, $dx + 12, $dy + 16, $descW - 24, 20, $kicker !== '' ? mb_strtoupper(self::clip($kicker, 18)) : sprintf('%02d', $i + 1), 11, $c, ['bold' => true]);
+            $this->text($slide, $dx + 12, $dy + 40, $descW - 24, $descH - 48, self::clip(self::ucfirst($desc), 170), $descSize, $t['body']);
+        }
+    }
+
+    /**
+     * Piramida (puncak sempit di atas) atau corong ($funnel: lebar di atas). Tingkatan bertrapesium di kiri,
+     * label + penjelasan sejajar tiap tingkat di kanan.
+     */
+    private function pyramid(Slide $slide, array $s, bool $funnel): void
+    {
+        $t = $this->t;
+        $y = $this->frame($slide, $s['title']);
+        $y = $this->lead($slide, $s, $y);
+        $items = array_slice($s['items'], 0, 6);
+        $n = count($items);
+        $avail = self::H - 60 - $y;
+        $gap = 6;
+        $lh = min(84, ($avail - ($n - 1) * $gap) / $n);
+        $y += ($avail - ($lh * $n + $gap * ($n - 1))) / 2;
+        // Trapesium bawaan PowerPoint menjorok 25% tinggi di tiap sisi; lebar tiap tingkat dihitung agar sisi miringnya menyambung.
+        $step = 0.5 * $lh + 0.5 * $gap;
+        $base = $lh + $step * ($n - 1);
+        $cx = self::M + max($base, 260) / 2;
+        $pairs = array_map([self::class, 'pair'], $items);
+        $textX = self::M + max($base, 260) + 50;
+        $textW = self::W - self::M - $textX;
+        $descSize = min(array_map(static fn ($p) => self::fit([$p[1]], $textW, $lh - 26, 15, 10), $pairs));
+        foreach ($pairs as $i => [$label, $desc]) {
+            $level = $funnel ? $n - 1 - $i : $i;           // indeks lebar (0 = tersempit)
+            $lw = $lh + $step * $level;
+            $yy = $y + $i * ($lh + $gap);
+            $c = $this->shade($i, $n);
+            $shape = $this->rect($slide, $cx - $lw / 2, $yy, $lw, $lh, $c, false, AutoShape::TYPE_TRAPEZOID);
+            if ($funnel) {
+                $shape->setRotation(180);
+            }
+            $this->text($slide, $cx - $lw / 2, $yy, $lw, $lh, (string) ($i + 1), min(22, $lh * 0.4), 'FFFFFF', ['bold' => true, 'middle' => true, 'align' => Alignment::HORIZONTAL_CENTER]);
+            $edge = $cx + $lw / 2 - $lh * 0.125;
+            $this->rect($slide, $edge + 8, $yy + 12, $textX - $edge - 30, 1, $t['line']);
+            $this->rect($slide, $textX - 22, $yy + 8, 9, 9, $c, false, AutoShape::TYPE_OVAL);
+            $this->text($slide, $textX, $yy + 2, $textW, 22, self::clip($label !== '' ? $label : $desc, 48), 16, $c === self::mix($t['p'], 'FFFFFF', 0.28) ? $t['p'] : $c, ['bold' => true]);
+            if ($label !== '') {
+                $this->text($slide, $textX, $yy + 24, $textW, $lh - 24, self::clip(self::ucfirst($desc), 160), $descSize, $t['body']);
+            }
+        }
+    }
+
+    /** Siklus: simpul bernomor mengelilingi cincin, penjelasan di kanan. */
+    private function cycle(Slide $slide, array $s): void
+    {
+        $t = $this->t;
+        $y = $this->frame($slide, $s['title']);
+        $y = $this->lead($slide, $s, $y);
+        $items = array_slice($s['items'], 0, 6);
+        $n = count($items);
+        $avail = self::H - 60 - $y;
+        $r = min(130, $avail / 2 - 36);
+        $cx = self::M + $r + 40;
+        $cy = $y + $avail / 2;
+        $ring = $slide->createAutoShape()->setType(AutoShape::TYPE_OVAL);
+        $ring->setOffsetX((int) round($cx - $r))->setOffsetY((int) round($cy - $r))->setWidth((int) round(2 * $r))->setHeight((int) round(2 * $r));
+        $ring->getFill()->setFillType(Fill::FILL_NONE);
+        $ring->getOutline()->setWidth(3)->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF' . $t['line']));
+        $this->rect($slide, $cx - $r * 0.55, $cy - $r * 0.55, $r * 1.1, $r * 1.1, $t['soft'], false, AutoShape::TYPE_OVAL);
+        $this->text($slide, $cx - $r * 0.5, $cy - 24, $r, 48, [[[(string) $n, ['bold' => true, 'size' => 28, 'color' => $t['p']]]], [['tahap berulang', ['size' => 11, 'color' => $t['muted']]]]],
+            12, $t['muted'], ['align' => Alignment::HORIZONTAL_CENTER]);
+        $pairs = array_map([self::class, 'pair'], $items);
+        $d = 54;
+        foreach ($pairs as $i => $p) {
+            $ang = -M_PI / 2 + 2 * M_PI * $i / $n;
+            $x = $cx + $r * cos($ang);
+            $yy = $cy + $r * sin($ang);
+            $c = $this->shade($i, $n);
+            $this->rect($slide, $x - $d / 2 - 4, $yy - $d / 2 - 4, $d + 8, $d + 8, 'FFFFFF', false, AutoShape::TYPE_OVAL);
+            $this->rect($slide, $x - $d / 2, $yy - $d / 2, $d, $d, $c, false, AutoShape::TYPE_OVAL);
+            $this->text($slide, $x - $d / 2, $yy - $d / 2, $d, $d, (string) ($i + 1), 20, 'FFFFFF', ['bold' => true, 'middle' => true, 'align' => Alignment::HORIZONTAL_CENTER]);
+        }
+        $textX = $cx + $r + 70;
+        $textW = self::W - self::M - $textX;
+        $rowH = min(70, $avail / $n);
+        $ty = $cy - $rowH * $n / 2;
+        $descSize = min(array_map(static fn ($p) => self::fit([$p[1]], $textW - 40, $rowH - 26, 14, 10), $pairs));
+        foreach ($pairs as $i => [$label, $desc]) {
+            $yy = $ty + $i * $rowH;
+            $c = $this->shade($i, $n);
+            $this->rect($slide, $textX, $yy + 2, 26, 26, $c, false, AutoShape::TYPE_OVAL);
+            $this->text($slide, $textX, $yy + 2, 26, 26, (string) ($i + 1), 12, 'FFFFFF', ['bold' => true, 'middle' => true, 'align' => Alignment::HORIZONTAL_CENTER]);
+            $this->text($slide, $textX + 38, $yy, $textW - 40, 22, self::clip($label !== '' ? $label : $desc, 44), 16, $t['ink'], ['bold' => true]);
+            if ($label !== '') {
+                $this->text($slide, $textX + 38, $yy + 22, $textW - 40, $rowH - 24, self::clip(self::ucfirst($desc), 130), $descSize, $t['body']);
+            }
         }
     }
 
@@ -841,48 +1128,83 @@ final class Presentation
         $t = $this->t;
         $y = $this->frame($slide, $s['title']);
         $y = $this->lead($slide, $s, $y);
-        $rows = array_slice($s['table'], 0, 12);
-        $cols = max(1, min(7, max(array_map('count', $rows))));
         $w = self::W - 2 * self::M;
         $avail = self::H - 56 - $y - ($s['items'] ? 50 : 0);
-        $rowH = max(26, min(40, $avail / count($rows)));
-        $size = $rowH >= 36 ? 14 : ($rowH >= 30 ? 12 : 11);
-        // lebar kolom sebanding panjang isi
-        $lens = array_fill(0, $cols, 4);
-        foreach ($rows as $r) {
+        $this->drawTable($slide, $s['table'], self::M, $y, $w, $avail);
+        if ($s['items']) {
+            $txt = self::clip(implode('  ·  ', array_map(static fn ($i) => ltrim($i, '!'), $s['items'])), 200);
+            $this->text($slide, self::M, self::H - 92, $w, 40, [[['Catatan: ', ['bold' => true, 'color' => $t['p']]], [$txt, []]]], 13, $t['muted']);
+        }
+    }
+
+    /**
+     * Tabel bergaya laporan: kepala gelap, baris bergaris tipis, baris Total tebal, kolom angka rata kanan,
+     * kolom selisih/perubahan diwarnai. Mengembalikan tinggi yang dipakai.
+     */
+    private function drawTable(Slide $slide, array $rows, float $x, float $y, float $w, float $avail, int $maxRows = 13): float
+    {
+        $t = $this->t;
+        $rows = array_slice($rows, 0, $maxRows);
+        $cols = max(1, min(8, max(array_map('count', $rows))));
+        $rowH = max(22, min(36, $avail / count($rows)));
+        $size = $rowH >= 32 ? 13 : ($rowH >= 27 ? 12 : ($rowH >= 24 ? 11 : 10));
+        if ($w < 420) {
+            $size = min($size, 11);
+        }
+        // Lebar kolom: kebutuhan minimum agar teks terpanjang (kepala tebal) muat, sisa ruang dibagi rata.
+        $need = array_fill(0, $cols, 30.0);
+        foreach ($rows as $ri => $r) {
             for ($c = 0; $c < $cols; $c++) {
-                $lens[$c] = max($lens[$c], 7, min(40, mb_strlen((string) ($r[$c] ?? '')) + 2));
+                $len = min(34, mb_strlen((string) ($r[$c] ?? '')));
+                // ukuran huruf dalam pt → px (×1,333); lebar rata-rata karakter Calibri ±0,55 em (tebal ±0,6 em)
+                $need[$c] = max($need[$c], $len * $size * 1.333 * ($ri === 0 ? 0.68 : 0.58) + 26);
             }
         }
+        while (array_sum($need) > $w && $size > 9) {
+            $size--;
+            $need = array_map(static fn ($v) => $v * ($size / ($size + 1)), $need);
+        }
+        $extra = max(0, $w - array_sum($need)) / $cols;
+        $lens = array_map(static fn ($v) => $v + $extra, $need);
         $sum = array_sum($lens);
         $numeric = [];
+        $delta = [];
         for ($c = 0; $c < $cols; $c++) {
             $vals = array_slice(array_column($rows, $c), 1);
             $numeric[$c] = $c > 0 && $vals && count(array_filter($vals, static fn ($v) => self::number((string) $v) !== null)) >= count($vals) * 0.7;
+            $delta[$c] = $numeric[$c] && preg_match('/selisih|perubahan|growth|pertumbuhan|naik|turun|delta|\bvs\b|yoy|mom|beda/iu', (string) ($rows[0][$c] ?? ''));
         }
-        $tbl = $slide->createTableShape($cols)->setWidth((int) $w)->setOffsetX(self::M)->setOffsetY((int) $y);
+        $head = self::mix($t['p'], $t['dark'], 0.3);
+        $tbl = $slide->createTableShape($cols)->setWidth((int) $w)->setOffsetX((int) $x)->setOffsetY((int) $y);
         foreach ($rows as $ri => $r) {
             $row = $tbl->createRow()->setHeight((int) $rowH);
-            $isTotal = $ri > 0 && preg_match('/^(total|jumlah)\b/iu', (string) ($r[0] ?? ''));
+            $isTotal = $ri > 0 && preg_match('/^(total|jumlah|grand total|rata-rata)\b/iu', (string) ($r[0] ?? ''));
             for ($c = 0; $c < $cols; $c++) {
                 $cell = $row->nextCell();
                 $cell->setWidth((int) round($w * $lens[$c] / $sum));
+                $val = (string) ($r[$c] ?? '');
                 $p = $cell->getActiveParagraph();
                 $p->getAlignment()->setHorizontal($numeric[$c] ? Alignment::HORIZONTAL_RIGHT : Alignment::HORIZONTAL_LEFT)->setVertical(Alignment::VERTICAL_CENTER)
-                    ->setMarginLeft(10)->setMarginRight(10);
-                $run = $cell->createTextRun(self::clip((string) ($r[$c] ?? ''), 60));
-                $run->getFont()->setName(self::FONT)->setSize($size)->setBold($ri === 0 || $isTotal)->setColor(new Color('FF' . ($ri === 0 ? 'FFFFFF' : $t['body'])));
-                $fill = $ri === 0 ? $t['p'] : ($isTotal ? self::mix($t['p'], 'FFFFFF', 0.82) : ($ri % 2 ? 'FFFFFF' : $t['soft']));
-                $cell->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF' . $fill));
-                foreach ([$cell->getBorders()->getTop(), $cell->getBorders()->getBottom(), $cell->getBorders()->getLeft(), $cell->getBorders()->getRight()] as $bd) {
-                    $bd->setLineWidth(1)->setColor(new Color('FF' . ($ri === 0 ? $t['p'] : $t['line'])));
+                    ->setMarginLeft(8)->setMarginRight(8);
+                $color = $ri === 0 ? 'FFFFFF' : $t['body'];
+                $bold = $ri === 0 || $isTotal;
+                if ($ri > 0 && $delta[$c] && ! $isTotal && preg_match('/^\s*\+/', $val) && (self::number($val) ?? 0) != 0) {
+                    [$color, $bold] = [$t['p'], true];   // kenaikan disorot warna aksen
                 }
+                $run = $cell->createTextRun(self::clip($val, 60));
+                $run->getFont()->setName(self::FONT)->setSize($size)->setBold($bold)->setColor(new Color('FF' . $color));
+                $fill = $ri === 0 ? $head : ($isTotal ? self::mix($t['soft'], $t['line'], 0.35) : 'FFFFFF');
+                $cell->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF' . $fill));
+                $b = $cell->getBorders();
+                foreach ([$b->getLeft(), $b->getRight()] as $bd) {
+                    $bd->setLineWidth(0)->setColor(new Color('FF' . $fill));
+                }
+                $b->getTop()->setLineWidth(1)->setColor(new Color('FF' . ($ri <= 1 ? $head : $t['line'])));
+                $b->getBottom()->setLineWidth(1)->setColor(new Color('FF' . ($ri === 0 ? $head : $t['line'])));
             }
         }
-        if ($s['items']) {
-            $txt = self::clip(implode('  ·  ', $s['items']), 200);
-            $this->text($slide, self::M, self::H - 92, $w, 40, [[['Catatan: ', ['bold' => true, 'color' => $t['p']]], [$txt, []]]], 13, $t['muted']);
-        }
+
+        return $rowH * count($rows);
     }
 
     private function chartSlide(Slide $slide, array $s): void
@@ -893,9 +1215,18 @@ final class Presentation
         $kind = $s['chart'] ?: (count($series) === 1 && count($cats) <= 6 && preg_match('/komposisi|proporsi|pangsa|share|porsi|distribusi/iu', $s['title']) ? 'doughnut'
             : (count($cats) >= 6 && preg_match('/tren|bulan|tahun|periode|minggu/iu', $s['title'] . ' ' . ($s['table'][0][0] ?? '')) ? 'line' : 'column'));
         $side = array_merge($s['lead'], $s['items']);
+        $sideTable = $s['tables'][1] ?? null;     // tabel kedua = rincian di samping grafik
         $w = self::W - 2 * self::M;
-        $chartW = $side ? $w * 0.62 : $w;
+        $chartW = $sideTable ? $w * 0.5 : ($side ? $w * 0.6 : $w);
         $h = self::H - 52 - $y;
+        // Warna seri: "Plan/Target vs Actual" → rencana abu-abu, realisasi warna aksen (gaya laporan).
+        $colors = $t['series'];
+        $names = array_keys($series);
+        if (count($series) === 2 && preg_match('/plan|target|rencana|anggaran|budget|proyeksi|estimasi|sebelum|lalu|lama|baseline|rkap/iu', (string) $names[0])) {
+            $colors = [self::mix($t['muted'], 'FFFFFF', 0.55), $t['p']];
+        } elseif (count($series) === 1) {
+            $colors = [$t['p']];
+        }
 
         $isPie = in_array($kind, ['pie', 'doughnut'], true);
         if (! $isPie && count($series) > 1) {
@@ -927,7 +1258,8 @@ final class Presentation
         foreach ($series as $vals) {
             $max = max($max, ...array_map('abs', $vals));
         }
-        $fmt = $max >= 1000 ? '#,##0' : (array_filter(array_merge(...array_values($series)), static fn ($v) => floor($v) != $v) ? '#,##0.0' : '#,##0');
+        $fractional = (bool) array_filter(array_merge(...array_values($series)), static fn ($v) => floor($v) != $v);
+        $fmt = $fractional && $max < 100000 ? '#,##0.0' : '#,##0';
         $si = 0;
         foreach (array_slice($series, 0, $isPie ? 1 : 6, true) as $name => $vals) {
             $data = [];
@@ -935,7 +1267,7 @@ final class Presentation
                 $data[$cat !== '' ? $cat : (string) ($ci + 1)] = $vals[$ci];
             }
             $ser = new Series((string) $name, $data);
-            $color = $t['series'][$si % count($t['series'])];
+            $color = $colors[$si % count($colors)];
             $ser->setShowSeriesName(false)->setShowCategoryName(false)->setShowLegendKey(false)->setShowPercentage(false)->setShowLeaderLines(false);
             $ser->setFont((new Font())->setName(self::FONT)->setSize(11)->setBold(true)->setColor(new Color('FF' . ($isPie ? 'FFFFFF' : $t['body']))));
             if ($isPie) {
@@ -944,7 +1276,7 @@ final class Presentation
                     $ser->getDataPointFill($ci)->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF' . $t['series'][$ci % count($t['series'])]));
                 }
             } else {
-                $ser->setShowValue(count($series) === 1 && count($cats) <= 12 && $kind !== 'stacked');
+                $ser->setShowValue(((count($series) === 1 && count($cats) <= 12) || (count($series) === 2 && count($cats) <= 8)) && $kind !== 'stacked' && $kind !== 'area');
                 $ser->setDlblNumFormat($fmt);
                 if ($kind === 'line') {
                     $ser->setOutline(new \PhpOffice\PhpPresentation\Style\Outline());
@@ -992,26 +1324,100 @@ final class Presentation
                 $pct = round(abs($first[$ci]) / $sum * 100);
                 $this->text($slide, $lx + $lw - 70, $ly + $ci * $rowH + 1, 64, 22, $pct . '%', 16, $t['ink'], ['bold' => true, 'align' => Alignment::HORIZONTAL_RIGHT]);
             }
+            if ($kind === 'doughnut' && ! preg_match('/%|persen|porsi|pangsa|share|proporsi|komposisi/iu', (string) array_key_first($series))) {
+                // Total di tengah donat, mis. "452 / baris".
+                $pw = $chartW * 0.56;
+                $unit = mb_strtolower(trim(preg_replace('/\(.*?\)/u', '', (string) array_key_first($series))));
+                $total = self::fmtNum(array_sum($first));
+                $this->text($slide, self::M + $pw / 2 - 70, $y + $h / 2 - 26, 140, 52,
+                    [[[$total, ['bold' => true, 'size' => mb_strlen($total) > 7 ? 18 : 26, 'color' => $t['ink']]]], [[self::clip($unit, 18), ['size' => 11, 'color' => $t['muted']]]]],
+                    12, $t['muted'], ['align' => Alignment::HORIZONTAL_CENTER]);
+            }
         } elseif (count($series) > 1) {
             $lx = self::M + $chartW;
             foreach (array_reverse(array_keys($series), true) as $si2 => $name) {
                 $label = self::clip((string) $name, 22);
                 $lw = mb_strlen($label) * 7.5 + 34;
                 $lx -= $lw;
-                $this->rect($slide, $lx, $y - 22, 12, 12, $t['series'][$si2 % count($t['series'])], true);
+                $this->rect($slide, $lx, $y - 22, 12, 12, $colors[$si2 % count($colors)], true);
                 $this->text($slide, $lx + 18, $y - 25, $lw - 18, 18, $label, 12, $t['body']);
             }
         }
 
-        if ($side) {
-            $x = self::M + $chartW + 24;
-            $pw = $w - $chartW - 24;
-            $this->rect($slide, $x, $y, $pw, $h, $t['soft'], true);
-            $this->text($slide, $x + 22, $y + 20, $pw - 44, 22, 'INSIGHT', 11, $t['p'], ['bold' => true]);
-            $items = array_map(static fn ($i) => self::clip($i, 160), array_slice($side, 0, 5));
-            $size = self::fit($items, $pw - 70, $h - 70 - count($items) * 12, 16, 11);
-            $this->list($slide, $x + 22, $y + 52, $pw - 44, $h - 70, $items, $size, $t['p'], 12);
+        if ($side || $sideTable) {
+            $this->chartSide($slide, $s, self::M + $chartW + 24, $y, $w - $chartW - 24, $h, $sideTable, $side);
         }
+    }
+
+    /**
+     * Panel di samping grafik: tabel rincian (tabel kedua), kartu KPI ("nilai | keterangan"), dan/atau
+     * kotak penjelasan ("Judul: isi" → judul tebal + paragraf; selain itu daftar insight).
+     */
+    private function chartSide(Slide $slide, array $s, float $x, float $y, float $pw, float $h, ?array $table, array $side): void
+    {
+        $t = $this->t;
+        $bottom = $y + $h;
+        $stats = [];
+        $text = [];
+        foreach ($side as $it) {
+            if (($st = self::statParts($it)) && count($stats) < 4) {
+                $stats[] = [$st[0], $st[1], str_starts_with($it, '!')];
+            } else {
+                $text[] = ltrim($it, '!');
+            }
+        }
+        if ($table) {
+            $used = $this->drawTable($slide, $table, $x, $y + 4, $pw, min($h * ($text ? 0.62 : 1), $h - 10), 9);
+            $y += $used + 24;
+        }
+        if ($stats) {
+            $n = count($stats);
+            $room = ($text ? $h * 0.62 : $h) - ($table ? $h : 0);
+            $ch = max(64, min(108, ($room - ($n - 1) * 10) / $n));
+            foreach ($stats as $i => [$val, $label, $hi]) {
+                if ($y + $ch > $bottom) {
+                    break;
+                }
+                $this->rect($slide, $x, $y, $pw, $ch, $hi ? self::mix($t['p'], $t['dark'], 0.3) : $t['soft']);
+                $vs = max(18, min(30, (int) floor(($pw - 36) / (mb_strlen($val) * 0.6))));
+                $this->text($slide, $x + 18, $y + 12, $pw - 36, $vs * 1.4, self::clip($val, 16), $vs, $hi ? 'FFFFFF' : $t['p'], ['bold' => true]);
+                $this->text($slide, $x + 18, $y + 16 + $vs * 1.35, $pw - 36, $ch - $vs * 1.35 - 20, self::clip(self::ucfirst($label), 90),
+                    self::fit([$label], $pw - 36, $ch - $vs * 1.35 - 22, 13, 10), $hi ? self::mix('FFFFFF', $t['p'], 0.15) : $t['body']);
+                $y += $ch + 10;
+            }
+            $y += 10;
+        }
+        if (! $text || $bottom - $y < 50) {
+            return;
+        }
+        $room = $bottom - $y;
+        $first = self::labelParts($text[0]);
+        if ($first && count($text) <= 2 && mb_strlen($first[0]) <= 40) {
+            // Judul kecil + paragraf penjelasan (mis. "Cara membaca: …").
+            $paras = array_merge([self::ucfirst($first[1])], array_slice($text, 1));
+            $size = self::fit($paras, $pw - 40, $room - 64, 15, 10, 6);
+            $need = min($room, 64 + array_sum(array_map(static fn ($p) => ceil(mb_strlen($p) * $size * 0.6 / ($pw - 40)), $paras)) * $size * 1.5 + count($paras) * 6);
+            $headLines = max(1, (int) ceil(mb_strlen($first[0]) * 15 * 0.58 / ($pw - 40)));
+            $headH = $headLines * 21;
+            $need = min($room, $need + $headH - 21);
+            $this->rect($slide, $x, $y, $pw, $need, $t['soft']);
+            $this->text($slide, $x + 20, $y + 16, $pw - 40, $headH, self::clip($first[0], 60), 15, $t['p'], ['bold' => true]);
+            $this->text($slide, $x + 20, $y + 26 + $headH, $pw - 40, $need - 32 - $headH, array_map(static fn ($p) => self::clip($p, 240), $paras), $size, $t['body'], ['spacing' => 6]);
+
+            return;
+        }
+        $items = array_map(static fn ($i) => self::clip($i, 160), array_slice($text, 0, 5));
+        $size = self::fit($items, $pw - 70, $room - 60 - count($items) * 12, 15, 10);
+        $need = min($room, 58 + array_sum(array_map(static fn ($p) => ceil(mb_strlen($p) * $size * 0.6 / ($pw - 70)), $items)) * $size * 1.5 + count($items) * 12);
+        $this->rect($slide, $x, $y, $pw, $need, $t['soft']);
+        $this->text($slide, $x + 20, $y + 16, $pw - 40, 20, 'INSIGHT', 11, $t['p'], ['bold' => true]);
+        $this->list($slide, $x + 20, $y + 44, $pw - 40, $need - 50, $items, $size, $t['p'], 10);
+    }
+
+    /** Angka gaya Indonesia: 1.234 atau 1.234,5 */
+    private static function fmtNum(float $v): string
+    {
+        return number_format($v, floor($v) == $v ? 0 : 1, ',', '.');
     }
 
     /* ---------- utilitas */
