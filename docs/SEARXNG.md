@@ -121,7 +121,7 @@ Buka **Dashboard → Pengaturan sistem → Riset web**, lalu isi:
 | Mesin pencari utama | SearXNG |
 | Mesin pencari cadangan | Wikipedia |
 | URL SearXNG | `https://cari.domain-anda` |
-| Engine SearXNG | `google,bing,duckduckgo` |
+| Engine SearXNG | *(kosongkan: memakai engine bawaan instance, sama seperti di browser)* |
 | Login SearXNG | `chatai:KATA-SANDI` (kata sandi asli, bukan hash) |
 
 Klik **Simpan**, lalu **Uji pencarian** dengan mesin "SearXNG".

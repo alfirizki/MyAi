@@ -4,6 +4,14 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.30.2] - 2027-01-06
+
+**SearXNG memakai engine yang sama dengan saat dibuka di browser.**
+
+- Engine SearXNG bawaan aplikasi kini **kosong**, artinya memakai engine bawaan instance. Sebelumnya aplikasi memaksa `google,bing,duckduckgo`, yang sering diblokir di IP server atau memberi hasil tidak nyambung, sementara di browser SearXNG memakai engine lain yang hasilnya benar.
+- Migrasi otomatis mengosongkan pengaturan lama bila masih bernilai `google,bing,duckduckgo`. Isian yang sudah diubah admin tidak disentuh.
+- Bila admin memaksa engine tertentu dan hasilnya tidak nyambung dengan pertanyaan, aplikasi otomatis mengulang dengan engine bawaan instance.
+
 ## [1.30.1] - 2027-01-05
 
 **Hasil pencarian web lebih nyambung dengan pertanyaan.**

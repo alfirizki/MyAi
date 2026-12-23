@@ -124,6 +124,26 @@ final class ResearchTest extends DbTestCase
         $this->assertArrayNotHasKey('engines', $q);
     }
 
+    /** 1.30.2: engine yang dipaksa memberi hasil tidak nyambung (halaman kamus) → ulangi dengan engine bawaan instance. */
+    public function testSearxngRetriesWhenForcedEnginesIrrelevant(): void
+    {
+        $this->use('searxng', 'none', ['research.url' => 'https://cari.example', 'research.searxng_engines' => 'google,bing,duckduckgo']);
+        $this->calls = [];
+        SafeHttp::$fake = function (string $method, string $url): array {
+            $this->calls[] = ['url' => $url];
+            $forced = str_contains($url, 'engines=');
+
+            return ['status' => 200, 'body' => json_encode(['results' => $forced
+                ? [['title' => 'siapa - Wikikamus', 'url' => 'https://id.wiktionary.org/wiki/siapa', 'content' => 'kata tanya']]
+                : [['title' => 'Wakil Presiden Indonesia - Wikipedia', 'url' => 'https://id.wikipedia.org/wiki/Wakil_Presiden_Indonesia', 'content' => 'Petahana jabatan ini']]])];
+        };
+        $out = Research::search('siapa nama wakil presiden indonesia saat ini ?');
+        $this->assertCount(2, $this->calls);
+        $this->assertStringContainsString('Wakil_Presiden_Indonesia', $out[0]['url']);
+        parse_str((string) parse_url($this->calls[0]['url'], PHP_URL_QUERY), $q);
+        $this->assertStringStartsWith('wakil presiden indonesia', $q['q'], 'kueri kata kunci, bukan kalimat tanya');
+    }
+
     public function testWikipediaBuildsArticleLinks(): void
     {
         $this->use('wikipedia');

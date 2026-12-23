@@ -232,8 +232,10 @@ final class Research
                 }
                 $base = rtrim((string) Settings::get('research.url'), '/');
                 $json = self::searxJson(SafeHttp::send('GET', $base . '/search?' . http_build_query($params), $headers, null, 20, false, null, 'http.research'));
-                // Engine yang dipaksa (mis. google) sering diblokir di IP server: coba lagi dengan engine bawaan instance.
-                if (empty($json['results']) && isset($params['engines'])) {
+                // Engine yang dipaksa (mis. google) sering diblokir di IP server atau hasilnya tidak nyambung:
+                // coba lagi dengan engine bawaan instance (yang sama dengan saat SearXNG dibuka di browser).
+                $useful = static fn (array $j): bool => (bool) self::relevant(array_map(static fn ($r) => ['title' => (string) ($r['title'] ?? ''), 'url' => (string) ($r['url'] ?? ''), 'snippet' => (string) ($r['content'] ?? '')], (array) ($j['results'] ?? [])), $query);
+                if (isset($params['engines']) && ! $useful($json)) {
                     $dead = array_map(static fn ($e) => is_array($e) ? (string) ($e[0] ?? '') : (string) $e, (array) ($json['unresponsive_engines'] ?? []));
                     log_message('info', '[research] SearXNG kosong dengan engine {e} (tidak merespons: {d}); coba engine bawaan', ['e' => $params['engines'], 'd' => implode(', ', $dead)]);
                     unset($params['engines']);
