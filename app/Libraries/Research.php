@@ -103,9 +103,51 @@ final class Research
     {
         $q = preg_replace('/\s+/u', ' ', $text) ?? '';
         $q = preg_replace('/(?<!\p{L})(tolong|mohon|coba|dong|deh|ya|yaa|nih|sih|kak|min|bro|gan|please|pls|carikan|cariin|cari(?:kan)? (?:di|lewat) (?:internet|web|google)|cari|search|googling|kasih tahu|beritahu(?:kan)?|aku|saya|mau|ingin|pengen|tahu|info(?:rmasi)? tentang|jelaskan|tentang|dengan sumber|beserta sumber(?:nya)?|sertakan sumber(?:nya)?)(?!\p{L})/iu', ' ', $q) ?? $q;
-        $q = trim(preg_replace('/\s+/u', ' ', preg_replace('/[?!.]+/u', ' ', $q) ?? $q) ?? $q);
+        // Kata tanya & pengisi membuat mesin pencari mencocokkan kata "siapa"/"apa" (hasil kamus), bukan topiknya.
+        $q = preg_replace('/(?<!\p{L})(siapakah|siapa|apakah|apa saja|apa|berapakah|berapa|kapankah|kapan|dimanakah|di ?mana|bagaimanakah|bagaimana|gimana|mengapa|kenapa|nama|namanya|yang|adalah|ialah|itu|sih|kah|who is|who|what is|what|how much)(?!\p{L})/iu', ' ', $q) ?? $q;
+        // "saat ini/sekarang" tidak membantu mesin pencari: ganti dengan tahun berjalan.
+        $now = (bool) preg_match('/(?<!\p{L})(saat ini|sekarang|kini|yang sedang menjabat|sedang menjabat|terkini|currently|now)(?!\p{L})/iu', $q);
+        $q = preg_replace('/(?<!\p{L})(saat ini|sekarang|kini|yang sedang menjabat|sedang menjabat|currently|now)(?!\p{L})/iu', ' ', $q) ?? $q;
+        $q = trim(preg_replace('/\s+/u', ' ', preg_replace('/[?!.,;:]+/u', ' ', $q) ?? $q) ?? $q);
+        if ($now && ! preg_match('/\b(19|20)\d{2}\b/', $q) && mb_strlen($q) >= 3) {
+            $q .= ' ' . self::wibYear();
+        }
 
         return mb_substr(mb_strlen($q) >= 3 ? $q : trim($text), 0, 300);
+    }
+
+    private static function wibYear(): string
+    {
+        return (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Jakarta')))->format('Y');
+    }
+
+    /** Kata inti kueri (tanpa tahun & kata umum) untuk menyaring hasil yang tidak nyambung. */
+    public static function keywords(string $query): array
+    {
+        $stop = ['hari', 'ini', 'itu', 'yang', 'dan', 'atau', 'di', 'ke', 'dari', 'untuk', 'pada', 'dengan', 'terbaru', 'terkini', 'update', 'berita', 'kabar', 'info', 'informasi', 'data', 'tahun', 'bulan', 'minggu', 'the', 'and', 'for', 'of', 'in'];
+        $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($query), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return array_values(array_unique(array_filter($words, static fn ($w) => mb_strlen($w) >= 3 && ! preg_match('/^\d+$/', $w) && ! in_array($w, $stop, true))));
+    }
+
+    /** Buang hasil yang tidak memuat kata inti kueri (mis. kueri "wakil presiden indonesia" → hasil kamus kata "siapa"). */
+    public static function relevant(array $items, string $query): array
+    {
+        $keys = self::keywords($query);
+        if (! $keys) {
+            return $items;
+        }
+        $need = count($keys) >= 3 ? 2 : 1;
+
+        return array_values(array_filter($items, static function ($it) use ($keys, $need) {
+            $hay = mb_strtolower($it['title'] . ' ' . $it['snippet'] . ' ' . rawurldecode($it['url']));
+            $hit = 0;
+            foreach ($keys as $k) {
+                $hit += str_contains($hay, $k) ? 1 : 0;
+            }
+
+            return $hit >= $need;
+        }));
     }
 
     /** @return list<array{title:string,url:string,snippet:string}> */
@@ -119,11 +161,22 @@ final class Research
         }
         $max = max(1, min(10, (int) Settings::get('research.max_results')));
         $error = null;
+        // Wikipedia gratis jadi cadangan terakhir bila semua mesin tidak memberi hasil yang nyambung.
+        $implicit = ! in_array('wikipedia', $chain, true);
+        if ($implicit) {
+            $chain[] = 'wikipedia';
+        }
         foreach ($chain as $provider) {
             try {
-                $out = self::normalize(self::fetch($provider, $query, $max), $max);
+                $raw = self::normalize(self::fetch($provider, $query, $max * 2), $max * 2);
+                $out = array_slice(self::relevant($raw, $query), 0, $max);
+                if ($raw && ! $out) {
+                    log_message('info', '[research] {p}: {n} hasil tidak nyambung dengan "{q}", coba mesin berikutnya', ['p' => $provider, 'n' => count($raw), 'q' => $query]);
+                }
             } catch (\Throwable $e) {
-                $error = $e;
+                if (! ($implicit && $provider === 'wikipedia')) {
+                    $error ??= $e; // galat mesin yang diatur admin lebih berguna daripada galat cadangan Wikipedia
+                }
                 log_message('warning', '[research] {p} gagal: {e}', ['p' => $provider, 'e' => $e->getMessage()]);
 
                 continue;
@@ -194,7 +247,7 @@ final class Research
             case 'wikipedia':
                 $lang = $country === 'id' ? 'id' : 'en';
                 $json = self::json(SafeHttp::send('GET', 'https://' . $lang . '.wikipedia.org/w/api.php?' . http_build_query([
-                    'action' => 'query', 'list' => 'search', 'srsearch' => $query, 'srlimit' => $max, 'format' => 'json', 'utf8' => 1,
+                    'action' => 'query', 'list' => 'search', 'srsearch' => trim(preg_replace('/\b(19|20)\d{2}\b/', '', $query) ?? $query) ?: $query, 'srlimit' => $max, 'format' => 'json', 'utf8' => 1,
                 ]), ['Accept: application/json', 'User-Agent: ChatAI-Research/1.0 (self-hosted)'], null, 15, false, null, 'http.research'), 'Wikipedia');
                 foreach ($json['query']['search'] ?? [] as $r) {
                     $title = (string) ($r['title'] ?? '');

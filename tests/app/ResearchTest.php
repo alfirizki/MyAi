@@ -58,10 +58,10 @@ final class ResearchTest extends DbTestCase
     {
         $this->use('serper', 'none', ['research.key_serper' => 'kunci-serper', 'research.country' => 'id']);
         $this->fake(['google.serper.dev' => [200, ['organic' => [
-            ['title' => 'Hasil <b>satu</b>', 'link' => 'https://a.example/1', 'snippet' => 'Ringkasan satu'],
+            ['title' => 'Hasil <b>satu</b>', 'link' => 'https://a.example/1', 'snippet' => 'Harga emas Antam hari ini'],
             ['title' => 'Duplikat', 'link' => 'https://a.example/1', 'snippet' => 'x'],
             ['title' => 'Bukan web', 'link' => 'javascript:alert(1)', 'snippet' => 'x'],
-            ['title' => 'Hasil dua', 'link' => 'https://b.example/2', 'snippet' => 'Ringkasan dua'],
+            ['title' => 'Hasil dua', 'link' => 'https://b.example/2', 'snippet' => 'Harga emas perhiasan'],
         ]]]]);
         $r = Research::search('harga emas hari ini');
         $this->assertSame(['https://a.example/1', 'https://b.example/2'], array_column($r, 'url'));
@@ -74,7 +74,7 @@ final class ResearchTest extends DbTestCase
     public function testSerpApiGoogleAndBing(): void
     {
         $this->use('serpapi_bing', 'none', ['research.key_serpapi' => 'kunci-serpapi']);
-        $this->fake(['serpapi.com' => [200, ['organic_results' => [['title' => 'Bing satu', 'link' => 'https://bing.example/1', 'snippet' => 's']]]]]);
+        $this->fake(['serpapi.com' => [200, ['organic_results' => [['title' => 'Bing satu', 'link' => 'https://bing.example/1', 'snippet' => 'cuaca jakarta cerah']]]]]);
         $this->assertSame('Bing satu', Research::search('cuaca jakarta')[0]['title']);
         parse_str((string) parse_url($this->calls[0]['url'], PHP_URL_QUERY), $q);
         $this->assertSame('bing', $q['engine']);
@@ -89,7 +89,7 @@ final class ResearchTest extends DbTestCase
     public function testSearxngUsesGoogleBingEngines(): void
     {
         $this->use('searxng', 'none', ['research.url' => 'https://cari.example', 'research.searxng_engines' => 'google,bing,duckduckgo']);
-        $this->fake(['cari.example' => [200, ['results' => [['title' => 'S1', 'url' => 'https://s.example/1', 'content' => 'isi']]]]]);
+        $this->fake(['cari.example' => [200, ['results' => [['title' => 'S1', 'url' => 'https://s.example/1', 'content' => 'kurs dollar hari ini']]]]]);
         $this->assertCount(1, Research::search('kurs dollar'));
         parse_str((string) parse_url($this->calls[0]['url'], PHP_URL_QUERY), $q);
         $this->assertSame('google,bing,duckduckgo', $q['engines']);
@@ -115,7 +115,7 @@ final class ResearchTest extends DbTestCase
 
             return ['status' => 200, 'body' => json_encode($n === 1
                 ? ['results' => [], 'unresponsive_engines' => [['google', 'CAPTCHA'], ['bing', 'timeout']]]
-                : ['results' => [['title' => 'Baru', 'url' => 'https://b.example/1', 'content' => 'isi']]])];
+                : ['results' => [['title' => 'Harga emas', 'url' => 'https://b.example/1', 'content' => 'isi']]])];
         };
         $out = Research::search('harga emas hari ini');
         $this->assertCount(1, $out);
@@ -159,7 +159,7 @@ final class ResearchTest extends DbTestCase
     {
         $this->use('brave', 'none', ['research.key' => 'kunci-lama-brave']);
         $this->assertTrue(Research::configured());
-        $this->fake(['api.search.brave.com' => [200, ['web' => ['results' => [['title' => 'B', 'url' => 'https://brave.example/', 'description' => 'd']]]]]]);
+        $this->fake(['api.search.brave.com' => [200, ['web' => ['results' => [['title' => 'uji', 'url' => 'https://brave.example/', 'description' => 'd']]]]]]);
         Research::search('uji');
         $this->assertContains('X-Subscription-Token: kunci-lama-brave', $this->calls[0]['headers']);
     }

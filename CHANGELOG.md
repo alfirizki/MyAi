@@ -4,6 +4,14 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.30.1] - 2027-01-05
+
+**Hasil pencarian web lebih nyambung dengan pertanyaan.**
+
+- **Kueri berbentuk kata kunci:** kata tanya dan pengisi (siapa, apa, berapa, nama, yang, adalah…) dibuang, dan "saat ini/sekarang" diganti tahun berjalan. Contoh: "siapa nama wakil presiden indonesia saat ini?" → "wakil presiden indonesia 2026". Sebelumnya mesin pencari mencocokkan kata "siapa" sehingga hasilnya halaman kamus.
+- **Hasil yang tidak nyambung dibuang:** hasil yang tidak memuat kata inti pertanyaan tidak dikirim ke AI.
+- **Wikipedia sebagai cadangan terakhir otomatis:** bila semua mesin yang diatur tidak memberi hasil yang nyambung, aplikasi mencari di Wikipedia (gratis).
+
 ## [1.30.0] - 2027-01-04
 
 **Chat memakai pencarian web untuk informasi terkini, dan SearXNG lebih andal.**

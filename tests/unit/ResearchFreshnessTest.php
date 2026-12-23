@@ -31,6 +31,21 @@ final class ResearchFreshnessTest extends CIUnitTestCase
         $this->assertSame('harga emas hari ini', Research::query('tolong carikan harga emas hari ini dong?'));
         $this->assertSame('berita terbaru gempa', Research::query('cari di internet berita terbaru tentang gempa ya'));
         $this->assertSame('ya', Research::query('ya'), 'kueri terlalu pendek setelah dibersihkan → teks asli');
+        $year = (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('Y');
+        $this->assertSame('wakil presiden indonesia ' . $year, Research::query('siapa nama wakil presiden indonesia saat ini ?'));
+        $this->assertSame('presiden amerika ' . $year, Research::query('siapakah presiden amerika sekarang'));
+    }
+
+    public function testIrrelevantResultsDropped(): void
+    {
+        $items = [
+            ['title' => 'siapa - Wikikamus bahasa Indonesia', 'url' => 'https://id.wiktionary.org/wiki/siapa', 'snippet' => 'kata tanya untuk menanyakan nama orang'],
+            ['title' => 'Arti Kata "siapa" Menurut KBBI', 'url' => 'https://kbbi.co.id/arti-kata/siapa', 'snippet' => 'siapa pron kata tanya'],
+            ['title' => 'Wakil Presiden Indonesia', 'url' => 'https://id.wikipedia.org/wiki/Wakil_Presiden_Indonesia', 'snippet' => 'Wakil presiden saat ini adalah Gibran Rakabuming Raka'],
+        ];
+        $out = Research::relevant($items, 'wakil presiden indonesia 2026');
+        $this->assertCount(1, $out);
+        $this->assertStringContainsString('Wakil_Presiden', $out[0]['url']);
     }
 
     public function testSearxngErrorsPointToCause(): void
