@@ -4,6 +4,14 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.31.1] - 2027-01-08
+
+**Pertanyaan tentang orang, lembaga, atau tempat tertentu kini dicarikan di web.**
+
+- Sebelumnya pencarian otomatis hanya untuk pertanyaan terkini (harga, berita, "sekarang"…). Pertanyaan seperti "siapa itu Evis Ritawani Hasibuan, S.ST., M.Kes" dijawab dari pengetahuan model, yang tidak memuat orang tersebut.
+- Kini pencarian web dipicu oleh: "siapa itu/siapakah/kenal/profil/biodata/biografi …", nama dengan gelar akademik atau profesi (S.ST., M.Kes, S.Kom, dr., Prof., …), dan pertanyaan "apa itu/di mana/alamat" tentang nama berhuruf kapital (mis. "apa itu Institut Kesehatan Helvetia?").
+- Pertanyaan pengetahuan umum ("siapa penemu bola lampu", "apa itu fotosintesis") tetap dijawab tanpa pencarian agar hemat kuota.
+
 ## [1.31.0] - 2027-01-07
 
 **Pencarian web lebih pintar, dan Pengaturan sistem memakai tab.**

@@ -233,6 +233,8 @@ def main():
     # (di lingkungan uji mesin pencari belum diatur, jadi jawabannya memuat catatan pencarian web)
     code, j = U.call('chat', {'text': 'berapa harga emas hari ini? ' + RUN})
     check(code == 200 and bool(j.get('research_error')), 'pertanyaan info terkini memicu pencarian web', (code, j.get('research_error'), j.get('skill')))
+    code, j = U.call('chat', {'text': 'siapa itu Budi Santoso, S.Kom., M.Kom'})
+    check(code == 200 and bool(j.get('research_error')), 'pertanyaan tentang orang tertentu memicu pencarian web', (code, j.get('research_error')))
     code, j = U.call('chat', {'text': 'jelaskan proses fotosintesis secara singkat ' + RUN})
     check(code == 200 and not j.get('research_error') and not j.get('sources'), 'pertanyaan biasa tidak memicu pencarian web', (code, j.get('research_error')))
 

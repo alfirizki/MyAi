@@ -26,6 +26,19 @@ final class ResearchFreshnessTest extends CIUnitTestCase
         }
     }
 
+    /** 1.31.1: pertanyaan tentang orang/lembaga tertentu memicu pencarian web. */
+    public function testLookupQuestions(): void
+    {
+        foreach (['siapa itu evis ritawani hasibuan, SST., M.Kes', 'Evis Ritawani Hasibuan, S.ST., M.Kes', 'apa itu Institut Kesehatan Helvetia?',
+            'profil Institut Kesehatan Helvetia', 'kenal dr. Tirta?', 'who is Sam Altman', 'siapakah rektor UGM'] as $q) {
+            $this->assertTrue(Research::isLookup($q), $q);
+            $this->assertGreaterThan(0, Research::freshness($q), $q);
+        }
+        foreach (['siapa penemu bola lampu', 'apa itu fotosintesis', 'Buatkan puisi tentang ibu', 'cara membuat nasi goreng', 'hari ini aku sedih banget'] as $q) {
+            $this->assertFalse(Research::isLookup($q), $q);
+        }
+    }
+
     public function testQueryCleanup(): void
     {
         $this->assertSame('harga emas hari ini', Research::query('tolong carikan harga emas hari ini dong?'));

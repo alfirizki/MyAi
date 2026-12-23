@@ -59,6 +59,8 @@ Catatan versi 1.13.0: jalankan `php spark migrate --all` (migrasi `000018`). Unt
 
 Catatan versi 1.14.0: jalankan `php spark migrate --all` (migrasi `000019`). Halaman `/syarat`, `/privasi`, `/refund`, dan `/status` langsung aktif; tinjau teks legalnya. Model embedding/gambar dari provider perlu diubah jenisnya di **Dashboard → Model** dan dicentang **Dapat dipilih** agar muncul di API. Opsional: Turnstile, referral, dan PPN di Pengaturan sistem (README → *Layanan pelanggan*). Bila memakai Cloudflare Turnstile, CSP otomatis mengizinkan `challenges.cloudflare.com`.
 
+Catatan versi 1.31.1: tanpa migrasi. Pertanyaan tentang orang, lembaga, atau tempat tertentu ("siapa itu …", nama bergelar, profil) kini otomatis dicarikan di web.
+
 Catatan versi 1.31.0: tanpa migrasi. Pengaturan sistem kini memakai tab dan kolom pencarian. Pencarian web memakai kueri yang disusun AI dan membaca 3 halaman teratas; keduanya bisa diatur di tab AI & Riset web.
 
 Catatan versi 1.30.2: migrasi `000028` mengosongkan engine SearXNG lama (`google,bing,duckduckgo`) agar memakai engine bawaan instance. Jalankan `php spark chatai:upgrade`.

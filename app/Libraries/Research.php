@@ -91,11 +91,38 @@ final class Research
         if (preg_match('/(?<!\p{L})' . $intrinsic . '(?!\p{L})/u', $t) || ($strongHit && ($timeHit || $q || $hasYear))) {
             return 2;
         }
+        // Mencari tahu orang/lembaga/tempat tertentu ("siapa itu …", profil, gelar akademik, nama diri berhuruf kapital):
+        // pengetahuan model sering tidak memuatnya, jadi cari di web.
+        if (self::isLookup($text)) {
+            return 1;
+        }
         if (($timeHit || $hasYear) && $q) {
             return 1;
         }
 
         return 0;
+    }
+
+    /** Pertanyaan tentang entitas tertentu (orang, lembaga, produk, tempat) yang perlu dicari di web. */
+    public static function isLookup(string $text): bool
+    {
+        $t = ' ' . mb_strtolower(preg_replace('/\s+/u', ' ', $text) ?? '') . ' ';
+        // "siapa itu X", "siapakah X", "kenal X", "profil/biodata/biografi X", "who is X"
+        if (preg_match('/(?<!\p{L})(siapa ?itu|siapakah|siapa sih|siapa sebenarnya|kenal(?:kah)?(?: dengan| sama)?|tahu(?:kah)? (?:tentang|soal)|profil|biodata|biografi|riwayat hidup|rekam jejak|who is|who are|who was)(?!\p{L})\s*\S+/u', $t)) {
+            return true;
+        }
+        // gelar akademik/profesi → hampir pasti nama orang (S.ST., M.Kes, S.Kom, Dr., Prof., S.H., M.M., Ir., dr.)
+        $degree = '/(?<![\p{L}.])(s\.? ?st|s\.? ?tr|m\.? ?kes|s\.? ?kep|s\.? ?keb|ns|am\.? ?keb|s\.? ?kom|m\.? ?kom|s\.? ?pd|m\.? ?pd|s\.? ?h|m\.? ?h|s\.? ?e|m\.? ?m|s\.? ?t|m\.? ?t|s\.? ?si|m\.? ?si|s\.? ?sos|s\.? ?ag|s\.? ?psi|s\.? ?ked|sp\.? ?[a-z]{1,3}|ph\.? ?d|mba|dr|drg|prof|ir|hj?)\.(?!\p{L})/u';
+        if (preg_match_all($degree, $t) >= 1 && preg_match('/,\s*\p{L}/u', $text) || preg_match_all($degree, $t) >= 2) {
+            return true;
+        }
+        // "siapa/apa/di mana" + nama diri berhuruf kapital (≥2 kata), mis. "apa itu Institut Kesehatan Helvetia?"
+        if (preg_match('/(?<!\p{L})(siapa|apa itu|apakah itu|di ?mana|dimana|alamat|lokasi|kapan)(?!\p{L})/iu', $text)
+            && preg_match('/(?<![.!?]\s)(?<!^)\b\p{Lu}[\p{L}\d]+(?:\s+\p{Lu}[\p{L}\d]+)+/u', $text)) {
+            return true;
+        }
+
+        return false;
     }
 
     /** Pertanyaan pengguna → kueri mesin pencari: buang kata perintah/basa-basi agar hasil lebih tepat. */
