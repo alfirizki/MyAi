@@ -59,6 +59,8 @@ Catatan versi 1.13.0: jalankan `php spark migrate --all` (migrasi `000018`). Unt
 
 Catatan versi 1.14.0: jalankan `php spark migrate --all` (migrasi `000019`). Halaman `/syarat`, `/privasi`, `/refund`, dan `/status` langsung aktif; tinjau teks legalnya. Model embedding/gambar dari provider perlu diubah jenisnya di **Dashboard → Model** dan dicentang **Dapat dipilih** agar muncul di API. Opsional: Turnstile, referral, dan PPN di Pengaturan sistem (README → *Layanan pelanggan*). Bila memakai Cloudflare Turnstile, CSP otomatis mengizinkan `challenges.cloudflare.com`.
 
+Catatan versi 1.28.0: tanpa migrasi. Warna dan gaya tampilan PPT kini dipilih otomatis sesuai topik. Bisa diatur manual dengan baris `Tema:` dan `Gaya:`.
+
 Catatan versi 1.27.0: ada migrasi kecil (`000027`), dijalankan otomatis. Pembuat PPT kini menghasilkan deck bergaya laporan: kartu KPI sorotan, grafik dengan tabel atau KPI di sampingnya, plan vs actual, tabel dengan selisih tersorot, proses, piramida, corong, siklus, rekomendasi bernomor, dan sumber data di kaki slide. Tidak ada langkah manual.
 
 Catatan versi 1.26.0: **ada migrasi** (`000026`), dijalankan otomatis oleh updater atau auto-upgrade. Upload gambar dan PDF hasil scan kini langsung selesai, karena OCR dikerjakan proses latar belakang (`php spark chatai:extract`). Bila pesan dikirim sebelum OCR selesai, server menunggu teksnya siap. Butuh `proc_open` dan PHP CLI. Bila tidak tersedia, atau `.env` berisi `chatai.backgroundExtract = false`, OCR dikerjakan langsung seperti sebelumnya. Cron `chatai:reconcile` menyelesaikan OCR yang tertinggal.

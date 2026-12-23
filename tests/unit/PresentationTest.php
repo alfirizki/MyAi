@@ -257,4 +257,67 @@ final class PresentationTest extends CIUnitTestCase
         $this->assertStringNotContainsString('anchorCtr="1"', $all);
         $this->assertNotFalse($chart);
     }
+
+    /** 1.28.0: warna & gaya tampilan mengikuti topik deck. */
+    public function testThemeAndStyleFollowTopic(): void
+    {
+        $cases = [
+            'Kampanye Donor Darah Nasional' => ['teal', 'alam'],
+            'Laporan Keuangan Tahunan 2026' => ['biru', 'korporat'],
+            'Festival Seni dan Kreativitas Anak' => ['oranye', 'ceria'],
+            'Peluncuran Aplikasi AI untuk UMKM' => ['gelap', 'teknologi'],
+            'Promosi Perumahan Mewah' => ['emas', 'elegan'],
+            'Program Daur Ulang Sampah Plastik' => ['hijau', 'alam'],
+            'Analisis Rantai Pasok Gudang' => ['navy', 'korporat'],
+            'Menu Baru Kafe Kopi' => ['cokelat', 'modern'],
+            'Tren Skincare dan Kecantikan' => ['pink', 'elegan'],
+            'Rencana Kerja Dinas Pendidikan' => ['ungu', 'modern'],
+            'Laporan Keuangan Rumah Sakit' => ['teal', 'alam'],
+        ];
+        foreach ($cases as $title => [$theme, $style]) {
+            $this->assertSame($theme, Presentation::themeFor('', $title), $title);
+            $this->assertSame($style, Presentation::styleFor('', $title), $title);
+        }
+        // kata di tengah kata lain tidak dihitung ("alam" ≠ "dalam", "emas" ≠ "kemasan")
+        $this->assertNull(Presentation::topicOf('Kajian di dalam kemasan'));
+        $this->assertSame('indigo', Presentation::themeFor('', 'Rapat bulanan'));
+        // isi deck ikut dinilai bila judulnya umum
+        $this->assertSame('oranye', Presentation::themeFor('', 'Rapat bulanan', 'indigo', 'Penjualan toko naik, kampanye media sosial dan brand baru'));
+        // pilihan eksplisit menang, termasuk alias
+        $this->assertSame('merah', Presentation::themeFor('merah', 'Laporan Keuangan'));
+        $this->assertSame('navy', Presentation::themeFor('dongker', 'x'));
+        $this->assertSame('korporat', Presentation::styleFor('formal', 'Festival anak'));
+        $this->assertSame('modern', Presentation::styleFor('', 'Rapat bulanan'));
+        foreach (Presentation::THEMES as $name => $t) {
+            $this->assertCount(6, $t, $name);
+            $this->assertCount(6, $t[5], $name);
+        }
+
+        // Semua gaya menghasilkan PPTX yang valid; huruf judul mengikuti gaya.
+        foreach (Presentation::STYLES as $style) {
+            $path = WRITEPATH . "uploads/phpunit-style-{$style}.pptx";
+            @mkdir(dirname($path), 0750, true);
+            Presentation::build($path, "# Deck gaya {$style}\nSub\nGaya: {$style}\n\n# Bagian 1: Pembuka\n\n## Isi\n- Satu: a\n- Dua: b\n- Tiga: c\n\n## Terima kasih\nSalam", 'x');
+            $zip = new ZipArchive();
+            $this->assertTrue($zip->open($path) === true, $style);
+            $all = '';
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $name = $zip->getNameIndex($i);
+                if (str_ends_with($name, '.xml')) {
+                    $this->assertNotFalse(@simplexml_load_string($zip->getFromIndex($i)), "{$style}: {$name}");
+                }
+                if (preg_match('#^ppt/slides/slide\d+\.xml$#', $name)) {
+                    $all .= $zip->getFromIndex($i);
+                }
+            }
+            $zip->close();
+            @unlink($path);
+            $font = ['korporat' => 'Georgia', 'elegan' => 'Georgia', 'ceria' => 'Trebuchet MS'][$style] ?? null;
+            if ($font) {
+                $this->assertStringContainsString('typeface="' . $font . '"', $all, $style);
+            } else {
+                $this->assertStringNotContainsString('typeface="Georgia"', $all, $style);
+            }
+        }
+    }
 }

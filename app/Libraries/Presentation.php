@@ -28,7 +28,8 @@ use PhpOffice\PhpPresentation\Style\Font;
  * Pembuat presentasi PPTX profesional dari Markdown jawaban AI.
  *
  * Sintaks (semua opsional kecuali "## Judul slide"):
- *   # Judul deck            baris berikutnya = subjudul;  "Tema: biru" memilih tema warna
+ *   # Judul deck            baris berikutnya = subjudul;  "Tema: biru" memilih tema warna, "Gaya: korporat" gaya tampilan
+ *                           (keduanya ditebak dari topik seluruh deck bila tidak ditulis)
  *   # Bagian baru           heading level 1 di tengah deck = slide pembatas bagian
  *   ## Judul slide
  *   Layout: kartu|poin|statistik|timeline|perbandingan|kutipan|tabel|grafik   (pemaksa tata letak)
@@ -57,6 +58,45 @@ final class Presentation
         'oranye' => ['EA580C', '2A1406', 'FFF4EC', '1F160F', '7A6A5E', ['EA580C', '0F766E', '6366F1', 'EAB308', '64748B', 'DB2777']],
         'ungu'   => ['7E22CE', '22093A', 'F7F0FF', '1B1124', '6E6280', ['7E22CE', '0EA5E9', 'F59E0B', '10B981', 'E11D48', '64748B']],
         'gelap'  => ['38BDF8', '0B1120', 'EAF6FD', '0F172A', '5B6478', ['0EA5E9', 'F59E0B', '10B981', 'F43F5E', 'A855F7', '64748B']],
+        'navy'   => ['1F3A68', '0A1628', 'EEF2F8', '0F172A', '5B6478', ['1F3A68', 'C9A227', '0EA5E9', '64748B', '10B981', 'B91C1C']],
+        'pink'   => ['BE185D', '3A0A22', 'FDF0F6', '24111A', '7A5E6B', ['BE185D', '7C3AED', 'F59E0B', '0EA5E9', '64748B', '10B981']],
+        'emas'   => ['A16207', '1C1917', 'FBF6E9', '1C1917', '78716C', ['A16207', '1C1917', '0F766E', 'B91C1C', '78716C', '6366F1']],
+        'cokelat' => ['92400E', '2A1608', 'FBF3EA', '241A12', '7A6A5E', ['92400E', '15803D', 'D97706', '0F766E', '78716C', 'B91C1C']],
+    ];
+
+    /** Gaya tampilan: bentuk sampul/pembatas/penutup, hiasan judul & kaki slide, dan huruf judul besar. */
+    public const STYLES = ['modern', 'korporat', 'ceria', 'teknologi', 'alam', 'elegan'];
+
+    private const HEAD_FONT = ['korporat' => 'Georgia', 'elegan' => 'Georgia', 'ceria' => 'Trebuchet MS'];
+
+    /** Lebar relatif huruf judul terhadap Calibri (untuk menghitung ukuran agar tidak meluber). */
+    private const HEAD_WIDTH = ['Georgia' => 1.5, 'Trebuchet MS' => 1.15];
+
+    /**
+     * Topik → [tema, gaya, pola kata]. Dinilai dari judul/subjudul (bobot 3) dan judul slide + isi (bobot 1);
+     * topik dengan skor tertinggi menang, urutan menentukan pemenang bila seri.
+     */
+    private const TOPICS = [
+        'kesehatan' => ['teal', 'alam', 'kesehatan|kesehatan mental|mental health|medis|medical|rumah sakit|hospital|klinik|puskesmas|farmasi|obat\\b|kapsul|dokter|perawat|pasien|penyakit|gizi|nutrisi|stunting|vaksin|imunisasi|donor darah|darah\\b|jantung|diabetes|wellness|kebugaran|bpjs|posyandu|sanitasi|stetoskop'],
+        'lingkungan' => ['hijau', 'alam', 'lingkungan|environment|hijau|pertanian|petani|perkebunan|kebun|sawit|hutan|alam\\b|ekologi|keberlanjutan|sustainab|esg|energi terbarukan|surya|iklim|climate|emisi|karbon|sampah|daur ulang|recycle|air bersih|konservasi|peternakan|perikanan|organik'],
+        'agama' => ['hijau', 'elegan', 'islam|islami|masjid|ramadan|ramadhan|idul|zakat|wakaf|dakwah|pesantren|syariah|haji|umrah|gereja|natal|ibadah|keagamaan'],
+        'pendidikan' => ['ungu', 'modern', 'pendidikan|education|sekolah|kampus|universitas|mahasiswa|siswa|murid|guru|dosen|belajar|pembelajaran|kurikulum|kelas\\b|pelajaran|ujian|skripsi|beasiswa|pelatihan|training|edukasi|e-learning|online learning|literasi'],
+        'anak' => ['oranye', 'ceria', 'anak|kids|balita|paud|\\btk\\b|taman kanak|mainan|dongeng|mewarnai|permainan|game edukasi|kreativitas|seni\\b|art\\b|menggambar|kerajinan|hobi\\b|festival|lomba\\b'],
+        'kecantikan' => ['pink', 'elegan', 'kecantikan|beauty|kosmetik|skincare|make ?up|salon|spa\\b|fashion|busana|butik|wanita|perempuan|ibu\\b|bunda|kehamilan|pernikahan|wedding|bridal|parfum|hijab'],
+        'properti' => ['emas', 'elegan', 'properti|property|real estate|perumahan|rumah\\b|apartemen|hunian|developer|kpr|hotel\\b|resort|mewah|luxury|premium|perhiasan|emas\\b|arsitektur|interior|furnitur|gedung\\b|bangunan|kota\\b'],
+        'kuliner' => ['merah', 'modern', 'kuliner|makanan|food|minuman|restoran|resto|rumah makan|warung|catering|katering|resep\\b|masakan|mie\\b|bakso|snack|camilan|frozen food|ukm makanan|umkm kuliner'],
+        'kopi' => ['cokelat', 'modern', 'kopi|coffee|kafe|cafe|barista|teh\\b|cokelat|chocolate|roti\\b|bakery|kue\\b|pastry'],
+        'wisata' => ['teal', 'alam', 'pariwisata|wisata|tourism|travel|liburan|destinasi|pantai|gunung|budaya|desa wisata|ekowisata|kuliner daerah'],
+        'olahraga' => ['merah', 'ceria', 'olahraga|sport|sepak bola|futsal|basket|badminton|lari\\b|marathon|turnamen|atlet|fitness|gym\\b|senam'],
+        'teknologi' => ['gelap', 'teknologi', 'teknologi|technology|digital|software|perangkat lunak|aplikasi|\\bapp\\b|\\bit\\b|\\bai\\b|kecerdasan buatan|artificial|machine learning|data science|big data|cloud|siber|cyber|keamanan siber|jaringan|server|api\\b|blockchain|robot|otomasi|iot|internet|startup teknologi|transformasi digital|coding|pemrograman|industri 4|industri 5|metaverse'],
+        'industri' => ['gelap', 'teknologi', 'industri|manufaktur|pabrik|produksi massal|mesin\\b|otomotif|pertambangan|tambang\\b|migas|minyak|energi|listrik|konstruksi|k3|keselamatan kerja'],
+        'logistik' => ['navy', 'korporat', 'logistik|logistics|rantai pasok|supply chain|gudang|warehouse|distribusi|pengiriman|ekspedisi|transportasi|armada|pelabuhan|ekspor|impor|pengadaan|procurement|inventori|stok barang'],
+        'pemasaran' => ['oranye', 'modern', 'pemasaran|marketing|kampanye|campaign|promosi|promo\\b|penjualan|sales|brand\\b|branding|iklan\\b|advertising|media sosial|social media|konten\\b|influencer|outdoor|billboard|retail|toko\\b|e-commerce|pelanggan|customer|market share|go-to-market'],
+        'keuangan' => ['biru', 'korporat', 'keuangan|finansial|finance|bank|perbankan|investasi|investor|saham|stock|trading|obligasi|reksa ?dana|akuntansi|audit keuangan|pajak|laba\\b|rugi\\b|neraca|arus kas|cash ?flow|valuasi|kredit\\b|pinjaman|asuransi|fintech|laporan tahunan|annual report|dividen|portofolio|ekonomi'],
+        'hukum' => ['navy', 'korporat', 'hukum|legal|regulasi|undang-undang|peraturan|perda|kebijakan publik|pemerintah|pemerintahan|kementerian|dinas |instansi|kepatuhan|compliance|tata kelola|governance|kontrak|perjanjian|notaris|pengadilan|birokrasi|anggaran negara|apbn|apbd'],
+        'risiko' => ['merah', 'korporat', 'risiko|risk|krisis|darurat|bencana|mitigasi|insiden|fraud|kecurangan|investigasi|keamanan|security|audit internal|temuan audit'],
+        'sdm' => ['indigo', 'modern', 'sdm|sumber daya manusia|human resource|\\bhr\\b|rekrutmen|karyawan|kepegawaian|onboarding|kinerja|kpi karyawan|budaya kerja|organisasi|kepemimpinan|leadership|tim\\b'],
+        'startup' => ['indigo', 'teknologi', 'startup|pitch deck|pitch\\b|venture|pendanaan|funding|inovasi|innovation|produk baru|mvp|bisnis model|business model|unicorn'],
     ];
 
     /** Kata pada judul → tema yang cocok bila "Tema:" tidak ditulis. */
@@ -83,6 +123,7 @@ final class Presentation
     private array $t;
     private string $deckTitle;
     private string $deckSource = '';
+    public string $theme = '';
     private string $source = '';
     private int $page = 0;
     private int $pages = 0;
@@ -98,7 +139,7 @@ final class Presentation
     /** @return array{title:string, subtitle:string, theme:string, slides:list<array>} */
     public static function parse(string $md, string $title): array
     {
-        $deck = ['title' => $title, 'subtitle' => '', 'theme' => '', 'source' => '', 'slides' => []];
+        $deck = ['title' => $title, 'subtitle' => '', 'theme' => '', 'style' => '', 'source' => '', 'slides' => []];
         $cur = null;
         $col = null;
         $started = false;
@@ -142,6 +183,8 @@ final class Presentation
                         $line = trim(Markdown::plain($line));
                         if (preg_match('/^tema\s*:\s*(\w+)/iu', $line, $m)) {
                             $deck['theme'] = mb_strtolower($m[1]);
+                        } elseif (preg_match('/^(gaya|style)\s*:\s*(\w+)/iu', $line, $m)) {
+                            $deck['style'] = mb_strtolower($m[2]);
                         } elseif (preg_match('/^(sumber|source)\s*:\s*(.+)$/iu', $line, $m)) {
                             $deck['source'] = mb_substr(trim($m[2]), 0, 160);
                         } elseif ($line !== '' && $deck['subtitle'] === '') {
@@ -389,31 +432,74 @@ final class Presentation
         return [array_map(static fn ($r) => mb_substr((string) ($r[0] ?? ''), 0, 40), $rows), array_slice($series, 0, 6, true)];
     }
 
+    /**
+     * Topik deck yang paling cocok: [kode topik, tema, gaya] atau null. $head = judul/subjudul (bobot 3),
+     * $body = judul slide dan isi (bobot 1, tiap kata unik dihitung sekali agar satu kata yang diulang tidak mendominasi).
+     */
+    public static function topicOf(string $head, string $body = ''): ?array
+    {
+        $best = null;
+        $bestScore = 0;
+        $body = mb_substr($body, 0, 20000);
+        foreach (self::TOPICS as $code => [$theme, $style, $re]) {
+            $score = 0;
+            $re = '(?<!\\p{L})(?:' . $re . ')';   // awal kata: "alam" tidak cocok dengan "dalam"
+            if (preg_match_all('/' . $re . '/iu', $head, $m)) {
+                $score += 3 * count(array_unique(array_map('mb_strtolower', $m[0])));
+            }
+            if ($body !== '' && preg_match_all('/' . $re . '/iu', $body, $m)) {
+                $score += min(6, count(array_unique(array_map('mb_strtolower', $m[0]))));
+            }
+            if ($score > $bestScore) {
+                [$best, $bestScore] = [[$code, $theme, $style], $score];
+            }
+        }
+
+        return $best;
+    }
+
     /** Tema yang diminta ("Tema: x") atau ditebak dari topik; dipakai juga oleh pembuat Excel & Word. */
-    public static function themeFor(string $wanted, string $topic, string $default = 'indigo'): string
+    public static function themeFor(string $wanted, string $topic, string $default = 'indigo', string $body = ''): string
     {
         $wanted = mb_strtolower(trim($wanted));
-        $alias = ['blue' => 'biru', 'green' => 'hijau', 'red' => 'merah', 'orange' => 'oranye', 'purple' => 'ungu', 'dark' => 'gelap'];
+        $alias = ['blue' => 'biru', 'green' => 'hijau', 'red' => 'merah', 'orange' => 'oranye', 'purple' => 'ungu', 'dark' => 'gelap', 'gold' => 'emas',
+            'brown' => 'cokelat', 'coklat' => 'cokelat', 'kuning' => 'emas', 'emas' => 'emas', 'tosca' => 'teal', 'toska' => 'teal', 'hitam' => 'gelap', 'merah muda' => 'pink', 'magenta' => 'pink',
+            'nila' => 'indigo', 'biru tua' => 'navy', 'dongker' => 'navy'];
         $wanted = $alias[$wanted] ?? $wanted;
         if (isset(self::THEMES[$wanted])) {
             return $wanted;
         }
-        foreach (self::THEME_HINTS as $name => $re) {
-            if (preg_match('/' . $re . '/iu', $topic)) {
-                return $name;
-            }
+
+        return self::topicOf($topic, $body)[1] ?? $default;
+    }
+
+    /** Gaya yang diminta ("Gaya: x") atau dari topik; default modern. */
+    public static function styleFor(string $wanted, string $topic, string $body = ''): string
+    {
+        $wanted = mb_strtolower(trim($wanted));
+        $alias = ['formal' => 'korporat', 'corporate' => 'korporat', 'bisnis' => 'korporat', 'resmi' => 'korporat', 'fun' => 'ceria', 'playful' => 'ceria', 'anak' => 'ceria',
+            'tech' => 'teknologi', 'futuristik' => 'teknologi', 'nature' => 'alam', 'natural' => 'alam', 'lembut' => 'alam', 'mewah' => 'elegan', 'luxury' => 'elegan', 'minimalis' => 'modern'];
+        $wanted = $alias[$wanted] ?? $wanted;
+        if (in_array($wanted, self::STYLES, true)) {
+            return $wanted;
         }
 
-        return $default;
+        return self::topicOf($topic, $body)[2] ?? 'modern';
     }
 
     /* ------------------------------------------------------------------ rendering */
 
     private function render(array $deck, string $path): void
     {
-        $theme = self::themeFor($deck['theme'], $deck['title'] . ' ' . $deck['subtitle']);
+        // Warna dan gaya mengikuti topik seluruh deck (judul berbobot lebih), kecuali ditulis "Tema:" / "Gaya:".
+        $head = $deck['title'] . ' ' . $deck['subtitle'];
+        $body = implode("\n", array_map(static fn ($s) => $s['title'] . ' ' . implode(' ', $s['lead']) . ' ' . implode(' ', $s['items']), $deck['slides']));
+        $theme = self::themeFor($deck['theme'], $head, 'indigo', $body);
+        $style = self::styleFor($deck['style'] ?? '', $head, $body);
         [$p, $dark, $soft, $ink, $muted, $series] = self::THEMES[$theme];
-        $this->t = ['p' => $p, 'dark' => $dark, 'soft' => $soft, 'ink' => $ink, 'muted' => $muted, 'series' => $series, 'line' => 'E3E6EF', 'body' => '2B3150', 'bg' => 'FFFFFF'];
+        $this->t = ['p' => $p, 'dark' => $dark, 'soft' => $soft, 'ink' => $ink, 'muted' => $muted, 'series' => $series, 'line' => 'E3E6EF', 'body' => '2B3150', 'bg' => 'FFFFFF',
+            'style' => $style, 'hfont' => self::HEAD_FONT[$style] ?? self::FONT];
+        $this->theme = $theme;
         $this->deckTitle = $deck['title'];
         $this->deckSource = $deck['source'] ?? '';
 
@@ -523,7 +609,7 @@ final class Presentation
             foreach (is_array($para) ? $para : [[$para, []]] as $run) {
                 [$txt, $ro] = is_array($run) ? $run + [1 => []] : [$run, []];
                 $r = $p->createTextRun((string) $txt);
-                $r->getFont()->setName(self::FONT)->setSize((int) round($ro['size'] ?? $size))->setBold((bool) ($ro['bold'] ?? $o['bold'] ?? false))
+                $r->getFont()->setName($o['font'] ?? self::FONT)->setSize((int) round($ro['size'] ?? $size))->setBold((bool) ($ro['bold'] ?? $o['bold'] ?? false))
                     ->setItalic((bool) ($ro['italic'] ?? $o['italic'] ?? false))->setColor(new Color('FF' . ($ro['color'] ?? $color)));
             }
         }
@@ -606,9 +692,8 @@ final class Presentation
         $this->text($slide, self::M, $y, self::W - 2 * self::M, 52, $title, $size, $t['ink'], ['bold' => true]);
         $lines = mb_strlen($title) * $size * 0.55 > self::W - 2 * self::M ? 2 : 1;
         $y += $lines * $size * 1.62 + 8;
-        $this->rect($slide, self::M, $y, 44, 4, $t['p'], true);
-        // footer
-        $this->rect($slide, 0, self::H - 6, self::W, 6, $t['p']);
+        $this->titleAccent($slide, $y);
+        $this->footerDecor($slide);
         // Kaki slide: sumber data (bila ada) atau judul deck.
         $foot = $this->source !== '' ? 'Sumber: ' . self::clip($this->source, 130) : self::clip($this->deckTitle, 80);
         $this->text($slide, self::M, self::H - 30, self::W - 2 * self::M - 90, 16, $foot, $this->source !== '' ? 9 : 10, $t['muted']);
@@ -619,29 +704,212 @@ final class Presentation
 
     /* ---------- tata letak */
 
+    /** Hiasan di bawah judul slide isi, sesuai gaya. */
+    private function titleAccent(Slide $slide, float $y): void
+    {
+        $t = $this->t;
+        match ($t['style']) {
+            'korporat' => [$this->rect($slide, self::M, $y + 1, self::W - 2 * self::M, 1, $t['line']), $this->rect($slide, self::M, $y, 64, 3, $t['p'])],
+            'ceria' => array_map(fn ($i) => $this->rect($slide, self::M + $i * 22, $y, 16, 6, $t['series'][$i], true), [0, 1, 2]),
+            'teknologi' => [$this->rect($slide, self::M, $y, 28, 4, $t['p']), $this->rect($slide, self::M + 34, $y, 8, 4, $t['p']), $this->rect($slide, self::M + 48, $y, 4, 4, $t['p'])],
+            'alam' => [$this->rect($slide, self::M, $y, 44, 5, $t['p'], true), $this->rect($slide, self::M + 50, $y, 14, 5, self::mix($t['p'], 'FFFFFF', 0.5), true)],
+            'elegan' => [$this->rect($slide, self::M, $y + 1, 70, 2, $t['p']), $this->rect($slide, self::M + 76, $y - 1, 6, 6, $t['p'], false, AutoShape::TYPE_DIAMOND)],
+            default => $this->rect($slide, self::M, $y, 44, 4, $t['p'], true),
+        };
+    }
+
+    /** Garis/strip kaki slide isi, sesuai gaya. */
+    private function footerDecor(Slide $slide): void
+    {
+        $t = $this->t;
+        $y = self::H - 6;
+        switch ($t['style']) {
+            case 'korporat':
+                $this->rect($slide, self::M, self::H - 40, self::W - 2 * self::M, 1, $t['line']);
+                $this->rect($slide, 0, self::H - 4, self::W, 4, $t['dark']);
+                $this->rect($slide, 0, self::H - 4, 220, 4, $t['p']);
+                break;
+            case 'ceria':
+                $w = self::W / 4;
+                foreach ([0, 1, 2, 3] as $i) {
+                    $this->rect($slide, $i * $w, $y, $w, 6, $t['series'][$i]);
+                }
+                $this->rect($slide, self::W - 46, 18, 22, 22, self::mix($t['series'][1], 'FFFFFF', 0.55), false, AutoShape::TYPE_OVAL);
+                $this->rect($slide, self::W - 70, 34, 12, 12, self::mix($t['series'][2], 'FFFFFF', 0.4), false, AutoShape::TYPE_OVAL);
+                break;
+            case 'teknologi':
+                $this->rect($slide, 0, self::H - 3, self::W, 3, $t['dark']);
+                $this->rect($slide, 0, self::H - 3, self::W * 0.32, 3, $t['p']);
+                foreach ([0, 1, 2] as $i) {
+                    $this->rect($slide, self::W - self::M - 10 - $i * 12, 22, 6, 6, self::mix($t['p'], 'FFFFFF', $i * 0.3));
+                }
+                break;
+            case 'alam':
+                $this->rect($slide, 0, $y, self::W, 6, self::mix($t['p'], 'FFFFFF', 0.55));
+                $this->rect($slide, 0, $y, self::W * 0.6, 6, $t['p']);
+                $this->rect($slide, self::W - 90, -60, 150, 150, $t['soft'], false, AutoShape::TYPE_OVAL);
+                break;
+            case 'elegan':
+                $this->rect($slide, self::M, self::H - 40, self::W - 2 * self::M, 1, self::mix($t['p'], 'FFFFFF', 0.55));
+                $this->rect($slide, 0, self::H - 3, self::W, 3, $t['p']);
+                break;
+            default:
+                $this->rect($slide, 0, $y, self::W, 6, $t['p']);
+        }
+    }
+
+    /**
+     * Latar & hiasan slide besar (sampul/pembatas/penutup) sesuai gaya. Mengembalikan warna teks judul dan teks kedua.
+     *
+     * @return array{0:string,1:string}
+     */
+    private function heroDecor(Slide $slide, string $kind, string $bg = ''): array
+    {
+        $t = $this->t;
+        $bg = $bg ?: $t['dark'];
+        $p = $t['p'];
+        $light = [self::mix('FFFFFF', $p, 0.25), self::mix('FFFFFF', $bg, 0.4)];
+        $closing = $kind === 'closing';
+        switch ($t['style']) {
+            case 'korporat':
+                $slide->setBackground((new BgColor())->setColor(new Color('FF' . $bg)));
+                if ($kind === 'cover') {
+                    $this->rect($slide, self::W * 0.7, 0, self::W * 0.3, self::H, $bg === $p ? self::mix($p, $t['dark'], 0.4) : $p);
+                    $this->rect($slide, self::W * 0.7 - 10, 0, 4, self::H, self::mix($p, 'FFFFFF', 0.35));
+                    $this->rect($slide, self::W * 0.7 + 40, self::H - 120, self::W * 0.3 - 80, 1, self::mix('FFFFFF', $p, 0.5));
+                } else {
+                    $this->rect($slide, 0, 0, self::W, 8, $bg === $p ? $t['dark'] : $p);
+                    $this->rect($slide, 0, self::H - 8, self::W, 8, self::mix($bg, $bg === $p ? $t['dark'] : $p, 0.5));
+                    if (! $closing) {
+                        $this->rect($slide, 0, self::H - 70, 320, 62, self::mix($bg, $t['dark'], 0.5));
+                    }
+                }
+                break;
+            case 'ceria':
+                // latar terang dengan bulatan warna-warni
+                $soft = $kind === 'section' ? self::mix($p, 'FFFFFF', 0.12) : $t['soft'];
+                $slide->setBackground((new BgColor())->setColor(new Color('FF' . $soft)));
+                $dots = $closing ? [[-80, self::H - 200, 300, 0], [self::W - 170, -70, 240, 1], [140, 60, 40, 2], [self::W - 230, self::H - 120, 64, 3], [self::W - 120, 230, 28, 0]]
+                    : [[self::W - 330, -120, 420, 0], [self::W - 140, 320, 260, 1], [self::W - 420, 380, 90, 2], [self::W - 470, 70, 44, 3], [self::M + 640, 40, 26, 1]];
+                foreach ($dots as [$x, $y, $d, $c]) {
+                    $col = $kind === 'section' ? self::mix('FFFFFF', $p, 0.18 + 0.12 * $c) : self::mix($t['series'][$c], 'FFFFFF', $c === 0 ? 0 : 0.15);
+                    $this->rect($slide, $x, $y, $d, $d, $col, false, AutoShape::TYPE_OVAL);
+                }
+
+                return $kind === 'section' ? ['FFFFFF', self::mix('FFFFFF', $p, 0.2)] : [$t['ink'], $t['muted']];
+            case 'teknologi':
+                $slide->setBackground((new BgColor())->setColor(new Color('FF' . $bg)));
+                // matriks titik/kotak kecil
+                // penutup: sudut kiri atas (judul di tengah); sampul/pembatas: kanan atas
+                [$x0, $rows, $cols] = $closing ? [36, 4, 6] : [self::W - 330, 7, 9];
+                for ($r = 0; $r < $rows; $r++) {
+                    for ($c = 0; $c < $cols; $c++) {
+                        $k = (($r * 7 + $c * 13) % 10) / 10;
+                        if ($k < 0.35) {
+                            continue;
+                        }
+                        $this->rect($slide, $x0 + $c * 32, ($closing ? 36 : 60) + $r * 32, 12, 12, self::mix($p, $bg, 1.05 - $k));
+                    }
+                }
+                $this->rect($slide, 0, self::H - 4, self::W, 4, $bg === $p ? $t['dark'] : $p);
+                $this->rect($slide, $closing ? self::W - 260 : self::W - 300, self::H - 110, 220, 1, self::mix($p, $bg, 0.4));
+                break;
+            case 'alam':
+                $slide->setBackground((new BgColor())->setColor(new Color('FF' . $bg)));
+                // bukit lembut di bawah
+                $hill = $bg === $p ? self::mix('FFFFFF', $p, 0.15) : $p;
+                $this->rect($slide, -200, self::H - 120, 760, 320, self::mix($hill, $bg, 0.55), false, AutoShape::TYPE_OVAL);
+                $this->rect($slide, 380, self::H - 90, 820, 340, self::mix($hill, $bg, 0.3), false, AutoShape::TYPE_OVAL);
+                $this->rect($slide, self::W - 210, 46, 120, 120, self::mix($hill, $bg, 0.75), false, AutoShape::TYPE_OVAL);
+                break;
+            case 'elegan':
+                $slide->setBackground((new BgColor())->setColor(new Color('FF' . $bg)));
+                $frame = $slide->createAutoShape()->setType(AutoShape::TYPE_RECTANGLE);
+                $frame->setOffsetX(28)->setOffsetY(28)->setWidth(self::W - 56)->setHeight(self::H - 56);
+                $frame->getFill()->setFillType(Fill::FILL_NONE);
+                $frame->getOutline()->setWidth(1)->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF' . ($bg === $p ? self::mix('FFFFFF', $p, 0.5) : $p)));
+                $this->rect($slide, self::W / 2 - 5, 23, 10, 10, $bg === $p ? 'FFFFFF' : $p, false, AutoShape::TYPE_DIAMOND);
+                $this->rect($slide, self::W / 2 - 5, self::H - 33, 10, 10, $bg === $p ? 'FFFFFF' : $p, false, AutoShape::TYPE_DIAMOND);
+                break;
+            default:
+                $slide->setBackground((new BgColor())->setColor(new Color('FF' . $bg)));
+                if ($kind === 'cover') {
+                    $this->rect($slide, self::W - 300, -140, 460, 460, $p, false, AutoShape::TYPE_OVAL);
+                    $this->rect($slide, self::W - 150, 300, 300, 300, self::mix($p, $t['dark'], 0.45), false, AutoShape::TYPE_OVAL);
+                } elseif ($kind === 'section') {
+                    $this->rect($slide, self::W - 260, -80, 380, 380, self::mix('FFFFFF', $p, 0.12), false, AutoShape::TYPE_OVAL);
+                } else {
+                    $this->rect($slide, -120, self::H - 220, 360, 360, $p, false, AutoShape::TYPE_OVAL);
+                    $this->rect($slide, self::W - 140, -100, 260, 260, self::mix($p, $t['dark'], 0.45), false, AutoShape::TYPE_OVAL);
+                }
+        }
+
+        return $bg === $p ? ['FFFFFF', self::mix('FFFFFF', $p, 0.2)] : ['FFFFFF', $light[0]];
+    }
+
+    /** fit() untuk huruf judul besar gaya ini (Georgia/Trebuchet lebih lebar dari Calibri). */
+    private function hfit(string $text, float $w, float $h, int $max, int $min): int
+    {
+        for ($size = $max; $size > $min; $size--) {
+            if ($this->hlines($text, $w, $size) * $size * 1.62 <= $h) {
+                return $size;
+            }
+        }
+
+        return $min;
+    }
+
+    /** Jumlah baris judul besar dengan pemenggalan per kata (huruf tebal, lebar sesuai huruf judul gaya). */
+    private function hlines(string $text, float $w, float $size): int
+    {
+        $k = self::HEAD_WIDTH[$this->t['hfont']] ?? 1.0;
+        $per = max(4, (int) floor($w / ($size * 0.62 * $k)));
+        $lines = 1;
+        $len = 0;
+        foreach (preg_split('/\s+/u', trim($text)) as $word) {
+            $wl = mb_strlen($word);
+            if ($len > 0 && $len + 1 + $wl > $per) {
+                $lines++;
+                $len = $wl;
+            } else {
+                $len += ($len > 0 ? 1 : 0) + $wl;
+            }
+            $lines += (int) floor(max(0, $len - 1) / $per);   // kata lebih panjang dari satu baris
+            $len = $len > $per ? $len % $per : $len;
+        }
+
+        return $lines;
+    }
+
     private function cover(Slide $slide, array $deck): void
     {
         $t = $this->t;
         $this->page = 1;
-        $slide->setBackground((new BgColor())->setColor(new Color('FF' . $t['dark'])));
-        // bentuk dekoratif
-        $this->rect($slide, self::W - 300, -140, 460, 460, $t['p'], false, AutoShape::TYPE_OVAL);
-        $this->rect($slide, self::W - 150, 300, 300, 300, self::mix($t['p'], $t['dark'], 0.45), false, AutoShape::TYPE_OVAL);
-        $this->rect($slide, self::M, 150, 56, 6, $t['p'], true);
+        [$ink, $sub] = $this->heroDecor($slide, 'cover');
+        $center = $t['style'] === 'elegan';
+        $w = in_array($t['style'], ['korporat', 'teknologi'], true) ? 560 : 640;
+        $x = $center ? (self::W - 700) / 2 : self::M;
+        $w = $center ? 700 : $w;
+        $align = $center ? Alignment::HORIZONTAL_CENTER : Alignment::HORIZONTAL_LEFT;
+        $accent = $t['style'] === 'ceria' ? $t['series'][1] : $t['p'];
+        $this->rect($slide, $center ? self::W / 2 - 28 : self::M, 150, 56, 6, $accent, true);
         $title = self::clip($deck['title'], 140);
-        $size = self::fit([$title], 640, 186, 44, 22);
-        $this->text($slide, self::M, 172, 640, 196, $title, $size, 'FFFFFF', ['bold' => true]);
-        $sub = $deck['subtitle'] !== '' ? $deck['subtitle'] : Util::appName();
-        $this->text($slide, self::M, 372, 600, 60, self::clip($sub, 150), 18, self::mix('FFFFFF', $t['p'], 0.25));
-        $this->text($slide, self::M, self::H - 56, 500, 18, Util::appName() . '  ·  ' . self::dateId(), 11, self::mix('FFFFFF', $t['dark'], 0.4));
+        $size = $this->hfit($title, $w, 186, 44, 20);
+        // Subjudul tepat di bawah judul (perkiraan jumlah baris memakai lebar huruf judul gaya ini).
+        $lines = $this->hlines($title, $w, $size);
+        $titleH = min(196, $lines * $size * 1.62);
+        $this->text($slide, $x, 172, $w, $titleH + 10, $title, $size, $ink, ['bold' => true, 'align' => $align, 'font' => $t['hfont']]);
+        $subTxt = $deck['subtitle'] !== '' ? $deck['subtitle'] : Util::appName();
+        $this->text($slide, $x, max(300, 172 + $titleH + 22), $w, 60, self::clip($subTxt, 150), 18, $sub, ['align' => $align]);
+        $this->text($slide, $x, self::H - 62, $w, 18, Util::appName() . '  ·  ' . self::dateId(), 11, $t['style'] === 'ceria' ? $t['muted'] : self::mix('FFFFFF', $t['dark'], 0.4), ['align' => $align]);
     }
 
     private function agenda(Slide $slide, array $items): void
     {
         $t = $this->t;
-        $this->rect($slide, 0, 0, 330, self::H, $t['dark']);
-        $this->rect($slide, 56, 200, 44, 5, $t['p'], true);
-        $this->text($slide, 56, 214, 240, 60, 'Agenda', 38, 'FFFFFF', ['bold' => true]);
+        $this->rect($slide, 0, 0, 330, self::H, $t['style'] === 'ceria' ? $t['p'] : $t['dark']);
+        $this->rect($slide, 56, 200, 44, 5, $t['style'] === 'ceria' ? $t['series'][1] : $t['p'], true);
+        $this->text($slide, 56, 214, 240, 60, 'Agenda', 38, 'FFFFFF', ['bold' => true, 'font' => $t['hfont']]);
         $this->text($slide, 56, 272, 240, 40, count($items) . ' pokok bahasan', 14, self::mix('FFFFFF', $t['dark'], 0.4));
         $items = array_slice($items, 0, 7);
         $rowH = min(64, (self::H - 120) / max(1, count($items)));
@@ -663,29 +931,32 @@ final class Presentation
     private function section(Slide $slide, array $s, int $no): void
     {
         $t = $this->t;
-        $slide->setBackground((new BgColor())->setColor(new Color('FF' . $t['p'])));
-        $this->rect($slide, self::W - 260, -80, 380, 380, self::mix('FFFFFF', $t['p'], 0.12), false, AutoShape::TYPE_OVAL);
-        $this->text($slide, self::M, 150, 300, 110, sprintf('%02d', $no), 80, self::mix('FFFFFF', $t['p'], 0.35), ['bold' => true]);
+        [$ink, $sub] = $this->heroDecor($slide, 'section', $t['style'] === 'teknologi' || $t['style'] === 'elegan' ? $t['dark'] : $t['p']);
+        $center = $t['style'] === 'elegan';
+        $x = $center ? 130 : self::M;
+        $w = $center ? self::W - 260 : ($t['style'] === 'teknologi' ? 560 : 700);
+        $align = $center ? Alignment::HORIZONTAL_CENTER : Alignment::HORIZONTAL_LEFT;
+        $numColor = in_array($t['style'], ['teknologi', 'elegan'], true) ? $t['p'] : self::mix('FFFFFF', $t['p'], 0.35);
+        $this->text($slide, $x, 150, $center ? $w : 300, 110, sprintf('%02d', $no), 80, $numColor, ['bold' => true, 'align' => $align, 'font' => $t['hfont']]);
         $title = self::clip(preg_replace('/^(bagian|section|bab)\s*\d+\s*[:.\-–]\s*/iu', '', $s['title']), 90);
-        $this->text($slide, self::M, 268, 700, 130, $title, self::fit([$title], 700, 120, 38, 26), 'FFFFFF', ['bold' => true]);
+        $this->text($slide, $x, 268, $w, 130, $title, $this->hfit($title, $w, 120, 38, 22), $ink, ['bold' => true, 'align' => $align, 'font' => $t['hfont']]);
         $lead = implode(' ', array_merge($s['lead'], $s['items']));
         if ($lead !== '') {
-            $this->text($slide, self::M, 400, 700, 60, self::clip($lead, 180), 16, self::mix('FFFFFF', $t['p'], 0.2));
+            $this->text($slide, $x, 400, $w, 60, self::clip($lead, 180), 16, $sub, ['align' => $align]);
         }
     }
 
     private function closing(Slide $slide, array $s): void
     {
         $t = $this->t;
-        $slide->setBackground((new BgColor())->setColor(new Color('FF' . $t['dark'])));
-        $this->rect($slide, -120, self::H - 220, 360, 360, $t['p'], false, AutoShape::TYPE_OVAL);
-        $this->rect($slide, self::W - 140, -100, 260, 260, self::mix($t['p'], $t['dark'], 0.45), false, AutoShape::TYPE_OVAL);
-        $this->text($slide, 120, 180, self::W - 240, 80, self::clip($s['title'], 60), 48, 'FFFFFF', ['bold' => true, 'align' => Alignment::HORIZONTAL_CENTER]);
-        $this->rect($slide, self::W / 2 - 28, 272, 56, 5, $t['p'], true);
-        $sub = array_merge($s['lead'], $s['items']);
-        if ($sub) {
-            $this->text($slide, 140, 296, self::W - 280, 90, array_map(static fn ($l) => self::clip($l, 110), array_slice($sub, 0, 3)), 17,
-                self::mix('FFFFFF', $t['p'], 0.25), ['align' => Alignment::HORIZONTAL_CENTER, 'spacing' => 4]);
+        [$ink, $sub] = $this->heroDecor($slide, 'closing');
+        $closeTitle = self::clip($s['title'], 60);
+        $this->text($slide, 120, 180, self::W - 240, 80, $closeTitle, $this->hfit($closeTitle, self::W - 240, 70, 48, 26), $ink, ['bold' => true, 'align' => Alignment::HORIZONTAL_CENTER, 'font' => $t['hfont']]);
+        $this->rect($slide, self::W / 2 - 28, 272, 56, 5, $t['style'] === 'ceria' ? $t['series'][1] : $t['p'], true);
+        $lines = array_merge($s['lead'], $s['items']);
+        if ($lines) {
+            $this->text($slide, 140, 296, self::W - 280, 90, array_map(static fn ($l) => self::clip($l, 110), array_slice($lines, 0, 3)), 17,
+                $sub, ['align' => Alignment::HORIZONTAL_CENTER, 'spacing' => 4]);
         }
     }
 

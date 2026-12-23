@@ -4,6 +4,24 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.28.0] - 2027-01-02
+
+**PPT: warna dan tampilan menyesuaikan topik.**
+
+- **Warna sesuai topik:** dipilih dari seluruh isi deck, bukan hanya judul. Judul dan subjudul berbobot lebih.
+  - 20 kelompok topik, misalnya kesehatan → teal, keuangan → biru, hukum dan logistik → navy, anak → oranye, properti → emas, kopi → cokelat, kecantikan → pink, teknologi → gelap.
+  - Tema baru: `navy`, `pink`, `emas`, `cokelat` (total 12).
+- **Gaya tampilan sesuai topik:** mengatur sampul, pembatas bagian, penutup, hiasan judul, kaki slide, dan huruf judul besar.
+  - `modern`: bulatan.
+  - `korporat`: panel tegas dan huruf Georgia.
+  - `ceria`: latar terang, bulatan warna-warni, dan huruf Trebuchet.
+  - `teknologi`: matriks titik.
+  - `alam`: bukit lembut.
+  - `elegan`: bingkai tipis, rata tengah, dan huruf Georgia.
+- **Pilihan manual tetap menang:** `Tema: …` dan `Gaya: …`. Alias juga dikenali, misalnya `dongker`, `tosca`, `formal`, `mewah`.
+- Pembuat Excel dan Word ikut memakai deteksi topik yang sama.
+- Ukuran judul besar dihitung per kata sesuai lebar huruf gaya, sehingga tidak meluber atau menimpa subjudul.
+
 ## [1.27.0] - 2027-01-01
 
 **Pembuat PPT lebih pintar: gaya deck laporan profesional dan diagram infografis.**
