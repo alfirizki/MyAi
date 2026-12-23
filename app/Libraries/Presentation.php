@@ -863,7 +863,7 @@ final class Presentation
     private function hlines(string $text, float $w, float $size): int
     {
         $k = self::HEAD_WIDTH[$this->t['hfont']] ?? 1.0;
-        $per = max(4, (int) floor($w / ($size * 0.62 * $k)));
+        $per = max(4, (int) floor($w / ($size * 0.68 * $k)));   // 0,68: huruf tebal + margin aman
         $lines = 1;
         $len = 0;
         foreach (preg_split('/\s+/u', trim($text)) as $word) {
