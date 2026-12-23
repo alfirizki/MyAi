@@ -535,7 +535,7 @@ final class Updater
             }
             self::resetCaches();
             $migrated = self::migrate();
-            self::step($migrated ? 'Migrasi database dijalankan' : 'Tidak ada migrasi baru');
+            self::step(($migrated ? 'Migrasi database dijalankan' : 'Tidak ada migrasi baru') . ', data bawaan dilengkapi, cache dibersihkan');
             self::resetCaches();
 
             self::patchState(static function ($s) use ($job) {
@@ -1099,7 +1099,9 @@ final class Updater
             throw new \RuntimeException('PHP CLI tidak ditemukan; migrasi memerlukan proses PHP baru.');
         }
         $root = self::config()['root'];
-        self::exec([$php, '-d', 'opcache.enable_cli=0', $root . 'spark', 'migrate', '--all', '--no-header'], $root);
+        // Semua langkah pasca-update (migrasi, seeder, checksum, bersihkan cache) di proses PHP baru dengan kode versi baru.
+        // Backup database sudah dibuat updater sebelum file diganti.
+        self::exec([$php, '-d', 'opcache.enable_cli=0', $root . 'spark', 'chatai:upgrade', '--skip-backup', '--no-header'], $root);
         Ops::recordChecksums();
         foreach (Ops::migrationStatus() as $migration) {
             if ($migration['state'] === 'pending') {

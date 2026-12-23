@@ -35,6 +35,7 @@ class Filters extends BaseFilters
         'forcehttps'    => ForceHTTPS::class,
         'pagecache'     => PageCache::class,
         'performance'   => PerformanceMetrics::class,
+        'autoupgrade'   => \App\Filters\AutoUpgrade::class,
     ];
 
     /**
@@ -73,6 +74,7 @@ class Filters extends BaseFilters
      */
     public array $globals = [
         'before' => [
+            'autoupgrade', // 1.25.1: migrasi + seeder otomatis setelah file aplikasi berubah
             // 'honeypot',
             // 'csrf',
             // 'invalidchars',

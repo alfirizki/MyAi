@@ -4,6 +4,15 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.25.1] - 2026-12-30
+
+**Langkah pasca-update otomatis.** Tidak perlu lagi menjalankan `php spark migrate`, seeder, atau bersihkan cache secara terpisah.
+
+- Perintah baru **`php spark chatai:upgrade`**: migrasi database, lengkapi data bawaan (seeder), catat checksum migrasi, dan bersihkan cache dalam satu langkah (`--skip-backup`, `--if-needed`). Bila ada migrasi baru, database di-backup dulu.
+- **Updater Dashboard** kini memanggil `chatai:upgrade` (sebelumnya hanya migrasi), jadi seeder dan pembersihan cache ikut berjalan setiap update.
+- **Otomatis setelah update manual** (`git pull`, salin zip, dsb.): request web pertama setelah file aplikasi berubah menjalankan `chatai:upgrade` sendiri (sekali saja, dikunci agar tidak berjalan ganda, dilewati saat mode pemeliharaan updater). Kegagalan dicatat di log dan Audit & operasi, lalu dicoba lagi setelah 5 menit. Matikan dengan `chatai.autoUpgrade = false` di `.env`.
+- Bila kode lebih baru dari database, server kini menjawab **503 "migrasi tertunda"** dengan petunjuk, bukan error 500 umum.
+
 ## [1.25.0] - 2026-12-30
 
 **Profil wajib, foto profil, verifikasi email, dan zona waktu WIB.** Jalankan `php spark migrate --all` (migrasi `000025`).

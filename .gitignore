@@ -69,6 +69,8 @@ $RECYCLE.BIN/
 /writable/payments/*
 !/writable/payments/index.html
 
+/writable/upgrade/*
+
 /writable/debugbar/*
 !/writable/debugbar/index.html
 
