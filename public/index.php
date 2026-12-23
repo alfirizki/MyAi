@@ -46,6 +46,9 @@ if (getcwd() . DIRECTORY_SEPARATOR !== FCPATH) {
  * and fires up an environment-specific bootstrapping.
  */
 
+// Penjaga fatal error request API (harus sebelum framework, lihat file-nya).
+require FCPATH . '../app/Bootstrap/fatal_guard.php';
+
 // LOAD OUR PATHS CONFIG FILE
 // This is the line that might need to be changed, depending on your folder structure.
 require FCPATH . '../app/Config/Paths.php';

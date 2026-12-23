@@ -73,6 +73,7 @@ final class DocumentService
     public static function generate(string $format, string $markdown, string $title, int $userId = 0): array
     {
         Util::raiseMemory(); // PPTX/XLSX dengan grafik & PDF bisa melewati 128 MB
+        @set_time_limit(300);
         if (! isset(self::FORMATS[$format])) {
             throw new ApiException('Format dokumen tidak didukung.', 422);
         }

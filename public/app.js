@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-23T03:05:09Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-23T03:20:24Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -377,8 +377,16 @@ async function parseApiResponse(response) {
   try {
     result = JSON.parse(raw);
   } catch {
+    // JSON bisa terselip setelah keluaran lain (mis. pesan error PHP bila display_errors aktif).
+    const tail = raw.lastIndexOf('{"error"');
+    try { if (tail >= 0) result = JSON.parse(raw.slice(tail)); } catch { /* lanjut ke pesan umum */ }
+  }
+  if (!result || typeof result !== 'object') {
     const status = response.status + (response.statusText ? ' ' + response.statusText : '');
-    throw Error('Respons server bukan JSON (HTTP ' + status + '). Permintaan mungkin diblokir oleh server perantara.');
+    // Cuplikan teks halaman (tanpa tag) membantu admin melihat penyebabnya.
+    const snippet = raw.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ').trim().slice(0, 160);
+    throw Error('Respons server bukan JSON (HTTP ' + status + '). Permintaan mungkin diblokir oleh server perantara.' + (snippet ? ' Isi: "' + snippet + '"' : ''));
   }
   if (response.status === 428 && result.profile_required && state.user) {
     // Profil wajib belum diisi: tampilkan formulir profil.

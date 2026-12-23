@@ -38,6 +38,7 @@ final class AttachmentService
     {
         [$original, $ext, $size] = self::precheck($file);
         Util::raiseMemory(); // ekstraksi Excel/PDF/OCR bisa melewati 128 MB
+        @set_time_limit(300); // OCR/ekstraksi di perangkat lambat (mis. HP) bisa lebih dari 30 detik
 
         // Entitlement paket: jumlah & total byte lampiran bulan ini.
         Period::touch($workspaceId); // siklus Free dimulai pada pemakaian pertama

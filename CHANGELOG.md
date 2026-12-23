@@ -4,6 +4,14 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.25.4] - 2026-12-30
+
+**Upload "Respons server bukan JSON (HTTP 500)".**
+
+- Penjaga fatal error baru (`app/Bootstrap/fatal_guard.php`) dimuat sebelum framework. Saat PHP kehabisan memori atau waktu, penangan error framework bisa ikut gagal sehingga server hanya mengirim halaman 500 HTML. Kini request API selalu dijawab JSON dengan pesan jelas dan kode referensi, dan tercatat sebagai `[api-fatal]` di log. Pesan error PHP juga tidak lagi dicetak ke respons API.
+- Upload lampiran dan pembuatan dokumen memperpanjang batas waktu ke 300 detik (server bawaan PHP/`spark serve` membatasi 30 detik; OCR di HP bisa lebih lama).
+- Bila server perantara tetap mengirim halaman non-JSON, pesan error menampilkan cuplikan isinya agar penyebabnya terlihat.
+
 ## [1.25.3] - 2026-12-30
 
 **Upload file error 500 di server memori kecil (Termux).**
