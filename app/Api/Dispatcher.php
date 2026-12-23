@@ -296,6 +296,12 @@ final class Dispatcher
             $status = 500;
             log_message('error', '[api] {cid} {action}: {msg} @ {file}:{line}', ['cid' => $cid, 'action' => $action, 'msg' => $e->getMessage(), 'file' => $e->getFile(), 'line' => $e->getLine()]);
             $body = ['error' => 'Terjadi kesalahan pada server. Kode referensi: ' . $cid, 'correlation_id' => $cid];
+            if (preg_match("/Unknown column|Table '.+' doesn't exist/i", $e->getMessage())) {
+                // Kode sudah versi baru tetapi database belum dimigrasi (mis. update file tanpa `spark migrate`).
+                $status = 503;
+                $body = ['error' => 'Database belum diperbarui ke versi aplikasi ini (migrasi tertunda). Admin: jalankan "php spark migrate --all" lalu coba lagi. Kode referensi: ' . $cid,
+                    'correlation_id' => $cid, 'code' => 'migration_pending'];
+            }
         }
         self::log($action, $status, $start, $cid);
 
