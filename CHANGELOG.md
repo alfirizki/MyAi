@@ -4,6 +4,15 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.33.0] - 2027-01-11
+
+**Chat bisa menambahkan sheet rekap/resume langsung ke file Excel yang dilampirkan.**
+
+- Lampirkan file `.xlsx`/`.xls`, lalu minta misalnya "tambahkan sheet resume per distrik by noodle new/exist/wo type outdoor". AI membaca struktur file (baris header, kolom, nilai yang muncul) dan merancang tabel rekap. Aplikasi lalu menambahkan sheet baru ke **file asli** dan mengirimkannya untuk diunduh.
+- Angka di sheet rekap memakai rumus `COUNTIFS`/`SUMIFS` yang merujuk data asli, jadi ikut berubah bila data diubah. Rekap memuat header dua tingkat (mis. status → type outdoor), baris total dan kolom total. Sheet dan rumus lain tidak diubah.
+- Pratinjau angkanya tampil di chat. Bila AI gagal merancang rekap, chat tetap menjawab seperti biasa.
+- **Perbaikan:** file Excel berisi rumus yang merujuk workbook lain (`[File.xlsx]Sheet1!A1`) atau fungsi yang tidak dikenal sebelumnya terbaca **kosong** seluruhnya. Sekarang nilai tersimpan di file yang dipakai, dan satu sheet bermasalah tidak lagi menggagalkan sheet lain.
+
 ## [1.32.1] - 2027-01-10
 
 **SearXNG memakai engine cadangan bila engine bawaan server ditangguhkan.**

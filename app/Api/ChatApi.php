@@ -509,19 +509,31 @@ class ChatApi extends BaseApi
             RateLimiter::hit('image', (string) $user['id']);
             $format = '';
         }
-        if ($format !== '') {
+        // Lampiran Excel + permintaan rekap/resume/tambah sheet → sheet baru ditulis langsung ke file pengguna.
+        $sheetAtt = null;
+        if ($capability !== 'image' && $attachments && \App\Libraries\SheetEditor::wants($text)) {
+            foreach ($attachments as $att) {
+                if (\App\Libraries\SheetEditor::isWorkbook($att)) {
+                    $sheetAtt = $att;
+                    $format = ''; // hasilnya file Excel asli + sheet baru, bukan dokumen dari teks jawaban
+                    break;
+                }
+            }
+        }
+        if ($format !== '' || $sheetAtt) {
             [, $start, $end] = \App\Libraries\Period::workspace($wsId);
             $docsUsed = $this->db->table('generated_documents d')->join('workspace_members w', 'w.user_id = d.user_id AND w.workspace_id = ' . $wsId)
                 ->where('d.created_at >=', $start)->where('d.created_at <', $end)->countAllResults();
             Entitlements::assert($wsId, 'generated_documents', $docsUsed, 1, 'Pembuatan dokumen');
         }
-        if ($format !== '' || $capability === 'image') {
+        if ($format !== '' || $capability === 'image' || $sheetAtt) {
             \App\Libraries\StorageQuota::assert((int) $user['id'], $wsId, 64 * 1024, $capability === 'image' ? 'Gambar' : 'Dokumen');
         }
 
         $ctx = compact('user', 'text', 'format', 'skill', 'capability', 'ids', 'attachments', 'conv', 'wsId', 'model', 'fallbacks', 'reuse', 'project');
         $ctx['editText'] = $editId ? $text : null;
         $ctx['autoSkill'] = $autoSkill;
+        $ctx['sheet_att'] = $sheetAtt;
         $ctx['web'] = $web;   // skill lain + pertanyaan butuh info terkini → tambahkan hasil web
         $ctx['sources'] = [];
         if ($researchBlocked !== null) {
@@ -703,6 +715,8 @@ class ChatApi extends BaseApi
                 $prompt = $text . ($skill['system_prompt'] ? "\n\n" . $skill['system_prompt'] : '');
                 $img = ProviderClient::image($imgProvider, (string) Settings::get('image.model'), mb_substr($prompt, 0, 3800), (string) Settings::get('image.size'));
                 $result = ['content' => "Gambar dibuat.\n\n" . ($img['revised_prompt'] ? '_Prompt: ' . $img['revised_prompt'] . '_' : '_Prompt: ' . $text . '_'), 'usage' => null, 'image' => $img];
+            } elseif (! empty($ctx['sheet_att']) && ($result = $this->sheetEdit($ctx, $emit, $model)) !== null) {
+                // sheet rekap sudah ditulis ke file Excel pengguna
             } else {
                 if ($emit && $ctx['sources']) {
                     $emit('sources', ['sources' => $ctx['sources'], 'queries' => $ctx['research_queries'] ?? []]);
@@ -811,6 +825,8 @@ class ChatApi extends BaseApi
             $stored = Util::token(20) . '.' . $ext;
             file_put_contents($dir . '/' . $stored, $result['image']['bytes']);
             $docFile = ['name' => UserStorage::fileName($conv['title'], 'gambar') . '.' . $ext, 'stored_name' => $stored, 'mime' => $result['image']['mime'], 'size' => strlen($result['image']['bytes']), 'kind' => 'image'];
+        } elseif (! empty($result['sheet_doc'])) {
+            $docFile = $result['sheet_doc'];
         } elseif ($format !== '') {
             try {
                 if ($emit) {
@@ -854,6 +870,74 @@ class ChatApi extends BaseApi
     }
 
     /** Catatan riset untuk tampilan: admin melihat penyebab teknis, pengguna biasa pesan umum. */
+    /**
+     * Tambah sheet rekap ke file Excel lampiran: profil struktur → spesifikasi dari AI (JSON, maks. 2 percobaan)
+     * → tulis sheet berumus → simpan sebagai dokumen hasil. null = gagal (chat biasa dipakai sebagai cadangan).
+     */
+    private function sheetEdit(array $ctx, ?callable $emit, array $model): ?array
+    {
+        $att = $ctx['sheet_att'];
+        try {
+            if ($emit) {
+                $emit('status', 'Membaca struktur file Excel…');
+            }
+            @set_time_limit(300);
+            $book = \App\Libraries\SheetEditor::load(UserStorage::path((int) $att['user_id'], 'attachments', $att['stored_name']), (string) $att['original_name']);
+            $profile = \App\Libraries\SheetEditor::profile($book);
+            if (! $profile['sheets']) {
+                throw new ApiException('File Excel kosong.', 422);
+            }
+            if ($emit) {
+                $emit('status', 'Merancang rekap dari ' . count($profile['sheets']) . ' sheet…');
+            }
+            $msgs = [
+                ['role' => 'system', 'content' => \App\Libraries\SheetEditor::specPrompt()],
+                ['role' => 'user', 'content' => 'Permintaan pengguna: ' . $ctx['text'] . "\n\nStruktur workbook \"" . $att['original_name'] . "\":\n" . mb_substr($profile['text'], 0, 24000)],
+            ];
+            $spec = null;
+            $usage = null;
+            $err = '';
+            for ($try = 0; $try < 2 && $spec === null; $try++) {
+                $res = ProviderClient::chat(self::providerOf($model), $model['upstream'], $msgs, 2000, 90);
+                $usage = $res['usage'] ?? $usage;
+                try {
+                    $spec = \App\Libraries\SheetEditor::parseSpec($res['content'], $profile);
+                } catch (ApiException $e) {
+                    $err = $e->getMessage();
+                    $msgs[] = ['role' => 'assistant', 'content' => mb_substr($res['content'], 0, 3000)];
+                    $msgs[] = ['role' => 'user', 'content' => 'Spesifikasi ditolak: ' . $err . ' Pakai huruf kolom dan nama sheet yang ada di struktur, lalu balas JSON saja.'];
+                }
+            }
+            if ($spec === null) {
+                throw new ApiException($err ?: 'Spesifikasi rekap gagal dibuat.', 502);
+            }
+            if ($emit) {
+                $emit('status', 'Menulis sheet ' . $spec['sheet'] . '…');
+            }
+            $out = \App\Libraries\SheetEditor::apply($book, $spec, $profile);
+            $stored = Util::token(20) . '.xlsx';
+            $path = UserStorage::dir((int) $ctx['user']['id'], 'documents') . DIRECTORY_SEPARATOR . $stored;
+            \App\Libraries\SheetEditor::save($book, $path);
+            $book->disconnectWorksheets();
+            chmod($path, 0640);
+            $content = \App\Libraries\SheetEditor::markdown($out, $spec['note']);
+            if ($emit) {
+                $emit('delta', $content);
+            }
+
+            return ['content' => $content, 'usage' => $usage, 'sheet_doc' => ['kind' => 'document',
+                'name' => UserStorage::fileName(pathinfo((string) $att['original_name'], PATHINFO_FILENAME), 'workbook') . '-' . UserStorage::fileName($out['sheet'], 'resume') . '.xlsx',
+                'stored_name' => $stored, 'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'size' => (int) filesize($path)]];
+        } catch (\Throwable $e) {
+            log_message('error', '[sheet] gagal menambah sheet ke {f}: {e}', ['f' => $att['original_name'] ?? '', 'e' => $e->getMessage()]);
+            if ($emit) {
+                $emit('status', 'Sheet otomatis gagal dibuat, menjawab biasa…');
+            }
+
+            return null;
+        }
+    }
+
     private static function researchNote(?string $error, array $user): ?string
     {
         if ($error === null || $error === '') {

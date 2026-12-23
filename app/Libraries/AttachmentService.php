@@ -647,24 +647,49 @@ final class AttachmentService
             $book = $reader->load($path);
             $out = [];
             foreach ($book->getWorksheetIterator() as $sheet) {
-                $out[] = '--- Sheet: ' . $sheet->getTitle() . ' ---';
-                $lastRow = min(2000, $sheet->getHighestDataRow());
-                $lastCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(min(100,
-                    \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestDataColumn())));
-                foreach ($sheet->rangeToArray('A1:' . $lastCol . $lastRow, null, true, true, false) as $row) {
-                    $cells = array_map(static fn ($v) => $v === null ? '' : (string) $v, $row);
-                    if (implode('', $cells) !== '') {
-                        $out[] = rtrim(implode("\t", $cells), "\t");
+                // Tiap sheet diproses terpisah: satu sheet rusak tidak membuat seluruh file dianggap kosong.
+                try {
+                    $out[] = '--- Sheet: ' . $sheet->getTitle() . ' ---';
+                    $lastRow = min(2000, $sheet->getHighestDataRow());
+                    $lastColIdx = min(100, \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestDataColumn()));
+                    $lastCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($lastColIdx);
+                    // Rumus TIDAK dihitung ulang (bisa merujuk file lain/fungsi yang tidak didukung dan membuat
+                    // seluruh pembacaan gagal): pakai nilai tersimpan di file, baru hitung bila tidak ada.
+                    $rows = $sheet->rangeToArray('A1:' . $lastCol . $lastRow, null, false, false, true);
+                    foreach ($rows as $r => $row) {
+                        $cells = [];
+                        foreach ($row as $col => $v) {
+                            if (is_string($v) && str_starts_with($v, '=')) {
+                                $cell = $sheet->getCell($col . $r);
+                                $v = $cell->getOldCalculatedValue();
+                                if ($v === null) {
+                                    try {
+                                        $v = $cell->getCalculatedValue();
+                                    } catch (\Throwable) {
+                                        $v = '';
+                                    }
+                                }
+                            }
+                            $cells[] = $v === null ? '' : (is_float($v) ? (string) round($v, 6) : (string) $v);
+                        }
+                        if (implode('', $cells) !== '') {
+                            $out[] = rtrim(implode("\t", $cells), "\t");
+                        }
                     }
-                }
-                if ($sheet->getHighestDataRow() > 2000) {
-                    $out[] = '… (dipotong)';
+                    if ($sheet->getHighestDataRow() > 2000) {
+                        $out[] = '… (dipotong)';
+                    }
+                } catch (\Throwable $e) {
+                    log_message('warning', '[attachment] sheet {s} gagal dibaca: {e}', ['s' => $sheet->getTitle(), 'e' => $e->getMessage()]);
+                    $out[] = '(sheet ini gagal dibaca)';
                 }
                 $sheet->disconnectCells();
             }
 
             return implode("\n", $out);
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            log_message('error', '[attachment] spreadsheet gagal dibaca: {e}', ['e' => $e->getMessage()]);
+
             return '';
         }
     }
