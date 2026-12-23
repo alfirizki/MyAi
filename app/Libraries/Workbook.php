@@ -958,6 +958,8 @@ final class Workbook
     {
         $m = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
-        return gmdate('j') . ' ' . $m[(int) gmdate('n') - 1] . ' ' . gmdate('Y');
+        $d = new \DateTimeImmutable('now', new \DateTimeZone(Period::TZ)); // tanggal WIB
+
+        return $d->format('j') . ' ' . $m[(int) $d->format('n') - 1] . ' ' . $d->format('Y');
     }
 }

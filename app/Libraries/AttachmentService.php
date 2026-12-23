@@ -39,7 +39,8 @@ final class AttachmentService
         [$original, $ext, $size] = self::precheck($file);
 
         // Entitlement paket: jumlah & total byte lampiran bulan ini.
-        [, $start, $end] = Util::monthRange();
+        Period::touch($workspaceId); // siklus Free dimulai pada pemakaian pertama
+        [, $start, $end] = Period::workspace($workspaceId);
         $db = db_connect();
         $month = $db->table('attachments a')->select('COUNT(*) AS n, COALESCE(SUM(a.size),0) AS bytes, COALESCE(SUM(a.ocr_used),0) AS ocr')
             ->join('workspace_members m', 'm.user_id = a.user_id AND m.workspace_id = ' . (int) $workspaceId)

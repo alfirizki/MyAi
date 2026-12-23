@@ -262,10 +262,25 @@ function toDate(value) {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? null : date;
 }
+/** Semua waktu aplikasi ditampilkan dalam WIB (GMT+7), apa pun zona waktu perangkat. */
+const APP_TZ = 'Asia/Jakarta';
 function fmtDate(value, withTime = true) {
   const date = toDate(value);
   if (!date) return '—';
-  return date.toLocaleString('id-ID', withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' });
+  return withTime
+    ? date.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: APP_TZ }) + ' WIB'
+    : date.toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: APP_TZ });
+}
+/** UTC dari server ⇄ nilai <input type="datetime-local"> dalam WIB. */
+function utcToWibInput(utc) {
+  const d = toDate(utc);
+  if (!d) return '';
+  return new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 16);
+}
+function wibInputToUtc(local) {
+  if (!local) return '';
+  const d = new Date(local + ':00+07:00');
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString();
 }
 function relTime(value) {
   const date = toDate(value);
@@ -298,10 +313,16 @@ function initials(email) {
   const parts = name.split(' ').filter(Boolean);
   return ((parts[0]?.[0] || '?') + (parts[1]?.[0] || '')).toUpperCase();
 }
-function avatar(email, size = '') {
+/** Avatar: foto profil bila ada (url), selain itu inisial email berwarna. */
+function avatar(email, size = '', url = null) {
   let hash = 0;
   for (const ch of String(email)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return h('span', { class: 'avatar ' + size + ' c' + (hash % 5), 'aria-hidden': 'true', text: initials(email) });
+  const node = h('span', { class: 'avatar ' + size + ' c' + (hash % 5), 'aria-hidden': 'true', text: initials(email) });
+  if (url) {
+    const img = h('img', { src: url, alt: '', decoding: 'async' }); // dimuat di luar DOM, jadi tanpa loading=lazy
+    img.addEventListener('load', () => { node.textContent = ''; node.append(img); node.classList.add('has-img'); }, { once: true });
+  }
+  return node;
 }
 function parseDevice(ua) {
   const text = String(ua || '');
@@ -357,6 +378,11 @@ async function parseApiResponse(response) {
     const status = response.status + (response.statusText ? ' ' + response.statusText : '');
     throw Error('Respons server bukan JSON (HTTP ' + status + '). Permintaan mungkin diblokir oleh server perantara.');
   }
+  if (response.status === 428 && result.profile_required && state.user) {
+    // Profil wajib belum diisi: tampilkan formulir profil.
+    state.user.profile_required = true;
+    setTimeout(() => renderRoute(), 0);
+  }
   if (!response.ok) {
     const error = Error(result.error || 'Terjadi kesalahan (HTTP ' + response.status + ').');
     error.status = response.status;
@@ -367,7 +393,7 @@ async function parseApiResponse(response) {
 }
 
 async function api(action, data) {
-  const get = action === 'session' || action === 'mail_status';
+  const get = action === 'session' || action === 'mail_status' || action === 'region_list';
   const response = await fetch('?action=' + encodeURIComponent(action), {
     method: get ? 'GET' : 'POST',
     credentials: 'same-origin',

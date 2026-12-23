@@ -17,7 +17,7 @@ use Config\ChatAI;
  */
 final class UserStorage
 {
-    public const KINDS = ['attachments', 'documents', 'knowledge'];
+    public const KINDS = ['attachments', 'documents', 'knowledge', 'profile'];
 
     public static function root(): string
     {

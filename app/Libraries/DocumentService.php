@@ -124,7 +124,7 @@ final class DocumentService
             . 'pre{background:#f3f4f8;padding:8px;font-size:9pt;white-space:pre-wrap}code{font-family:"DejaVu Sans Mono",monospace}blockquote{border-left:3px solid #5b4ff5;margin:6px 0;padding:2px 10px;color:#4a5272}'
             . '.meta{color:#7a819c;font-size:9pt;border-bottom:1px solid #e3e6ef;padding-bottom:6px;margin-bottom:12px}';
         $html = '<!doctype html><html><head><meta charset="utf-8"><style>' . $css . '</style></head><body><div class="meta">'
-            . htmlspecialchars(\App\Libraries\Util::appName() . ' · ' . gmdate('d M Y H:i') . ' UTC', ENT_QUOTES, 'UTF-8') . '</div>'
+            . htmlspecialchars(\App\Libraries\Util::appName() . ' · ' . \App\Libraries\Period::wib(\App\Libraries\Util::now()), ENT_QUOTES, 'UTF-8') . '</div>'
             . Markdown::toHtml($md) . '</body></html>';
         $dompdf->loadHtml($html, 'UTF-8');
         $dompdf->setPaper('A4');

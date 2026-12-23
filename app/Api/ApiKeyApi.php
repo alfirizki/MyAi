@@ -186,13 +186,14 @@ final class ApiKeyApi extends BaseApi
         if (! in_array($days, [7, 30, 90], true)) {
             $days = 30;
         }
-        $from = gmdate('Y-m-d', time() - ($days - 1) * 86400);
-        $q = $this->db->table('api_request_logs l')->where('l.user_id', $user['id'])->where('l.created_at >=', $from . ' 00:00:00');
+        // Per tanggal WIB (GMT+7, tanpa DST).
+        $from = gmdate('Y-m-d', time() + 7 * 3600 - ($days - 1) * 86400);
+        $q = $this->db->table('api_request_logs l')->where('l.user_id', $user['id'])->where('l.created_at >=', gmdate('Y-m-d H:i:s', strtotime($from . ' 00:00:00 UTC') - 7 * 3600));
         $keyId = $this->str('key', 32);
         if ($keyId !== '') {
             $q->join('api_keys k', 'k.id = l.api_key_id')->where('k.public_id', $keyId);
         }
-        $daily = (clone $q)->select("DATE(l.created_at) AS d, COUNT(*) AS requests, SUM(l.status >= 400) AS errors,
+        $daily = (clone $q)->select("DATE(l.created_at + INTERVAL 7 HOUR) AS d, COUNT(*) AS requests, SUM(l.status >= 400) AS errors,
                 COALESCE(SUM(l.prompt_tokens + l.completion_tokens),0) AS tokens, COALESCE(SUM(l.cost_micros),0) AS cost", false)
             ->groupBy('d')->get()->getResultArray();
         $byDay = [];
@@ -201,7 +202,7 @@ final class ApiKeyApi extends BaseApi
         }
         $series = [];
         for ($i = $days - 1; $i >= 0; $i--) {
-            $d = gmdate('Y-m-d', time() - $i * 86400);
+            $d = gmdate('Y-m-d', time() + 7 * 3600 - $i * 86400);
             $r = $byDay[$d] ?? null;
             $series[] = ['date' => $d, 'requests' => (int) ($r['requests'] ?? 0), 'errors' => (int) ($r['errors'] ?? 0), 'tokens' => (int) ($r['tokens'] ?? 0), 'cost_micros' => (int) ($r['cost'] ?? 0)];
         }

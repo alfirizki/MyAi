@@ -36,7 +36,7 @@ function dailyChart(days) {
   const axis = h('div', { class: 'daychart-axis' }, [0, Math.floor(days.length / 2), days.length - 1].map((i) => h('span', { text: fmtDate(days[i].date + 'T00:00:00Z', false) })));
   const table = h('details', { class: 'daychart-table' }, h('summary', { text: 'Lihat sebagai tabel' }),
     h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
-      h('thead', null, h('tr', null, h('th', { text: 'Tanggal (UTC)' }), h('th', { text: 'Token' }), team ? h('th', { text: 'Saya' }) : null, h('th', { text: 'Request' }))),
+      h('thead', null, h('tr', null, h('th', { text: 'Tanggal (WIB)' }), h('th', { text: 'Token' }), team ? h('th', { text: 'Saya' }) : null, h('th', { text: 'Request' }))),
       h('tbody', null, days.slice().reverse().filter((d) => d.tokens || d.requests).map((d) => h('tr', null,
         h('td', { text: fmtDate(d.date + 'T00:00:00Z', false) }), h('td', { class: 'num', text: fmtNum(d.tokens) }), team ? h('td', { class: 'num', text: fmtNum(d.mine) }) : null, h('td', { class: 'num', text: fmtNum(d.requests) })))))));
   return h('div', { class: 'stack' },
@@ -74,7 +74,7 @@ function dashKpis(d) {
   const left = p.limit === null ? null : p.remaining + w.balance;
   return h('div', { class: 'kpis' },
     kpi('Paket', sub.plan_name, planSub, 'crown', sub.status === 'grace' || sub.status === 'past_due' ? 'amber' : ''),
-    kpi('Token tersisa', left === null ? 'Tanpa batas' : fmtCompact(left), p.limit === null ? fmtNum(p.used) + ' token terpakai bulan ini' : 'Paket ' + fmtCompact(p.used) + ' / ' + fmtCompact(p.limit) + (w.balance ? ' · +' + fmtCompact(w.balance) + ' tambahan' : ''), 'coins', left !== null && left <= 0 ? 'amber' : 'green'),
+    kpi('Token tersisa', left === null ? 'Tanpa batas' : fmtCompact(left), p.limit === null ? fmtNum(p.used) + ' token terpakai bulan ini' : 'Paket ' + fmtCompact(p.used) + ' / ' + fmtCompact(p.limit) + (w.balance ? ' · +' + fmtCompact(w.balance) + ' tambahan' : '') + (p.resets_at ? ' · reset ' + fmtDate(p.resets_at, false) : p.period === 'cycle' ? ' · siklus belum dimulai' : ''), 'coins', left !== null && left <= 0 ? 'amber' : 'green'),
     kpi('Pemakaian saya', fmtCompact(d.me.tokens) + ' token', fmtNum(d.me.messages) + ' pesan · ' + fmtNum(d.me.requests) + ' request bulan ini', 'chart-simple', 'blue'),
     kpi('Token tambahan', fmtCompact(w.balance), w.next_expiry ? fmtCompact(w.next_expiry.tokens) + ' berakhir ' + fmtDate(w.next_expiry.expires_at, false) : 'Dari paket token di Toko', 'wallet'));
 }
@@ -155,12 +155,20 @@ async function showDashboardPage() {
           btn('Chat baru', { icon: 'pen-to-square', class: 'primary', onClick: () => navigate('/') }))),
       ...dashNotices(d),
       dashKpis(d),
-      card('Pemakaian token 30 hari', fmtNum(total) + ' token di workspace ini · tanggal UTC', h('div', null, dailyChart(d.daily))),
+      card('Pemakaian token 30 hari', fmtNum(total) + ' token di workspace ini · tanggal WIB', h('div', null, dailyChart(d.daily))),
       h('div', { class: 'grid cols-2' },
-        card('Kuota paket bulan ini', 'Paket ' + d.subscription.plan_name + ' · reset tiap awal bulan (UTC)', h('div', { class: 'stack' }, features.map(usageRow)),
+        card('Kuota paket periode ini', 'Paket ' + d.subscription.plan_name + ' · ' + periodText(d.period), h('div', { class: 'stack' }, features.map(usageRow)),
           btn('Lihat paket', { icon: 'arrow-up-right-dots', class: 'sm ghost', onClick: () => navigate('/?view=workspace') })),
         recentCard(d)),
       h('div', { class: 'grid cols-2' }, invoicesCard(d, reload), apiCard(d)));
   };
   await render();
+}
+
+/** Keterangan periode kuota (WIB): bulan kalender untuk paket berbayar, siklus sejak pemakaian pertama untuk Free. */
+function periodText(period) {
+  if (!period) return 'reset tiap awal bulan (WIB)';
+  if (period.kind === 'cycle' && !period.started) return 'siklus 1 bulan dimulai saat pemakaian pertama';
+  const range = fmtDate(period.start, false) + ' – ' + fmtDate(period.end, false);
+  return (period.kind === 'cycle' ? 'siklus ' : 'bulan ') + range + ' · direset ' + fmtDate(period.end);
 }

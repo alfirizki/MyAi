@@ -63,7 +63,7 @@ async function mountChat() {
   const searchInput = input('search', { placeholder: 'Cari percakapan…', 'aria-label': 'Cari percakapan', autocomplete: 'off' });
   const quotaBox = h('button', { type: 'button', class: 'quota', title: 'Buka Dasbor saya', 'aria-live': 'polite', onclick: () => navigate('/?view=dasbor') });
   const userChip = h('button', { type: 'button', class: 'user-chip', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
-    avatar(state.user.email),
+    selfAvatar(),
     h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: state.user.role_label || (state.user.role === 'admin' ? 'Administrator' : 'Pengguna') })),
     icon('ellipsis-vertical'));
   const sidebar = h('aside', { class: 'sidebar', id: 'chat-sidebar' },
@@ -253,7 +253,7 @@ async function mountChat() {
     const q = ui.quota;
     const meter = h('div', { class: 'meter' }, h('i'));
     let value = 'Tidak tersedia';
-    let sub = 'Bulan berjalan (UTC)';
+    let sub = 'Bulan berjalan (WIB)';
     const ws = q.ws;
     const personal = q.known && !q.unlimited;
     if (!personal && ws && ws.limit !== null) {
@@ -264,7 +264,8 @@ async function mountChat() {
       meter.firstChild.style.width = Math.min(100, pct) + '%';
       if (left <= 0 || pct >= 90) meter.classList.add('danger'); else if (pct >= 70) meter.classList.add('warn');
       sub = ws.remaining <= 0 && ws.wallet > 0 ? 'Kuota paket habis · memakai token tambahan'
-        : 'Paket ' + fmtCompact(ws.used) + ' / ' + fmtCompact(ws.limit) + (ws.wallet > 0 ? ' · +' + fmtCompact(ws.wallet) + ' tambahan' : '');
+        : 'Paket ' + fmtCompact(ws.used) + ' / ' + fmtCompact(ws.limit) + (ws.wallet > 0 ? ' · +' + fmtCompact(ws.wallet) + ' tambahan' : '')
+          + (ws.resets_at ? ' · reset ' + fmtDate(ws.resets_at, false) : ws.period === 'cycle' ? ' · siklus mulai saat dipakai' : '');
       quotaBox.replaceChildren(h('div', { class: 'quota-head' }, h('span', null, icon('gauge-high'), ' Kuota token'), h('strong', { text: value })), meter, h('small', { text: sub }));
       if (left <= 0) setStatus('warn', 'Kuota token paket workspace bulan ini habis. Beli paket token di Toko atau tingkatkan paket.');
       return;

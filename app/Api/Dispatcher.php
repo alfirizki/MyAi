@@ -28,6 +28,7 @@ final class Dispatcher
         'password_reset_request'        => [AuthApi::class, 'passwordResetRequest', 'public', 'POST'],
         'password_reset'                => [AuthApi::class, 'passwordReset', 'public', 'POST'],
         'email_verify'                  => [AuthApi::class, 'emailVerify', 'public', 'POST'],
+        'email_verify_resend'           => [AuthApi::class, 'emailVerifyResend', 'public', 'POST'],
         'email_verify_request'          => [AuthApi::class, 'emailVerifyRequest', 'user', 'POST'],
         'password_change'               => [AuthApi::class, 'passwordChange', 'user', 'POST'],
 
@@ -173,6 +174,13 @@ final class Dispatcher
         'credit_topup'                  => [BillingApi::class, 'topup', 'user', 'POST'],
 
         // 1.24.0
+        'region_list'                   => [ProfileApi::class, 'regions', 'user', 'GET'],
+        'profile_update'                => [ProfileApi::class, 'update', 'user', 'POST'],
+        'avatar_upload'                 => [ProfileApi::class, 'avatarUpload', 'user', 'POST'],
+        'avatar_delete'                 => [ProfileApi::class, 'avatarDelete', 'user', 'POST'],
+        'avatar'                        => [ProfileApi::class, 'avatar', 'user', 'GET'],
+        'admin_user_email'              => [ProfileApi::class, 'adminEmail', 'admin', 'POST'],
+        'admin_user_verify'             => [AdminApi::class, 'userVerify', 'admin', 'POST'],
         'me_profile'                    => [PersonalApi::class, 'profile', 'user', 'POST'],
         'me_profile_save'               => [PersonalApi::class, 'profileSave', 'user', 'POST'],
         'memory_list'                   => [PersonalApi::class, 'memoryList', 'user', 'POST'],
@@ -213,6 +221,14 @@ final class Dispatcher
         'admin_staff_home'              => [StaffApi::class, 'home', 'admin', 'POST'],
     ];
 
+    /**
+     * Aksi yang memakai/membuat sumber daya: ditolak (428) sampai profil wajib diisi.
+     * Aksi baca, akun, keamanan, dan tiket bantuan tetap boleh agar pengguna bisa melengkapi profil atau minta bantuan.
+     */
+    private const PROFILE_REQUIRED = ['chat', 'chat_stream', 'attachment_upload', 'conversation_share_create', 'workspace_create', 'workspace_invite_create',
+        'workspace_invite_accept', 'billing_checkout', 'billing_qris', 'store_buy_tokens', 'credit_topup', 'api_key_create', 'project_save',
+        'project_file_upload', 'webhook_save', 'prompt_save', 'memory_save'];
+
     /** Aksi yang tetap boleh saat maintenance (agar admin bisa melihat status). */
     private const MAINTENANCE_ALLOW = ['session', 'mail_status', 'login', 'logout', 'totp_challenge', 'admin_health', 'admin_backup_migration_status'];
 
@@ -242,6 +258,9 @@ final class Dispatcher
                 }
                 if ($access === 'admin' && ! \App\Libraries\Roles::can($user, $action)) {
                     throw new ApiException(\App\Libraries\Roles::isStaff($user) ? 'Peran Anda tidak memiliki akses ke fitur ini.' : 'Akses khusus admin.', 403);
+                }
+                if (in_array($action, self::PROFILE_REQUIRED, true) && \App\Libraries\Profile::required($user)) {
+                    throw new ApiException('Lengkapi profil Anda (jenis kelamin, negara, provinsi, dan kabupaten/kota) terlebih dahulu.', 428, ['profile_required' => true]);
                 }
             }
             if (Ops::maintenance() && ! in_array($action, self::MAINTENANCE_ALLOW, true) && ($user['role'] ?? (Auth::user()['role'] ?? null)) !== 'admin') {

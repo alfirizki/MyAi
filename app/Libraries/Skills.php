@@ -84,7 +84,7 @@ final class Skills
     /** Pemakaian skill berkuota bulan ini di workspace. */
     public static function usedThisMonth(int $workspaceId, string $skillCode): int
     {
-        [, $start, $end] = Util::monthRange();
+        [, $start, $end] = Period::workspace($workspaceId);
 
         return db_connect()->table('messages m')->join('conversations c', 'c.id = m.conversation_id')
             ->where(['c.workspace_id' => $workspaceId, 'm.skill_code' => $skillCode, 'm.role' => 'assistant'])

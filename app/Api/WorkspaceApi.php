@@ -94,11 +94,13 @@ class WorkspaceApi extends BaseApi
     public function members(): array
     {
         $ws = $this->workspace();
-        $members = $this->db->table('workspace_members m')->select('u.id, u.email, m.role, u.monthly_token_limit, m.created_at')
+        $members = $this->db->table('workspace_members m')->select('u.id, u.email, u.avatar, m.role, u.monthly_token_limit, m.created_at')
             ->join('users u', 'u.id = m.user_id')->where('m.workspace_id', $ws['id'])
             ->orderBy("FIELD(m.role,'owner','admin','member')", '', false)->orderBy('u.email')->get()->getResultArray();
         foreach ($members as &$m) {
             $m['id'] = (int) $m['id'];
+            $m['avatar_url'] = \App\Libraries\Profile::avatarUrl($m);
+            unset($m['avatar']);
             $m['monthly_token_limit'] = $m['monthly_token_limit'] === null ? null : (int) $m['monthly_token_limit'];
         }
         $invites = in_array($ws['role'], ['owner', 'admin'], true)

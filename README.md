@@ -12,7 +12,8 @@ Semua API dipanggil lewat satu pintu, `?action=<nama>`. Kontraknya sama dengan a
 
 | Area | Isi |
 |---|---|
-| **Auth** | **Masuk/daftar dengan Google** (OpenID Connect + PKCE, state & nonce, akun dengan email sama ditautkan otomatis, 2FA tetap diminta); registrasi dan login email (argon2id, rate limit, waktu respons konstan); CSRF per sesi; verifikasi email dan reset kata sandi via email bertoken (sekali pakai, kedaluwarsa). |
+| **Auth** | **Masuk/daftar dengan Google** (OpenID Connect + PKCE, state & nonce, akun dengan email sama ditautkan otomatis, 2FA tetap diminta); registrasi dan login email (argon2id, rate limit, waktu respons konstan); CSRF per sesi; verifikasi email dan reset kata sandi via email bertoken (sekali pakai, kedaluwarsa); **daftar manual wajib verifikasi email sebelum bisa masuk** (Google otomatis terverifikasi). |
+| **Profil** | Profil wajib setelah daftar: jenis kelamin, negara, provinsi & kabupaten/kota (data resmi Kemendagri 2025 untuk Indonesia). Foto profil (WebP 256 px, metadata dibuang, akses terbatas). Email hanya bisa diganti admin. Semua waktu memakai **WIB (GMT+7)**; kuota paket Free berjalan per siklus 1 bulan sejak pemakaian pertama. |
 | **2FA** | TOTP dengan aplikasi Authenticator. QR PNG dibuat di server. Anti-replay per langkah waktu, 8 recovery code ter-hash. |
 | **Sesi** | Daftar perangkat, cabut satu atau semua sesi, riwayat login (sukses, gagal, 2FA gagal). `auth_version` membuat semua sesi lama gugur saat kata sandi diganti atau akun dinonaktifkan. |
 | **Workspace** | Multi-tenant. Peran owner/admin/member, undangan bertoken (email harus cocok), pindah workspace. Owner terakhir terlindungi. |

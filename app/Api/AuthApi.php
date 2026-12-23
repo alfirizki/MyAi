@@ -47,6 +47,10 @@ class AuthApi extends BaseApi
             Auth::history((int) $user['id'], $email, 'locked');
             throw new ApiException('Akun dinonaktifkan. Hubungi admin.', 403);
         }
+        if (Auth::awaitingVerification($user)) {
+            Auth::history((int) $user['id'], $email, 'failed');
+            throw new ApiException('Email belum diverifikasi. Buka tautan verifikasi yang kami kirim ke ' . $user['email'] . ' untuk mengaktifkan akun.', 403, ['code' => 'email_unverified', 'email' => $user['email']]);
+        }
         $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
         if (password_needs_rehash($user['password_hash'], $algo)) {
             $this->db->table('users')->where('id', $user['id'])->update(['password_hash' => Auth::hashPassword($password)]);
@@ -103,10 +107,11 @@ class AuthApi extends BaseApi
         if (Auth::findByEmail($email)) {
             throw new ApiException('Email sudah terdaftar. Silakan masuk.', 409);
         }
+        $mustVerify = Auth::verificationEnforced();
         $this->db->transStart();
         $this->db->table('users')->insert([
             'email' => $email, 'password_hash' => Auth::hashPassword($password), 'role' => 'user', 'active' => 1,
-            'auth_version' => 1, 'created_at' => Util::now(), 'updated_at' => Util::now(),
+            'auth_version' => 1, 'verify_required' => $mustVerify ? 1 : 0, 'created_at' => Util::now(), 'updated_at' => Util::now(),
         ]);
         $id = (int) $this->db->insertID();
         $ws = Workspaces::create($id, 'Workspace ' . explode('@', $email)[0]);
@@ -114,6 +119,13 @@ class AuthApi extends BaseApi
         $this->db->transComplete();
         \App\Libraries\Referrals::attach($id, $this->str('ref', 16) ?: (string) ($_COOKIE['chatai_ref'] ?? ''));
         $user = $this->db->table('users')->where('id', $id)->get()->getRowArray();
+        if ($mustVerify) {
+            // Akun baru aktif setelah email diverifikasi: kirim tautan, jangan login dulu.
+            $this->sendToken($user, 'verify');
+            Auth::history($id, $email, 'registered');
+
+            return ['ok' => true, 'verification_required' => true, 'email' => $email, 'csrf' => Csrf::token()];
+        }
         Auth::completeLogin($user, 'registered');
         if (Mailer::configured()) {
             $this->sendToken($user, 'verify');
@@ -192,6 +204,19 @@ class AuthApi extends BaseApi
         $this->sendToken($user, 'verify');
 
         return ['ok' => true, 'message' => 'Tautan verifikasi dikirim ke ' . $user['email'] . '.'];
+    }
+
+    /** Kirim ulang tautan verifikasi tanpa login (jawaban selalu sama agar email terdaftar tidak bisa ditebak). */
+    public function emailVerifyResend(): array
+    {
+        $email = Util::normalizeEmail($this->str('email', 190));
+        RateLimiter::hit('password_reset', Util::clientIp() . '|verify|' . $email);
+        $user = Util::validEmail($email) ? Auth::findByEmail($email) : null;
+        if ($user && (int) $user['active'] === 1 && Auth::awaitingVerification($user)) {
+            $this->sendToken($user, 'verify');
+        }
+
+        return ['ok' => true, 'message' => 'Bila akun tersebut menunggu verifikasi, tautan baru telah dikirim. Periksa juga folder spam.'];
     }
 
     public function emailVerify(): array

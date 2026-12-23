@@ -87,7 +87,16 @@ class Client:
 
     def login(self, email, password):
         self.call('session', get=True)
-        return self.call('login', {'email': email, 'password': password})
+        code, j = self.call('login', {'email': email, 'password': password})
+        if code == 200 and not j.get('two_factor_required'):
+            self.complete_profile()
+        return code, j
+
+    def complete_profile(self):
+        """Profil wajib (1.25): akun uji baru melengkapinya seperti pengguna sungguhan sesudah mendaftar."""
+        _, s = self.call('session', get=True)
+        if (s.get('user') or {}).get('profile_required'):
+            self.call('profile_update', {'gender': 'male', 'country': 'ID', 'province_code': '12', 'city_code': '1275'})
 
 
 def png(w=48, h=48):
@@ -385,6 +394,7 @@ def main():
     R.call('session', get=True)
     remail = f'smoke-ref-{RUN}@contoh.test'
     code, j = R.call('register', {'email': remail, 'password': 'Uji-Otomatis-2026!' + RUN, 'ref': ref.get('code', '').lower()})
+    R.complete_profile()  # 1.25: profil wajib sebelum membeli/chat
     check(code in (200, 201), 'registrasi lewat tautan referral', j)
     code, ref2 = U.call('referral_overview')
     check(ref2.get('signups') == 1, 'referral: pendaftar tercatat', ref2)

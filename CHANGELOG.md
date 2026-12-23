@@ -4,6 +4,18 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.25.0] - 2026-12-30
+
+**Profil wajib, foto profil, verifikasi email, dan zona waktu WIB.** Jalankan `php spark migrate --all` (migrasi `000025`).
+
+- **Profil wajib setelah mendaftar** (email maupun Google): jenis kelamin, negara tempat tinggal, provinsi, dan kabupaten/kota. Indonesia memakai daftar resmi Kemendagri 2025 (38 provinsi, 514 kab/kota, pilihan bertingkat); negara lain (249 negara) mengisi provinsi/negara bagian dan kota secara bebas. Sebelum lengkap, pengguna melihat layar **Lengkapi profil** dan aksi utama (chat, unggah, beli, API key, dll.) ditolak server dengan status 428. Akun admin tidak terkena. Data bisa diubah di Akun → Profil.
+- **Foto profil**: unggah JPG/PNG/WebP maks. 5 MB; gambar diperiksa isi aslinya, orientasi EXIF dibetulkan, dipotong persegi dan disimpan ulang sebagai WebP 256 px di folder akun (`profile/`), sehingga metadata (lokasi GPS dll.) terbuang. Foto hanya bisa dilihat pemiliknya, anggota workspace yang sama, dan staf. Tampil di chat, Pengaturan akun, daftar anggota workspace, dan dashboard admin.
+- **Email hanya bisa diganti admin**: pengguna melihat email sebagai baca-saja. Admin mengganti email di Dashboard → Pengguna (ikon amplop) dengan konfirmasi kata sandi admin; status verifikasi diulang, tautan lama dibatalkan, pemberitahuan dikirim ke email lama & baru, dan tercatat di audit log. Admin juga bisa **memverifikasi email secara manual**.
+- **Verifikasi email wajib untuk daftar manual**: setelah mendaftar dengan email & kata sandi, akun baru belum bisa masuk sampai tautan verifikasi di email dibuka (layar "Cek email Anda" + kirim ulang tautan, jawaban sama untuk email tak terdaftar agar tidak bisa ditebak). Daftar/masuk dengan Google otomatis terverifikasi. Berlaku bila layanan email sudah dikonfigurasi; bisa dimatikan di Pengaturan sistem (`auth.require_email_verification`). Akun lama tidak terkunci.
+- **Zona waktu WIB (GMT+7)** untuk semua waktu bisnis: batas bulan kuota & laporan token, grafik harian, tanggal di aplikasi (tertulis "WIB"), kwitansi PDF, email pengingat, pesan voucher, input jadwal voucher/pengumuman, dan tanggal yang diberikan ke AI. Database tetap menyimpan UTC.
+- **Siklus token paket Free dimulai saat pemakaian pertama**: kuota Free tidak lagi direset tiap tanggal 1, tetapi tiap 1 bulan sejak token/lampiran pertama dipakai (tanggal 29–31 menyesuaikan akhir bulan). Workspace lama dijangkarkan ke pemakaian pertamanya. Paket berbayar tetap bulan kalender WIB. Dashboard, kotak kuota chat, dan Toko menampilkan tanggal reset.
+- Tes baru: `tests/app/ProfilePeriodTest.php`, 19 cek tambahan di `modules_test.py`, alur verifikasi email di `flows_test.py`.
+
 ## [1.24.0] - 2026-12-29
 
 **Fitur produk baru + pembuat Excel dan Word yang lebih pintar.** Jalankan `php spark migrate --all` (migrasi `000024`).

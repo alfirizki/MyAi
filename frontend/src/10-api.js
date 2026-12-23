@@ -313,7 +313,7 @@ function apiUsageCard(keys, credit) {
     seg([[7, '7 hari'], [30, '30 hari'], [90, '90 hari']], 30, (v) => { state$.days = v; load().catch(reportError); }),
     seg(metricOpts, state$.metric, (v) => { state$.metric = v; load().catch(reportError); }), keySel);
   load().catch(reportError);
-  return card('Pemakaian harian', 'Dari riwayat permintaan API (tanggal UTC). Arahkan kursor ke batang untuk detail.', h('div', { class: 'stack' }, controls, body));
+  return card('Pemakaian harian', 'Dari riwayat permintaan API (tanggal WIB). Arahkan kursor ke batang untuk detail.', h('div', { class: 'stack' }, controls, body));
 }
 
 const LOG_ENDPOINT = { chat: 'chat/completions', completions: 'completions', responses: 'responses', embeddings: 'embeddings', images: 'images', unknown: '—' };
@@ -416,7 +416,7 @@ async function adminApiKeys(ctx) {
       kpi('Request API bulan ini', fmtNum(t.requests), fmtNum(t.tokens) + ' token · ' + fmtNum(t.failed) + ' gagal', 'arrow-right-arrow-left'),
       kpi('Pendapatan API bulan ini', fmtMicros(t.revenue_micros), 'harga jual × token', 'sack-dollar'),
       kpi('Top up bulan ini', fmtMicros(t.topup_micros), 'saldo pelanggan ' + fmtMicros(t.balance_micros), 'wallet')),
-    card('Pendapatan per model', 'Bulan berjalan (UTC). Modal dihitung dari harga beli provider yang diisi di halaman Model.', byModel),
+    card('Pendapatan per model', 'Bulan berjalan (WIB). Modal dihitung dari harga beli provider yang diisi di halaman Model.', byModel),
     card('Saldo workspace', 'Sesuaikan untuk bonus, kompensasi, atau refund. Setiap perubahan tercatat di riwayat saldo dan audit.', balances),
     card('Endpoint publik', 'Bagikan ke pelanggan bersama dokumentasi SDK OpenAI.', h('div', { class: 'copy-field' }, h('code', { text: data.base_url }), btn('Salin', { icon: 'copy', class: 'sm', onClick: () => copyText(data.base_url, 'Base URL disalin.') }))),
     apiLogCard(null, credit, true),

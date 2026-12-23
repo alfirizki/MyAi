@@ -189,12 +189,19 @@ function showAuth(mode = 'login') {
       if (mode === 'register') {
         if (pwWrap.input.value.length < MIN_PASSWORD) throw Error('Kata sandi minimal ' + MIN_PASSWORD + ' karakter.');
         if (!form.consent.checked) throw Error('Setujui ketentuan layanan untuk melanjutkan.');
-        try { await api('register', { email: email.value.trim(), password: pwWrap.input.value, ref: storedReferral(), ...guard.payload() }); } finally { guard.reset(); }
+        let reg;
+        try { reg = await api('register', { email: email.value.trim(), password: pwWrap.input.value, ref: storedReferral(), ...guard.payload() }); } finally { guard.reset(); }
+        if (reg.verification_required) return showVerifyPending(reg.email, true);
         toast('Akun berhasil dibuat. Selamat datang!', 'success');
         return start();
       }
       let result;
-      try { result = await api('login', { email: email.value.trim(), password: pwWrap.input.value, ...guard.payload() }); } finally { guard.reset(); }
+      try {
+        result = await api('login', { email: email.value.trim(), password: pwWrap.input.value, ...guard.payload() });
+      } catch (error) {
+        if (error.data?.code === 'email_unverified') return showVerifyPending(error.data.email || email.value.trim(), false);
+        throw error;
+      } finally { guard.reset(); }
       if (result.two_factor_required) return showTwoFactor();
       await start();
     });
@@ -222,6 +229,24 @@ function showTwoFactor() {
   requestAnimationFrame(() => code.focus());
 }
 
+/** Pendaftaran manual: akun aktif setelah tautan verifikasi di email dibuka. */
+function showVerifyPending(email, justRegistered) {
+  const cardEl = authCardBase(justRegistered ? 'Cek email Anda' : 'Verifikasi email dulu',
+    'Kami mengirim tautan verifikasi ke ' + email + '. Buka tautan itu untuk mengaktifkan akun, lalu masuk.');
+  const resend = btn('Kirim ulang tautan', { icon: 'paper-plane', class: 'block', onClick: async () => {
+    const r = await api('email_verify_resend', { email });
+    toast(r.message, 'success');
+    resend.disabled = true;
+    setTimeout(() => { resend.disabled = false; }, 60000);
+  } });
+  cardEl.append(
+    h('div', { class: 'verify-pending' }, icon('envelope-open-text'), h('strong', { text: email })),
+    callout('info', 'circle-info', null, 'Tidak menerima email? Periksa folder spam/promosi. Tautan berlaku terbatas; kirim ulang bila kedaluwarsa. Daftar dengan Google tidak memerlukan verifikasi.'),
+    resend,
+    btn('Kembali ke halaman masuk', { icon: 'arrow-left', class: 'ghost block', onClick: () => showAuth('login') }));
+  authShell(cardEl);
+}
+
 function showEmailToken(kind, token) {
   if (kind === 'verify') {
     const cardEl = authCardBase('Verifikasi email', 'Konfirmasi tautan verifikasi satu kali untuk akun Anda.');
@@ -229,7 +254,7 @@ function showEmailToken(kind, token) {
       icon: 'envelope-circle-check', class: 'primary lg block', onClick: async () => {
         await api('email_verify', { token });
         history.replaceState(null, '', location.pathname);
-        toast('Email berhasil diverifikasi.', 'success');
+        toast('Email berhasil diverifikasi. Akun Anda aktif — silakan masuk.', 'success');
         start();
       },
     }));

@@ -205,7 +205,7 @@ final class ApiKeys
     /** Request API bulan ini untuk workspace (fitur paket api_access). */
     public static function workspaceRequestsThisMonth(int $workspaceId): int
     {
-        [, $start, $end] = Util::monthRange();
+        [, $start, $end] = Period::workspace($workspaceId);
 
         return db_connect()->table('token_usage')->where(['workspace_id' => $workspaceId, 'source' => 'api'])
             ->where('created_at >=', $start)->where('created_at <', $end)->countAllResults();
@@ -258,6 +258,7 @@ final class ApiKeys
                     throw new ApiException('Batas request API paket workspace bulan ini (' . $api['limit'] . ') telah tercapai.', 429, ['code' => 'insufficient_quota']);
                 }
             }
+            Period::touch($wsId); // siklus kuota Free dimulai pada pemakaian pertama
             $db->table('token_usage')->insert([
                 'user_id' => $user['id'], 'workspace_id' => $wsId, 'provider_id' => $model['pid'], 'model_id' => $model['id'],
                 'api_key_id' => $key['id'], 'source' => 'api', 'status' => 'pending', 'reserved_tokens' => $estimate, 'created_at' => Util::now(),

@@ -16,6 +16,7 @@ async function renderRoute() {
   const path = normalizedPath();
   if (!state.user) return showAuth(path === AUTH_PATHS.register ? 'register' : 'login');
   if (isAuthPath(path)) history.replaceState(null, '', '/');
+  if (state.user.profile_required) return showProfileGate();
   if (adminPage) {
     if (!state.user.staff) return navigate('/', true);
     chatUI = null;

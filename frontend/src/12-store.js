@@ -101,7 +101,7 @@ function tokenSummary(data) {
     p.limit === null ? h('small', { class: 'muted', text: fmtNum(p.used) + ' token terpakai' }) : (() => {
       const meter = h('div', { class: 'meter' + (p.used >= p.limit ? ' danger' : p.used / p.limit > 0.8 ? ' warn' : '') }, h('i'));
       meter.firstChild.style.width = Math.min(100, p.used / Math.max(1, p.limit) * 100) + '%';
-      return h('div', { class: 'stack xs' }, meter, h('small', { class: 'muted', text: fmtNum(p.used) + ' / ' + fmtNum(p.limit) + ' token · reset tiap awal bulan (UTC)' }));
+      return h('div', { class: 'stack xs' }, meter, h('small', { class: 'muted', text: fmtNum(p.used) + ' / ' + fmtNum(p.limit) + ' token · ' + (p.resets_at ? 'reset ' + fmtDate(p.resets_at) : p.period === 'cycle' ? 'siklus dimulai saat pemakaian pertama' : 'reset tiap awal bulan (WIB)') }));
     })());
   const walletBox = h('div', { class: 'store-stat' },
     h('small', { class: 'muted', text: 'Token tambahan (dari Toko)' }),
@@ -230,8 +230,8 @@ function tokenAdjustDialog(w, ctx) {
 }
 
 const VOUCHER_STATE = { active: ['Aktif', 'success'], scheduled: ['Terjadwal', 'info'], ended: ['Berakhir', ''], exhausted: ['Kuota habis', 'warning'], inactive: ['Nonaktif', ''] };
-const toLocalInput = (utc) => { if (!utc) return ''; const d = new Date(utc.replace(' ', 'T') + 'Z'); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
-const fromLocalInput = (v) => (v ? new Date(v).toISOString() : '');
+const toLocalInput = utcToWibInput; // input tanggal memakai WIB
+const fromLocalInput = wibInputToUtc;
 
 function voucherDialog(v, ctx) {
   const val = (x) => (x === null || x === undefined ? '' : String(x));

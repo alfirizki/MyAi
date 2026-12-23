@@ -21,7 +21,8 @@ class DashboardApi extends BaseApi
         $wsId = (int) $ws['id'];
         $uid = (int) $user['id'];
         $canBuy = in_array($ws['role'], ['owner', 'admin'], true);
-        [, $start, $end] = Util::monthRange();
+        $period = \App\Libraries\Period::workspace($wsId);
+        [, $start, $end] = $period;
 
         $sub = Entitlements::subscription($wsId);
         $active = $sub && ! in_array($sub['status'], ['canceled', 'expired'], true);
@@ -49,11 +50,11 @@ class DashboardApi extends BaseApi
             $features[] = ['key' => $key, 'enabled' => $f['enabled'], 'limit' => $f['limit'], 'used' => $n];
         }
 
-        // Grafik pemakaian token harian (UTC), 30 hari terakhir: seluruh workspace vs milik sendiri.
-        $from = gmdate('Y-m-d', time() - (self::DAYS - 1) * 86400);
+        // Grafik pemakaian token harian per tanggal WIB (GMT+7, tanpa DST), 30 hari terakhir: seluruh workspace vs milik sendiri.
+        $from = gmdate('Y-m-d', time() + 7 * 3600 - (self::DAYS - 1) * 86400);
         $rows = $this->db->table('token_usage')
-            ->select("DATE(created_at) AS d, COALESCE(SUM(total_tokens),0) AS t, COALESCE(SUM(CASE WHEN user_id = {$uid} THEN total_tokens END),0) AS mine, COUNT(*) AS n", false)
-            ->where('workspace_id', $wsId)->where('status', 'available')->where('created_at >=', $from . ' 00:00:00')
+            ->select("DATE(created_at + INTERVAL 7 HOUR) AS d, COALESCE(SUM(total_tokens),0) AS t, COALESCE(SUM(CASE WHEN user_id = {$uid} THEN total_tokens END),0) AS mine, COUNT(*) AS n", false)
+            ->where('workspace_id', $wsId)->where('status', 'available')->where('created_at >=', gmdate('Y-m-d H:i:s', strtotime($from . ' 00:00:00 UTC') - 7 * 3600))
             ->groupBy('d')->get()->getResultArray();
         $byDay = array_column($rows, null, 'd');
         $daily = [];
@@ -111,7 +112,8 @@ class DashboardApi extends BaseApi
                 'requests' => $used['api_access'], 'limit' => $apiPlan['limit'],
                 'credit' => Credit::mode() === 'credit' ? ['balance_micros' => Credit::balance($wsId)] : null,
             ],
-            'month'        => gmdate('Y-m'),
+            'month'        => \App\Libraries\Util::localMonth(),
+            'period'       => ['kind' => $period['kind'], 'started' => $period['started'], 'start' => $period['start'], 'end' => $period['end'], 'timezone' => 'WIB'],
         ];
     }
 }

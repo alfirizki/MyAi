@@ -79,7 +79,7 @@ final class Metrics
         $add('chatai_token_inflight_stale', 'gauge', 'Kunci kuota stale', [[[], count(Quota::staleLocks())]]);
         [, $start, $end] = Util::monthRange();
         $tok = (int) ($db->table('token_usage')->selectSum('total_tokens', 't')->where('created_at >=', $start)->where('created_at <', $end)->get()->getRow()->t ?? 0);
-        $add('chatai_tokens_month_total', 'gauge', 'Total token bulan berjalan (UTC)', [[[], $tok]]);
+        $add('chatai_tokens_month_total', 'gauge', 'Total token bulan berjalan (WIB)', [[[], $tok]]);
         $latest = Ops::backups()[0] ?? null;
         $add('chatai_backup_age_seconds', 'gauge', 'Umur backup terakhir', [[[], $latest ? time() - strtotime((string) $latest['created_at']) : -1]]);
         $add('chatai_maintenance', 'gauge', 'Mode maintenance', [[[], Ops::maintenance() ? 1 : 0]]);

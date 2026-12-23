@@ -88,8 +88,8 @@ final class Reminders
                 "Workspace \"{$g['workspace']}\" masih punya {$n} token tambahan dari Toko yang akan kedaluwarsa pada " . self::date($g['expires_at']) . ".\n\nToken dipakai otomatis setelah kuota bulanan paket habis. Lihat saldo token di:\n{$url}/?view=toko");
         }
 
-        [$month, $start, $end] = Util::monthRange();
-        $active = array_column($db->table('token_usage')->select('DISTINCT workspace_id', false)->where('created_at >=', $start)->where('created_at <', $end)->where('workspace_id IS NOT NULL')->get()->getResultArray(), 'workspace_id');
+        // Workspace yang memakai token dalam 31 hari terakhir; periode kuota tiap workspace bisa berbeda (siklus Free).
+        $active = array_column($db->table('token_usage')->select('DISTINCT workspace_id', false)->where('created_at >=', Util::now(-31 * 86400))->where('workspace_id IS NOT NULL')->get()->getResultArray(), 'workspace_id');
         foreach ($active as $wsId) {
             $p = TokenWallet::plan((int) $wsId);
             if ($p['limit'] === null || $p['limit'] <= 0 || $p['used'] < $p['limit'] * 0.9) {
@@ -98,9 +98,11 @@ final class Reminders
             $ws = $db->table('workspaces')->select('name')->where('id', $wsId)->get()->getRowArray();
             $wallet = TokenWallet::balance((int) $wsId);
             $left = number_format(max(0, (int) $p['remaining']), 0, ',', '.');
-            $out[] = self::item($wsId, 'quota_90', $month, "Kuota token bulan ini hampir habis ({$left} tersisa)",
+            $period = Period::workspace((int) $wsId);
+            $reset = $period['end'] ? Period::wib($period['end']) : '-';
+            $out[] = self::item($wsId, 'quota_90', $period[0], "Kuota token bulan ini hampir habis ({$left} tersisa)",
                 "Workspace \"" . ($ws['name'] ?? '-') . "\" sudah memakai " . number_format((int) $p['used'], 0, ',', '.') . ' dari ' . number_format((int) $p['limit'], 0, ',', '.') . " token kuota bulan ini.\n\n"
-                . ($wallet > 0 ? 'Setelah kuota habis, ' . number_format($wallet, 0, ',', '.') . " token tambahan dari Toko akan dipakai otomatis.\n\n" : "Setelah kuota habis, chat dan API berhenti sampai bulan berganti. Beli paket token agar tetap jalan.\n\n")
+                . ($wallet > 0 ? 'Setelah kuota habis, ' . number_format($wallet, 0, ',', '.') . " token tambahan dari Toko akan dipakai otomatis.\n\n" : "Setelah kuota habis, chat dan API berhenti sampai kuota direset pada {$reset}. Beli paket token agar tetap jalan.\n\n")
                 . "{$url}/?view=toko");
         }
 
@@ -129,6 +131,6 @@ final class Reminders
 
     private static function date(string $utc): string
     {
-        return gmdate('d-m-Y H:i', strtotime($utc . ' UTC')) . ' UTC';
+        return Period::wib($utc);
     }
 }

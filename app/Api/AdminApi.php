@@ -20,8 +20,11 @@ class AdminApi extends BaseApi
 {
     public function list(): array
     {
-        $users = $this->db->table('users')->select('id, email, role, active, monthly_token_limit, email_verified_at, totp_enabled, created_at')->orderBy('id')->get()->getResultArray();
+        $users = $this->db->table('users')->select('id, email, role, active, monthly_token_limit, email_verified_at, verify_required, totp_enabled, created_at, gender, country, province, city, avatar')->orderBy('id')->get()->getResultArray();
         foreach ($users as &$u) {
+            $u['avatar_url'] = \App\Libraries\Profile::avatarUrl($u);
+            $u['profile'] = \App\Libraries\Profile::summary($u);
+            unset($u['avatar']);
             foreach (['id', 'active', 'totp_enabled'] as $k) {
                 $u[$k] = (int) $u[$k];
             }
@@ -82,6 +85,21 @@ class AdminApi extends BaseApi
             Auth::bumpVersion((int) $target['id'], false);
         }
         Audit::log((int) $admin['id'], 'user_update', 'user', (int) $target['id'], ['from' => ['role' => $target['role'], 'active' => (int) $target['active']], 'to' => ['role' => $role, 'active' => (int) $active]]);
+
+        return ['ok' => true];
+    }
+
+    /** Tandai email pengguna terverifikasi secara manual (mis. pengguna tidak menerima email). */
+    public function userVerify(): array
+    {
+        $admin = $this->user();
+        $target = $this->target((int) $this->int('id'));
+        if ($target['email_verified_at']) {
+            return ['ok' => true, 'already' => true];
+        }
+        $this->db->table('users')->where('id', $target['id'])->update(['email_verified_at' => Util::now(), 'updated_at' => Util::now()]);
+        $this->db->table('email_tokens')->where(['user_id' => $target['id'], 'type' => 'verify', 'used_at' => null])->delete();
+        Audit::log((int) $admin['id'], 'admin.user_email_verified', 'user', (int) $target['id'], ['email' => $target['email']]);
 
         return ['ok' => true];
     }

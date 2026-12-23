@@ -72,9 +72,12 @@ async function accountProfile() {
   renderSeg();
   return [
     h('div', { class: 'section-title' }, h('div', null, h('h2', { text: 'Profil' }), h('p', { text: 'Informasi akun dan preferensi tampilan.' }))),
-    h('section', { class: 'card card-pad' }, h('div', { class: 'profile-card' }, avatar(state.user.email, 'lg'),
+    h('section', { class: 'card card-pad stack' }, h('div', { class: 'profile-card' }, selfAvatar('lg'),
       h('div', { class: 'p-text' }, h('strong', { class: 'truncate', text: state.user.email }),
-        h('div', { class: 'row wrap' }, badge(state.user.role === 'admin' ? 'Administrator' : 'Pengguna', 'accent'), verified ? badge('Email terverifikasi', 'success') : badge('Email belum terverifikasi', 'warning'))))),
+        h('div', { class: 'row wrap' }, badge(state.user.role_label || (state.user.role === 'admin' ? 'Administrator' : 'Pengguna'), 'accent'), verified ? badge('Email terverifikasi', 'success') : badge('Email belum terverifikasi', 'warning')))),
+      state.user.role === 'admin' ? null : h('small', { class: 'muted', text: 'Email akun tidak dapat diubah sendiri. Hubungi admin melalui Bantuan & tiket bila perlu mengganti email.' })),
+    card('Foto profil', null, avatarEditor()),
+    await profileDetailsCard().catch((error) => callout('danger', 'circle-exclamation', 'Data diri gagal dimuat', error.message)),
     card('Verifikasi email', 'Email terverifikasi diperlukan untuk reset kata sandi mandiri dan notifikasi.', h('div', { class: 'stack' },
       verified ? callout('success', 'circle-check', 'Email terverifikasi', 'Diverifikasi ' + fmtDate(state.user.email_verified_at) + '.')
         : mailReady ? callout('info', 'envelope', 'Belum terverifikasi', 'Kirim tautan verifikasi satu kali ke ' + state.user.email + '.')
@@ -389,7 +392,7 @@ async function showWorkspacePage() {
   if (canManage) billing = await api('billing_workspace_status').catch(() => null);
 
   const membersTable = table([
-    { label: 'Anggota', render: (m) => h('div', { class: 'cell-user' }, avatar(m.email, 'sm'), h('span', { class: 'truncate', text: m.email }), Number(m.id) === Number(state.user.id) ? badge('Anda', 'accent', true) : null) },
+    { label: 'Anggota', render: (m) => h('div', { class: 'cell-user' }, avatar(m.email, 'sm', m.avatar_url), h('span', { class: 'truncate', text: m.email }), Number(m.id) === Number(state.user.id) ? badge('Anda', 'accent', true) : null) },
     { label: 'Peran', render: (m) => {
       if (!canManage || Number(m.id) === Number(state.user.id)) return badge(m.role, m.role === 'owner' ? 'accent' : '', true);
       const sel = selectEl([['owner', 'Owner'], ['admin', 'Admin'], ['member', 'Member']], m.role, { class: 'role-select', 'aria-label': 'Peran ' + m.email });

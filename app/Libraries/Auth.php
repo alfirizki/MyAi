@@ -35,7 +35,7 @@ final class Auth
             ->where('s.id', $sid)->where('s.user_id', $uid)
             ->get()->getRowArray();
         if (! $row || $row['revoked_at'] !== null || ! hash_equals($row['token_hash'], Util::hash($token))
-            || (int) $row['active'] !== 1 || (int) $row['s_version'] !== (int) $row['auth_version']) {
+            || (int) $row['active'] !== 1 || (int) $row['s_version'] !== (int) $row['auth_version'] || self::awaitingVerification($row)) {
             self::clearSession();
 
             return null;
@@ -66,6 +66,15 @@ final class Auth
             'role_label'        => Roles::LABELS[$user['role']] ?? $user['role'],
             'staff'             => Roles::isStaff($user),
             'staff_pages'       => Roles::pages($user),
+            'gender'            => $user['gender'] ?? null,
+            'country'           => $user['country'] ?? null,
+            'province'          => $user['province'] ?? null,
+            'province_code'     => $user['province_code'] ?? null,
+            'city'              => $user['city'] ?? null,
+            'city_code'         => $user['city_code'] ?? null,
+            'avatar_url'        => Profile::avatarUrl($user),
+            'profile_complete'  => Profile::isComplete($user),
+            'profile_required'  => Profile::required($user),
         ];
     }
 
@@ -94,6 +103,18 @@ final class Auth
     }
 
     /** Membuat sesi perangkat baru setelah kredensial (dan 2FA) valid. */
+    /** Verifikasi email wajib untuk pendaftaran manual baru (butuh layanan email agar tautan bisa dikirim). */
+    public static function verificationEnforced(): bool
+    {
+        return (bool) Settings::get('auth.require_email_verification') && Mailer::configured();
+    }
+
+    /** Akun daftar manual yang belum memverifikasi email: belum boleh masuk. */
+    public static function awaitingVerification(array $user): bool
+    {
+        return (int) ($user['verify_required'] ?? 0) === 1 && empty($user['email_verified_at']) && ($user['role'] ?? '') !== 'admin';
+    }
+
     public static function completeLogin(array $user, string $outcome = 'success'): void
     {
         $session = session();

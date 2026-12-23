@@ -27,7 +27,10 @@ final class TokenWallet
         $f = Entitlements::feature($workspaceId, 'tokens');
         $used = Quota::workspaceUsedThisMonth($workspaceId);
 
-        return ['limit' => $f['limit'], 'used' => $used, 'remaining' => $f['limit'] === null ? null : max(0, $f['limit'] - $used)];
+        $period = Period::workspace($workspaceId);
+
+        return ['limit' => $f['limit'], 'used' => $used, 'remaining' => $f['limit'] === null ? null : max(0, $f['limit'] - $used),
+            'period' => $period['kind'], 'cycle_started' => $period['started'], 'resets_at' => $period['end']];
     }
 
     /** Boleh memulai request baru: kuota paket masih ada atau saldo token tambahan > 0. */
@@ -73,7 +76,7 @@ final class TokenWallet
             return 0;
         }
         // Kelebihan request ini di atas kuota paket, dihitung dari pemakaian bulan ini SEBELUM request ini (urut id).
-        [, $start, $end] = Util::monthRange();
+        [, $start, $end] = Period::workspace($ws);
         $before = $db->table('token_usage')->selectSum('total_tokens', 't')
             ->where('workspace_id', $ws)->where('status', 'available')->where('id <', $usageId)
             ->where('created_at >=', $start)->where('created_at <', $end);

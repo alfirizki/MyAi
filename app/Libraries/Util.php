@@ -49,14 +49,23 @@ final class Util
         return self::$correlationId;
     }
 
-    /** Rentang bulan UTC [awal, akhir) dari "YYYY-MM". */
-    public static function monthRange(?string $month = null): array
+    /**
+     * Rentang bulan kalender WIB (GMT+7) dari "YYYY-MM", dikembalikan sebagai waktu UTC [awal, akhir) untuk query.
+     * Mis. "2027-01" → ["2027-01", "2026-12-31 17:00:00", "2027-01-31 17:00:00"].
+     */
+    public static function monthRange(?string $month = null, ?int $now = null): array
     {
-        $month = $month && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month) ? $month : gmdate('Y-m');
-        $start = $month . '-01 00:00:00';
-        $end = gmdate('Y-m-d H:i:s', strtotime($start . ' UTC +1 month'));
+        $tz = new \DateTimeZone(Period::TZ);
+        $month = $month && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month) ? $month : self::localMonth($now);
+        $start = new \DateTimeImmutable($month . '-01 00:00:00', $tz);
 
-        return [$month, $start, $end];
+        return [$month, Period::utc($start), Period::utc($start->modify('+1 month'))];
+    }
+
+    /** Bulan berjalan menurut WIB ("YYYY-MM"). */
+    public static function localMonth(?int $now = null): string
+    {
+        return (new \DateTimeImmutable('@' . ($now ?? time())))->setTimezone(new \DateTimeZone(Period::TZ))->format('Y-m');
     }
 
     public static function normalizeEmail(mixed $email): string

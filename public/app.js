@@ -1,4 +1,4 @@
-/*! Chat AI UI — dibangun 2026-12-22T16:44:17Z dari frontend/src/. Jangan edit langsung. */
+/*! Chat AI UI — dibangun 2026-12-22T23:57:48Z dari frontend/src/. Jangan edit langsung. */
 (() => {
 /* =========================================================================
  * Chat AI — UI frontend (vanilla JS, tanpa dependensi)
@@ -264,10 +264,25 @@ function toDate(value) {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? null : date;
 }
+/** Semua waktu aplikasi ditampilkan dalam WIB (GMT+7), apa pun zona waktu perangkat. */
+const APP_TZ = 'Asia/Jakarta';
 function fmtDate(value, withTime = true) {
   const date = toDate(value);
   if (!date) return '—';
-  return date.toLocaleString('id-ID', withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' });
+  return withTime
+    ? date.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: APP_TZ }) + ' WIB'
+    : date.toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: APP_TZ });
+}
+/** UTC dari server ⇄ nilai <input type="datetime-local"> dalam WIB. */
+function utcToWibInput(utc) {
+  const d = toDate(utc);
+  if (!d) return '';
+  return new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 16);
+}
+function wibInputToUtc(local) {
+  if (!local) return '';
+  const d = new Date(local + ':00+07:00');
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString();
 }
 function relTime(value) {
   const date = toDate(value);
@@ -300,10 +315,16 @@ function initials(email) {
   const parts = name.split(' ').filter(Boolean);
   return ((parts[0]?.[0] || '?') + (parts[1]?.[0] || '')).toUpperCase();
 }
-function avatar(email, size = '') {
+/** Avatar: foto profil bila ada (url), selain itu inisial email berwarna. */
+function avatar(email, size = '', url = null) {
   let hash = 0;
   for (const ch of String(email)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return h('span', { class: 'avatar ' + size + ' c' + (hash % 5), 'aria-hidden': 'true', text: initials(email) });
+  const node = h('span', { class: 'avatar ' + size + ' c' + (hash % 5), 'aria-hidden': 'true', text: initials(email) });
+  if (url) {
+    const img = h('img', { src: url, alt: '', decoding: 'async' }); // dimuat di luar DOM, jadi tanpa loading=lazy
+    img.addEventListener('load', () => { node.textContent = ''; node.append(img); node.classList.add('has-img'); }, { once: true });
+  }
+  return node;
 }
 function parseDevice(ua) {
   const text = String(ua || '');
@@ -359,6 +380,11 @@ async function parseApiResponse(response) {
     const status = response.status + (response.statusText ? ' ' + response.statusText : '');
     throw Error('Respons server bukan JSON (HTTP ' + status + '). Permintaan mungkin diblokir oleh server perantara.');
   }
+  if (response.status === 428 && result.profile_required && state.user) {
+    // Profil wajib belum diisi: tampilkan formulir profil.
+    state.user.profile_required = true;
+    setTimeout(() => renderRoute(), 0);
+  }
   if (!response.ok) {
     const error = Error(result.error || 'Terjadi kesalahan (HTTP ' + response.status + ').');
     error.status = response.status;
@@ -369,7 +395,7 @@ async function parseApiResponse(response) {
 }
 
 async function api(action, data) {
-  const get = action === 'session' || action === 'mail_status';
+  const get = action === 'session' || action === 'mail_status' || action === 'region_list';
   const response = await fetch('?action=' + encodeURIComponent(action), {
     method: get ? 'GET' : 'POST',
     credentials: 'same-origin',
@@ -1036,12 +1062,19 @@ function showAuth(mode = 'login') {
       if (mode === 'register') {
         if (pwWrap.input.value.length < MIN_PASSWORD) throw Error('Kata sandi minimal ' + MIN_PASSWORD + ' karakter.');
         if (!form.consent.checked) throw Error('Setujui ketentuan layanan untuk melanjutkan.');
-        try { await api('register', { email: email.value.trim(), password: pwWrap.input.value, ref: storedReferral(), ...guard.payload() }); } finally { guard.reset(); }
+        let reg;
+        try { reg = await api('register', { email: email.value.trim(), password: pwWrap.input.value, ref: storedReferral(), ...guard.payload() }); } finally { guard.reset(); }
+        if (reg.verification_required) return showVerifyPending(reg.email, true);
         toast('Akun berhasil dibuat. Selamat datang!', 'success');
         return start();
       }
       let result;
-      try { result = await api('login', { email: email.value.trim(), password: pwWrap.input.value, ...guard.payload() }); } finally { guard.reset(); }
+      try {
+        result = await api('login', { email: email.value.trim(), password: pwWrap.input.value, ...guard.payload() });
+      } catch (error) {
+        if (error.data?.code === 'email_unverified') return showVerifyPending(error.data.email || email.value.trim(), false);
+        throw error;
+      } finally { guard.reset(); }
       if (result.two_factor_required) return showTwoFactor();
       await start();
     });
@@ -1069,6 +1102,24 @@ function showTwoFactor() {
   requestAnimationFrame(() => code.focus());
 }
 
+/** Pendaftaran manual: akun aktif setelah tautan verifikasi di email dibuka. */
+function showVerifyPending(email, justRegistered) {
+  const cardEl = authCardBase(justRegistered ? 'Cek email Anda' : 'Verifikasi email dulu',
+    'Kami mengirim tautan verifikasi ke ' + email + '. Buka tautan itu untuk mengaktifkan akun, lalu masuk.');
+  const resend = btn('Kirim ulang tautan', { icon: 'paper-plane', class: 'block', onClick: async () => {
+    const r = await api('email_verify_resend', { email });
+    toast(r.message, 'success');
+    resend.disabled = true;
+    setTimeout(() => { resend.disabled = false; }, 60000);
+  } });
+  cardEl.append(
+    h('div', { class: 'verify-pending' }, icon('envelope-open-text'), h('strong', { text: email })),
+    callout('info', 'circle-info', null, 'Tidak menerima email? Periksa folder spam/promosi. Tautan berlaku terbatas; kirim ulang bila kedaluwarsa. Daftar dengan Google tidak memerlukan verifikasi.'),
+    resend,
+    btn('Kembali ke halaman masuk', { icon: 'arrow-left', class: 'ghost block', onClick: () => showAuth('login') }));
+  authShell(cardEl);
+}
+
 function showEmailToken(kind, token) {
   if (kind === 'verify') {
     const cardEl = authCardBase('Verifikasi email', 'Konfirmasi tautan verifikasi satu kali untuk akun Anda.');
@@ -1076,7 +1127,7 @@ function showEmailToken(kind, token) {
       icon: 'envelope-circle-check', class: 'primary lg block', onClick: async () => {
         await api('email_verify', { token });
         history.replaceState(null, '', location.pathname);
-        toast('Email berhasil diverifikasi.', 'success');
+        toast('Email berhasil diverifikasi. Akun Anda aktif — silakan masuk.', 'success');
         start();
       },
     }));
@@ -1176,7 +1227,7 @@ async function mountChat() {
   const searchInput = input('search', { placeholder: 'Cari percakapan…', 'aria-label': 'Cari percakapan', autocomplete: 'off' });
   const quotaBox = h('button', { type: 'button', class: 'quota', title: 'Buka Dasbor saya', 'aria-live': 'polite', onclick: () => navigate('/?view=dasbor') });
   const userChip = h('button', { type: 'button', class: 'user-chip', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
-    avatar(state.user.email),
+    selfAvatar(),
     h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: state.user.role_label || (state.user.role === 'admin' ? 'Administrator' : 'Pengguna') })),
     icon('ellipsis-vertical'));
   const sidebar = h('aside', { class: 'sidebar', id: 'chat-sidebar' },
@@ -1366,7 +1417,7 @@ async function mountChat() {
     const q = ui.quota;
     const meter = h('div', { class: 'meter' }, h('i'));
     let value = 'Tidak tersedia';
-    let sub = 'Bulan berjalan (UTC)';
+    let sub = 'Bulan berjalan (WIB)';
     const ws = q.ws;
     const personal = q.known && !q.unlimited;
     if (!personal && ws && ws.limit !== null) {
@@ -1377,7 +1428,8 @@ async function mountChat() {
       meter.firstChild.style.width = Math.min(100, pct) + '%';
       if (left <= 0 || pct >= 90) meter.classList.add('danger'); else if (pct >= 70) meter.classList.add('warn');
       sub = ws.remaining <= 0 && ws.wallet > 0 ? 'Kuota paket habis · memakai token tambahan'
-        : 'Paket ' + fmtCompact(ws.used) + ' / ' + fmtCompact(ws.limit) + (ws.wallet > 0 ? ' · +' + fmtCompact(ws.wallet) + ' tambahan' : '');
+        : 'Paket ' + fmtCompact(ws.used) + ' / ' + fmtCompact(ws.limit) + (ws.wallet > 0 ? ' · +' + fmtCompact(ws.wallet) + ' tambahan' : '')
+          + (ws.resets_at ? ' · reset ' + fmtDate(ws.resets_at, false) : ws.period === 'cycle' ? ' · siklus mulai saat dipakai' : '');
       quotaBox.replaceChildren(h('div', { class: 'quota-head' }, h('span', null, icon('gauge-high'), ' Kuota token'), h('strong', { text: value })), meter, h('small', { text: sub }));
       if (left <= 0) setStatus('warn', 'Kuota token paket workspace bulan ini habis. Beli paket token di Toko atau tingkatkan paket.');
       return;
@@ -2310,9 +2362,12 @@ async function accountProfile() {
   renderSeg();
   return [
     h('div', { class: 'section-title' }, h('div', null, h('h2', { text: 'Profil' }), h('p', { text: 'Informasi akun dan preferensi tampilan.' }))),
-    h('section', { class: 'card card-pad' }, h('div', { class: 'profile-card' }, avatar(state.user.email, 'lg'),
+    h('section', { class: 'card card-pad stack' }, h('div', { class: 'profile-card' }, selfAvatar('lg'),
       h('div', { class: 'p-text' }, h('strong', { class: 'truncate', text: state.user.email }),
-        h('div', { class: 'row wrap' }, badge(state.user.role === 'admin' ? 'Administrator' : 'Pengguna', 'accent'), verified ? badge('Email terverifikasi', 'success') : badge('Email belum terverifikasi', 'warning'))))),
+        h('div', { class: 'row wrap' }, badge(state.user.role_label || (state.user.role === 'admin' ? 'Administrator' : 'Pengguna'), 'accent'), verified ? badge('Email terverifikasi', 'success') : badge('Email belum terverifikasi', 'warning')))),
+      state.user.role === 'admin' ? null : h('small', { class: 'muted', text: 'Email akun tidak dapat diubah sendiri. Hubungi admin melalui Bantuan & tiket bila perlu mengganti email.' })),
+    card('Foto profil', null, avatarEditor()),
+    await profileDetailsCard().catch((error) => callout('danger', 'circle-exclamation', 'Data diri gagal dimuat', error.message)),
     card('Verifikasi email', 'Email terverifikasi diperlukan untuk reset kata sandi mandiri dan notifikasi.', h('div', { class: 'stack' },
       verified ? callout('success', 'circle-check', 'Email terverifikasi', 'Diverifikasi ' + fmtDate(state.user.email_verified_at) + '.')
         : mailReady ? callout('info', 'envelope', 'Belum terverifikasi', 'Kirim tautan verifikasi satu kali ke ' + state.user.email + '.')
@@ -2627,7 +2682,7 @@ async function showWorkspacePage() {
   if (canManage) billing = await api('billing_workspace_status').catch(() => null);
 
   const membersTable = table([
-    { label: 'Anggota', render: (m) => h('div', { class: 'cell-user' }, avatar(m.email, 'sm'), h('span', { class: 'truncate', text: m.email }), Number(m.id) === Number(state.user.id) ? badge('Anda', 'accent', true) : null) },
+    { label: 'Anggota', render: (m) => h('div', { class: 'cell-user' }, avatar(m.email, 'sm', m.avatar_url), h('span', { class: 'truncate', text: m.email }), Number(m.id) === Number(state.user.id) ? badge('Anda', 'accent', true) : null) },
     { label: 'Peran', render: (m) => {
       if (!canManage || Number(m.id) === Number(state.user.id)) return badge(m.role, m.role === 'owner' ? 'accent' : '', true);
       const sel = selectEl([['owner', 'Owner'], ['admin', 'Admin'], ['member', 'Member']], m.role, { class: 'role-select', 'aria-label': 'Peran ' + m.email });
@@ -2725,7 +2780,7 @@ const ADMIN_PAGES = [
   { page: 'api', label: 'API key', icon: 'key', desc: 'Layanan API OpenAI-compatible (/v1): kunci pelanggan, pemakaian, dan pencabutan.' },
   { page: 'skills', label: 'Skill AI', icon: 'wand-magic-sparkles', desc: 'Mode khusus: instruksi sistem, format keluaran, dan kapabilitas (gambar, riset web).' },
   { group: 'Analitik & bisnis' },
-  { page: 'report', label: 'Laporan token', icon: 'chart-column', desc: 'Pemakaian token aktual per pengguna, provider, dan model (UTC).' },
+  { page: 'report', label: 'Laporan token', icon: 'chart-column', desc: 'Pemakaian token aktual per pengguna, provider, dan model (WIB).' },
   { page: 'store', label: 'Toko', icon: 'store', desc: 'Katalog paket token, penjualan bulan ini, dan saldo token tambahan per workspace.' },
   { page: 'announcements', label: 'Pengumuman', icon: 'bullhorn', desc: 'Pesan siaran ke pengguna: banner di aplikasi, pusat notifikasi, dan email opsional. Bisa dijadwalkan dan ditargetkan per paket.' },
   { page: 'tickets', label: 'Tiket bantuan', icon: 'life-ring', desc: 'Pertanyaan & keluhan pelanggan: balas, tutup, dan lacak status.' },
@@ -2816,7 +2871,7 @@ function mountAdmin() {
           onclick: () => { setNav(false); navigate(adminPath(item.page)); },
         }, icon(item.icon), item.label, counts[item.page] !== undefined ? h('span', { class: 'nav-count' + (item.page === 'update' ? ' is-alert' : ''), text: String(counts[item.page]) }) : null)),
       h('div', { class: 'nav-bottom' },
-        h('div', { class: 'user-chip' }, avatar(state.user.email, 'sm'), h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: state.user.role_label || 'Administrator' }))),
+        h('div', { class: 'user-chip' }, selfAvatar('sm'), h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: state.user.role_label || 'Administrator' }))),
         btn('Keluar', { icon: 'right-from-bracket', class: 'ghost block', onClick: logout })));
   }
 
@@ -2898,7 +2953,7 @@ function groupRows(rows, key, labelFn) {
   }
   return [...map.values()].sort((a, b) => b.total_tokens - a.total_tokens);
 }
-const currentMonth = () => new Date().toISOString().slice(0, 7);
+const currentMonth = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7); // bulan WIB
 
 /* ---------- overview */
 async function adminOverview() {
@@ -2924,7 +2979,7 @@ async function adminOverview() {
 
   const byUser = groupRows(rows, 'user_id', (r) => r.email || 'User #' + r.user_id).slice(0, 6);
   const auditRows = (val(audit)?.rows || []).slice(0, 6);
-  const usage = card('Pemakaian token bulan ini', 'Per pengguna · ' + currentMonth() + ' UTC', rows.length ? h('div', { class: 'stack' }, legend(), stackedBars(byUser, 'label')) : emptyState('chart-column', 'Belum ada pemakaian bulan ini', null),
+  const usage = card('Pemakaian token bulan ini', 'Per pengguna · ' + currentMonth() + ' WIB', rows.length ? h('div', { class: 'stack' }, legend(), stackedBars(byUser, 'label')) : emptyState('chart-column', 'Belum ada pemakaian bulan ini', null),
     btn('Laporan lengkap', { class: 'sm ghost', icon: 'arrow-right', onClick: () => navigate('/dashboard/laporan-token') }));
   const activity = card('Aktivitas admin terbaru', 'Dari audit log immutable', auditRows.length ? h('div', { class: 'timeline' }, auditRows.map((r) =>
     h('div', { class: 'tl-item ok' }, h('span', { class: 'tl-dot' }), h('div', { class: 'tl-text' }, h('span', null, h('strong', { text: r.action.replace(/_/g, ' ') }), ' · ', (r.target_type || '-') + (r.target_id ? ' #' + r.target_id : '')),
@@ -3015,9 +3070,20 @@ async function adminUsers(ctx) {
     const list = data.users.filter((u) => (!query || u.email.toLowerCase().includes(query)) &&
       (filter === 'all' || (filter === 'inactive' ? !Number(u.active) : filter === 'staff' ? ['support', 'finance', 'moderator'].includes(u.role) && Number(u.active) : u.role === filter && Number(u.active))));
     holder.replaceChildren(list.length ? table([
-      { label: 'Pengguna', render: (u) => h('div', { class: 'cell-user' }, avatar(u.email, 'sm'), h('span', { class: 'truncate', text: u.email }), Number(u.id) === Number(state.user.id) ? badge('Anda', 'accent', true) : null) },
+      { label: 'Pengguna', render: (u) => h('div', { class: 'cell-user' }, avatar(u.email, 'sm', u.avatar_url),
+        h('div', { class: 'stack xs cell-user-text' }, h('span', { class: 'truncate', text: u.email }), h('small', { class: 'muted truncate', text: u.profile || 'Profil belum lengkap' })),
+        Number(u.id) === Number(state.user.id) ? badge('Anda', 'accent', true) : null,
+        state.user.role === 'admin' ? iconBtn('envelope', 'Ganti email ' + u.email, () => adminEmailDialog(u, (email) => { u.email = email; render(); }), 'sm') : null) },
       { label: 'Peran', render: (u) => u.ctlRole },
-      { label: 'Status', render: (u) => u.ctlActive },
+      { label: 'Status', render: (u) => h('div', { class: 'stack xs' }, u.ctlActive,
+        u.email_verified_at ? null : h('div', { class: 'row nowrap' }, badge(Number(u.verify_required) ? 'Menunggu verifikasi' : 'Email belum verifikasi', 'warning', true),
+          state.user.role === 'admin' ? iconBtn('circle-check', 'Verifikasi manual ' + u.email, async () => {
+            if (!await confirmDialog({ title: 'Verifikasi email manual?', text: 'Tandai ' + u.email + ' sebagai terverifikasi. Akun yang menunggu verifikasi langsung bisa masuk.', confirmLabel: 'Verifikasi' })) return;
+            await api('admin_user_verify', { id: u.id });
+            u.email_verified_at = new Date().toISOString();
+            toast('Email ' + u.email + ' ditandai terverifikasi.', 'success');
+            render();
+          }, 'sm') : null)) },
       { label: 'Batas token/bulan', render: (u) => u.ctlQuota },
       { label: 'Pemakaian bulan ini', render: (u) => {
         const used = usage.get(Number(u.id)) || 0;
@@ -3071,7 +3137,7 @@ async function adminUsers(ctx) {
   renderSeg();
   render();
   return [
-    callout('info', 'circle-info', null, 'Batas berlaku per bulan UTC. Kosong/0 berarti tak terbatas. Batas bersifat lunak — satu permintaan dapat melampaui sisa token.'),
+    callout('info', 'circle-info', null, 'Batas berlaku per bulan kalender WIB. Kosong/0 berarti tak terbatas. Batas bersifat lunak — satu permintaan dapat melampaui sisa token.'),
     h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg, h('div', { class: 'spacer' }), h('span', { class: 'muted small', text: data.users.length + ' akun' })), holder),
   ];
 }
@@ -3101,7 +3167,7 @@ async function adminReport() {
   const provF = selectEl([['', 'Semua provider'], ...data.providers.map((p) => [p.id, p.name])], '');
   const modelF = selectEl([['', 'Semua model'], ...data.models.map((m) => [m.id, m.name])], '');
   const submit = btn('Tampilkan', { icon: 'filter', class: 'primary', type: 'submit' });
-  const form = h('form', { class: 'grid cols-4' }, field('Bulan (UTC)', month), field('Pengguna', userF), field('Provider', provF), field('Model', modelF), h('div', { class: 'form-actions' }, submit));
+  const form = h('form', { class: 'grid cols-4' }, field('Bulan (WIB)', month), field('Pengguna', userF), field('Provider', provF), field('Model', modelF), h('div', { class: 'form-actions' }, submit));
   const output = h('div', { class: 'stack lg' });
   let lastResult = null;
   const exportBtn = btn('Ekspor CSV', { icon: 'file-csv', disabled: true, onClick: () => {
@@ -4937,7 +5003,7 @@ function apiUsageCard(keys, credit) {
     seg([[7, '7 hari'], [30, '30 hari'], [90, '90 hari']], 30, (v) => { state$.days = v; load().catch(reportError); }),
     seg(metricOpts, state$.metric, (v) => { state$.metric = v; load().catch(reportError); }), keySel);
   load().catch(reportError);
-  return card('Pemakaian harian', 'Dari riwayat permintaan API (tanggal UTC). Arahkan kursor ke batang untuk detail.', h('div', { class: 'stack' }, controls, body));
+  return card('Pemakaian harian', 'Dari riwayat permintaan API (tanggal WIB). Arahkan kursor ke batang untuk detail.', h('div', { class: 'stack' }, controls, body));
 }
 
 const LOG_ENDPOINT = { chat: 'chat/completions', completions: 'completions', responses: 'responses', embeddings: 'embeddings', images: 'images', unknown: '—' };
@@ -5040,7 +5106,7 @@ async function adminApiKeys(ctx) {
       kpi('Request API bulan ini', fmtNum(t.requests), fmtNum(t.tokens) + ' token · ' + fmtNum(t.failed) + ' gagal', 'arrow-right-arrow-left'),
       kpi('Pendapatan API bulan ini', fmtMicros(t.revenue_micros), 'harga jual × token', 'sack-dollar'),
       kpi('Top up bulan ini', fmtMicros(t.topup_micros), 'saldo pelanggan ' + fmtMicros(t.balance_micros), 'wallet')),
-    card('Pendapatan per model', 'Bulan berjalan (UTC). Modal dihitung dari harga beli provider yang diisi di halaman Model.', byModel),
+    card('Pendapatan per model', 'Bulan berjalan (WIB). Modal dihitung dari harga beli provider yang diisi di halaman Model.', byModel),
     card('Saldo workspace', 'Sesuaikan untuk bonus, kompensasi, atau refund. Setiap perubahan tercatat di riwayat saldo dan audit.', balances),
     card('Endpoint publik', 'Bagikan ke pelanggan bersama dokumentasi SDK OpenAI.', h('div', { class: 'copy-field' }, h('code', { text: data.base_url }), btn('Salin', { icon: 'copy', class: 'sm', onClick: () => copyText(data.base_url, 'Base URL disalin.') }))),
     apiLogCard(null, credit, true),
@@ -5360,7 +5426,7 @@ function tokenSummary(data) {
     p.limit === null ? h('small', { class: 'muted', text: fmtNum(p.used) + ' token terpakai' }) : (() => {
       const meter = h('div', { class: 'meter' + (p.used >= p.limit ? ' danger' : p.used / p.limit > 0.8 ? ' warn' : '') }, h('i'));
       meter.firstChild.style.width = Math.min(100, p.used / Math.max(1, p.limit) * 100) + '%';
-      return h('div', { class: 'stack xs' }, meter, h('small', { class: 'muted', text: fmtNum(p.used) + ' / ' + fmtNum(p.limit) + ' token · reset tiap awal bulan (UTC)' }));
+      return h('div', { class: 'stack xs' }, meter, h('small', { class: 'muted', text: fmtNum(p.used) + ' / ' + fmtNum(p.limit) + ' token · ' + (p.resets_at ? 'reset ' + fmtDate(p.resets_at) : p.period === 'cycle' ? 'siklus dimulai saat pemakaian pertama' : 'reset tiap awal bulan (WIB)') }));
     })());
   const walletBox = h('div', { class: 'store-stat' },
     h('small', { class: 'muted', text: 'Token tambahan (dari Toko)' }),
@@ -5489,8 +5555,8 @@ function tokenAdjustDialog(w, ctx) {
 }
 
 const VOUCHER_STATE = { active: ['Aktif', 'success'], scheduled: ['Terjadwal', 'info'], ended: ['Berakhir', ''], exhausted: ['Kuota habis', 'warning'], inactive: ['Nonaktif', ''] };
-const toLocalInput = (utc) => { if (!utc) return ''; const d = new Date(utc.replace(' ', 'T') + 'Z'); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
-const fromLocalInput = (v) => (v ? new Date(v).toISOString() : '');
+const toLocalInput = utcToWibInput; // input tanggal memakai WIB
+const fromLocalInput = wibInputToUtc;
 
 function voucherDialog(v, ctx) {
   const val = (x) => (x === null || x === undefined ? '' : String(x));
@@ -5646,7 +5712,7 @@ function dailyChart(days) {
   const axis = h('div', { class: 'daychart-axis' }, [0, Math.floor(days.length / 2), days.length - 1].map((i) => h('span', { text: fmtDate(days[i].date + 'T00:00:00Z', false) })));
   const table = h('details', { class: 'daychart-table' }, h('summary', { text: 'Lihat sebagai tabel' }),
     h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
-      h('thead', null, h('tr', null, h('th', { text: 'Tanggal (UTC)' }), h('th', { text: 'Token' }), team ? h('th', { text: 'Saya' }) : null, h('th', { text: 'Request' }))),
+      h('thead', null, h('tr', null, h('th', { text: 'Tanggal (WIB)' }), h('th', { text: 'Token' }), team ? h('th', { text: 'Saya' }) : null, h('th', { text: 'Request' }))),
       h('tbody', null, days.slice().reverse().filter((d) => d.tokens || d.requests).map((d) => h('tr', null,
         h('td', { text: fmtDate(d.date + 'T00:00:00Z', false) }), h('td', { class: 'num', text: fmtNum(d.tokens) }), team ? h('td', { class: 'num', text: fmtNum(d.mine) }) : null, h('td', { class: 'num', text: fmtNum(d.requests) })))))));
   return h('div', { class: 'stack' },
@@ -5684,7 +5750,7 @@ function dashKpis(d) {
   const left = p.limit === null ? null : p.remaining + w.balance;
   return h('div', { class: 'kpis' },
     kpi('Paket', sub.plan_name, planSub, 'crown', sub.status === 'grace' || sub.status === 'past_due' ? 'amber' : ''),
-    kpi('Token tersisa', left === null ? 'Tanpa batas' : fmtCompact(left), p.limit === null ? fmtNum(p.used) + ' token terpakai bulan ini' : 'Paket ' + fmtCompact(p.used) + ' / ' + fmtCompact(p.limit) + (w.balance ? ' · +' + fmtCompact(w.balance) + ' tambahan' : ''), 'coins', left !== null && left <= 0 ? 'amber' : 'green'),
+    kpi('Token tersisa', left === null ? 'Tanpa batas' : fmtCompact(left), p.limit === null ? fmtNum(p.used) + ' token terpakai bulan ini' : 'Paket ' + fmtCompact(p.used) + ' / ' + fmtCompact(p.limit) + (w.balance ? ' · +' + fmtCompact(w.balance) + ' tambahan' : '') + (p.resets_at ? ' · reset ' + fmtDate(p.resets_at, false) : p.period === 'cycle' ? ' · siklus belum dimulai' : ''), 'coins', left !== null && left <= 0 ? 'amber' : 'green'),
     kpi('Pemakaian saya', fmtCompact(d.me.tokens) + ' token', fmtNum(d.me.messages) + ' pesan · ' + fmtNum(d.me.requests) + ' request bulan ini', 'chart-simple', 'blue'),
     kpi('Token tambahan', fmtCompact(w.balance), w.next_expiry ? fmtCompact(w.next_expiry.tokens) + ' berakhir ' + fmtDate(w.next_expiry.expires_at, false) : 'Dari paket token di Toko', 'wallet'));
 }
@@ -5765,14 +5831,22 @@ async function showDashboardPage() {
           btn('Chat baru', { icon: 'pen-to-square', class: 'primary', onClick: () => navigate('/') }))),
       ...dashNotices(d),
       dashKpis(d),
-      card('Pemakaian token 30 hari', fmtNum(total) + ' token di workspace ini · tanggal UTC', h('div', null, dailyChart(d.daily))),
+      card('Pemakaian token 30 hari', fmtNum(total) + ' token di workspace ini · tanggal WIB', h('div', null, dailyChart(d.daily))),
       h('div', { class: 'grid cols-2' },
-        card('Kuota paket bulan ini', 'Paket ' + d.subscription.plan_name + ' · reset tiap awal bulan (UTC)', h('div', { class: 'stack' }, features.map(usageRow)),
+        card('Kuota paket periode ini', 'Paket ' + d.subscription.plan_name + ' · ' + periodText(d.period), h('div', { class: 'stack' }, features.map(usageRow)),
           btn('Lihat paket', { icon: 'arrow-up-right-dots', class: 'sm ghost', onClick: () => navigate('/?view=workspace') })),
         recentCard(d)),
       h('div', { class: 'grid cols-2' }, invoicesCard(d, reload), apiCard(d)));
   };
   await render();
+}
+
+/** Keterangan periode kuota (WIB): bulan kalender untuk paket berbayar, siklus sejak pemakaian pertama untuk Free. */
+function periodText(period) {
+  if (!period) return 'reset tiap awal bulan (WIB)';
+  if (period.kind === 'cycle' && !period.started) return 'siklus 1 bulan dimulai saat pemakaian pertama';
+  const range = fmtDate(period.start, false) + ' – ' + fmtDate(period.end, false);
+  return (period.kind === 'cycle' ? 'siklus ' : 'bulan ') + range + ' · direset ' + fmtDate(period.end);
 }
 /* ---------------------------------------------------------------- bantuan (tiket), referral, profil penagihan, refund */
 
@@ -6915,8 +6989,8 @@ async function adminAnnouncementsPage() {
           iconBtn('trash-can', 'Hapus', async () => { if (await confirmDialog({ title: 'Hapus pengumuman?', text: a.title, confirmLabel: 'Hapus', danger: true })) render(await api('admin_announcement_delete', { id: a.id })); }, 'sm danger')) },
       ], d.announcements) : emptyState('bullhorn', 'Belum ada pengumuman', 'Pengumuman tampil sebagai banner di aplikasi dan di pusat notifikasi pengguna.'));
   };
-  const toLocal = (v) => { if (!v) return ''; const dt = new Date(String(v).replace(' ', 'T') + 'Z'); const p = (n) => String(n).padStart(2, '0'); return dt.getFullYear() + '-' + p(dt.getMonth() + 1) + '-' + p(dt.getDate()) + 'T' + p(dt.getHours()) + ':' + p(dt.getMinutes()); };
-  const toIso = (v) => v ? new Date(v).toISOString() : '';
+  const toLocal = utcToWibInput; // input tanggal memakai WIB
+  const toIso = wibInputToUtc;
   function editor(a, d) {
     const title = input('text', { maxlength: 160, value: a?.title || '' });
     const body = h('textarea', { rows: 5, maxlength: 4000 });
@@ -6989,6 +7063,174 @@ async function adminEmailTemplatesPage() {
   render(await api('admin_email_templates'));
   return box;
 }
+/* ---------------------------------------------------------------- 1.25: profil wajib, foto profil, ganti email oleh admin */
+
+let regionsPromise = null;
+function loadRegions() {
+  regionsPromise ??= api('region_list').catch((error) => { regionsPromise = null; throw error; });
+  return regionsPromise;
+}
+
+/**
+ * Formulir profil: jenis kelamin, negara, provinsi & kabupaten/kota.
+ * Indonesia memakai daftar resmi (38 provinsi, 514 kab/kota); negara lain diisi bebas.
+ * @returns {Promise<{node: HTMLElement, value: () => object}>}
+ */
+async function profileForm(user = {}) {
+  const regions = await loadRegions();
+  const genderName = 'gender-' + Math.random().toString(36).slice(2, 8);
+  const genderBox = h('div', { class: 'seg gender-seg', role: 'radiogroup', 'aria-label': 'Jenis kelamin' });
+  let gender = user.gender || '';
+  const paintGender = () => genderBox.replaceChildren(...Object.entries(regions.genders).map(([value, label]) => {
+    const b = h('button', { type: 'button', role: 'radio', name: genderName, 'aria-checked': String(gender === value), class: gender === value ? 'is-active' : '' },
+      icon(value === 'male' ? 'mars' : 'venus'), ' ', label);
+    b.addEventListener('click', () => { gender = value; paintGender(); });
+    return b;
+  }));
+  paintGender();
+
+  const country = selectEl([['', 'Pilih negara…'], ...regions.countries], user.country || 'ID', { 'aria-label': 'Negara tinggal', autocomplete: 'country' });
+  const province = selectEl([['', 'Pilih provinsi…'], ...regions.provinces.map((p) => [p.code, p.name])], user.province_code || '', { 'aria-label': 'Provinsi' });
+  const city = selectEl([['', 'Pilih kabupaten/kota…']], '', { 'aria-label': 'Kabupaten/kota', disabled: true });
+  const provinceText = input('text', { maxlength: 100, value: user.country && user.country !== 'ID' ? user.province || '' : '', placeholder: 'mis. Selangor', autocomplete: 'address-level1' });
+  const cityText = input('text', { maxlength: 120, value: user.country && user.country !== 'ID' ? user.city || '' : '', placeholder: 'mis. Shah Alam', autocomplete: 'address-level2' });
+
+  const fillCities = (selected = '') => {
+    const p = regions.provinces.find((x) => x.code === province.value);
+    city.replaceChildren(...[['', p ? 'Pilih kabupaten/kota…' : 'Pilih provinsi dulu'], ...(p ? p.cities : [])].map(([v, l]) => h('option', { value: v, text: l })));
+    city.disabled = !p;
+    city.value = p && p.cities.some(([c]) => c === selected) ? selected : '';
+  };
+  fillCities(user.province_code ? user.city_code || '' : '');
+  province.addEventListener('change', () => fillCities());
+
+  const idFields = h('div', { class: 'grid cols-2 profile-grid' }, field('Provinsi', province), field('Kabupaten/kota', city));
+  const otherFields = h('div', { class: 'grid cols-2 profile-grid' }, field('Provinsi/negara bagian', provinceText), field('Kota/kabupaten', cityText));
+  const sync = () => { const isId = country.value === 'ID'; idFields.hidden = !isId; otherFields.hidden = isId || !country.value; };
+  country.addEventListener('change', sync);
+  sync();
+
+  const node = h('div', { class: 'stack profile-form' },
+    h('div', { class: 'field' }, h('span', { text: 'Jenis kelamin' }), genderBox),
+    field('Negara tempat tinggal', country),
+    idFields, otherFields);
+  return {
+    node,
+    value: () => (country.value === 'ID'
+      ? { gender, country: 'ID', province_code: province.value, city_code: city.value }
+      : { gender, country: country.value, province: provinceText.value, city: cityText.value }),
+  };
+}
+
+/** Layar wajib isi profil setelah mendaftar (email maupun Google). */
+async function showProfileGate() {
+  chatUI = null;
+  adminUI = null;
+  document.title = 'Lengkapi profil · ' + appName();
+  const body = h('div', { class: 'stack' }, skeletonRows(3));
+  appRoot.replaceChildren(h('div', { class: 'gate-page' }, h('div', { class: 'card card-pad gate-card stack' },
+    h('div', { class: 'gate-head' }, h('span', { class: 'logo-mark' }, icon('id-card')),
+      h('div', null, h('h1', { text: 'Lengkapi profil Anda' }), h('p', { class: 'muted', text: 'Satu langkah lagi sebelum memakai ' + appName() + '. Data ini wajib dan bisa diubah kapan saja di Pengaturan akun.' }))),
+    body)));
+  let form;
+  try {
+    form = await profileForm(state.user);
+  } catch (error) {
+    body.replaceChildren(callout('danger', 'circle-exclamation', 'Gagal memuat data wilayah', error.message), btn('Coba lagi', { icon: 'rotate-right', onClick: showProfileGate }));
+    return;
+  }
+  const photo = avatarEditor({ compact: true });
+  const save = btn('Simpan & lanjutkan', { icon: 'arrow-right', class: 'primary block', onClick: async () => {
+    const r = await api('profile_update', form.value());
+    state.user = { ...state.user, ...r.user };
+    toast('Profil tersimpan. Selamat datang!', 'success');
+    await renderRoute();
+  } });
+  body.replaceChildren(photo, form.node, save,
+    h('div', { class: 'row between gate-foot' }, h('small', { class: 'muted', text: 'Masuk sebagai ' + state.user.email }), btn('Keluar', { icon: 'right-from-bracket', class: 'ghost sm', onClick: logout })));
+}
+
+/** Pengunggah foto profil (dipakai di layar wajib & Pengaturan akun). */
+function avatarEditor({ compact = false } = {}) {
+  const wrap = h('div', { class: 'avatar-editor' + (compact ? ' compact' : '') });
+  const file = input('file', { accept: 'image/jpeg,image/png,image/webp', hidden: true, 'aria-label': 'Pilih foto profil' });
+  const paint = () => {
+    const has = Boolean(state.user.avatar_url);
+    wrap.replaceChildren(file, avatar(state.user.email, 'xl', state.user.avatar_url),
+      h('div', { class: 'stack xs' },
+        compact ? h('strong', { text: 'Foto profil (opsional)' }) : null,
+        h('small', { class: 'muted', text: 'JPG, PNG, atau WebP, maks. 5 MB. Dipotong persegi otomatis.' }),
+        h('div', { class: 'row wrap' },
+          btn(has ? 'Ganti foto' : 'Unggah foto', { icon: 'camera', class: 'sm', onClick: () => file.click() }),
+          has ? btn('Hapus', { icon: 'trash-can', class: 'sm danger-ghost', onClick: async () => {
+            const r = await api('avatar_delete');
+            state.user = { ...state.user, ...r.user };
+            paint();
+            refreshUserAvatars();
+          } }) : null)));
+  };
+  file.addEventListener('change', async () => {
+    const f = file.files[0];
+    file.value = '';
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) return toast('Ukuran foto maksimal 5 MB.', 'error');
+    const data = new FormData();
+    data.append('avatar', f, f.name);
+    try {
+      wrap.classList.add('is-busy');
+      const response = await fetch('?action=avatar_upload', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': state.csrf }, body: data });
+      const r = await parseApiResponse(response);
+      state.user = { ...state.user, ...r.user };
+      toast('Foto profil diperbarui.', 'success');
+      paint();
+      refreshUserAvatars();
+    } catch (error) { reportError(error); } finally { wrap.classList.remove('is-busy'); }
+  });
+  paint();
+  return wrap;
+}
+
+/** Perbarui avatar milik sendiri yang sedang tampil (sidebar chat, nav admin). */
+function refreshUserAvatars() {
+  document.querySelectorAll('[data-self-avatar]').forEach((el) => {
+    const size = ['sm', 'lg', 'xl'].find((s) => el.classList.contains(s)) || '';
+    const fresh = avatar(state.user.email, size, state.user.avatar_url);
+    fresh.dataset.selfAvatar = '1';
+    el.replaceWith(fresh);
+  });
+}
+function selfAvatar(size = '') {
+  const node = avatar(state.user.email, size, state.user.avatar_url);
+  node.dataset.selfAvatar = '1';
+  return node;
+}
+
+/** Kartu "Data diri" di Pengaturan akun → Profil. */
+async function profileDetailsCard() {
+  const form = await profileForm(state.user);
+  return card('Data diri', 'Wajib diisi. Dipakai untuk statistik layanan dan tidak ditampilkan ke pengguna lain.', h('div', { class: 'stack' },
+    form.node,
+    h('div', null, btn('Simpan data diri', { icon: 'floppy-disk', class: 'primary', onClick: async () => {
+      const r = await api('profile_update', form.value());
+      state.user = { ...state.user, ...r.user };
+      toast('Data diri disimpan.', 'success');
+    } }))));
+}
+
+/** Admin: ganti email pengguna (pengguna sendiri tidak dapat mengganti email). */
+function adminEmailDialog(u, onDone) {
+  const email = input('email', { value: u.email, maxlength: 190, autocomplete: 'off' });
+  const pw = passwordInput({ autocomplete: 'current-password', placeholder: 'Kata sandi admin Anda' });
+  openModal({
+    title: 'Ganti email pengguna', icon: 'envelope', desc: 'Email lama: ' + u.email,
+    body: [field('Email baru', email, 'Status verifikasi email diulang. Pemberitahuan dikirim ke email lama dan baru (bila email aktif).'), field('Konfirmasi kata sandi Anda', pw)],
+    actions: [{ label: 'Batal', class: 'ghost' }, { label: 'Ganti email', icon: 'floppy-disk', class: 'primary', submit: true, onClick: async () => {
+      const r = await api('admin_user_email', { id: u.id, email: email.value, password: pw.input.value });
+      toast('Email diganti menjadi ' + r.email + '.', 'success');
+      onDone?.(r.email);
+    } }],
+  });
+}
 /* ---------------------------------------------------------------- boot & router */
 
 function bootScreen() {
@@ -7007,6 +7249,7 @@ async function renderRoute() {
   const path = normalizedPath();
   if (!state.user) return showAuth(path === AUTH_PATHS.register ? 'register' : 'login');
   if (isAuthPath(path)) history.replaceState(null, '', '/');
+  if (state.user.profile_required) return showProfileGate();
   if (adminPage) {
     if (!state.user.staff) return navigate('/', true);
     chatUI = null;

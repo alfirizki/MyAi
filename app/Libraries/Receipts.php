@@ -78,9 +78,9 @@ final class Receipts
         }
         $title = $d['tax'] ? 'FAKTUR / KWITANSI' : 'KWITANSI';
         $stamp = $d['refund'] ? '<span class="paid refund">REFUND</span>' : '<span class="paid">LUNAS</span>';
-        $refundNote = $d['refund'] ? '<p class="refund-note">Invoice ini telah direfund sebesar ' . $rp($d['refund']['amount']) . ' pada ' . $e(gmdate('d-m-Y H:i', strtotime($d['refund']['at'] . ' UTC'))) . ' UTC'
+        $refundNote = $d['refund'] ? '<p class="refund-note">Invoice ini telah direfund sebesar ' . $rp($d['refund']['amount']) . ' pada ' . $e(Period::wib($d['refund']['at']))
             . ($d['refund']['note'] !== '' ? ' — ' . $e($d['refund']['note']) : '') . '.</p>' : '';
-        $paid = gmdate('d-m-Y H:i', strtotime($d['paid_at'] . ' UTC')) . ' UTC';
+        $paid = Period::wib($d['paid_at']);
         $css = 'body{font-family:"DejaVu Sans",sans-serif;font-size:10pt;color:#1f2433;margin:30px 34px}'
             . '.top{width:100%;border-bottom:2px solid #5b4ff5;padding-bottom:10px;margin-bottom:18px}.top td{vertical-align:top}'
             . '.issuer{font-size:15pt;font-weight:bold;color:#2a1f9e}.addr{color:#5a6180;font-size:8.5pt;white-space:pre-line}'
@@ -101,7 +101,7 @@ final class Receipts
             . $buyerRows . '</table>'
             . '<table class="items"><tr><th>Keterangan</th><th class="num">Jumlah</th></tr>' . $rows
             . '<tr class="total"><td>Total dibayar</td><td class="num">' . $rp($d['total']) . '</td></tr></table>' . $refundNote
-            . '<p class="foot">Kwitansi ini dibuat otomatis oleh sistem dan sah tanpa tanda tangan. Dibuat ' . gmdate('d-m-Y H:i') . ' UTC.</p>'
+            . '<p class="foot">Kwitansi ini dibuat otomatis oleh sistem dan sah tanpa tanda tangan. Dibuat ' . Period::wib(Util::now()) . '.</p>'
             . '</body></html>';
         $options = new Options();
         $options->set('isRemoteEnabled', false);

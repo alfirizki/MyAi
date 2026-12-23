@@ -126,6 +126,10 @@ def new_user(tag):
     email = f'flow-{tag}-{RUN}@contoh.test'
     pw = 'Alur-Uji-2026!' + RUN
     code, j = c.call('register', {'email': email, 'password': pw})
+    if j.get('verification_required'):
+        # 1.25: daftar manual wajib verifikasi email (SMTP tiruan aktif) sebelum bisa masuk.
+        token = wait_mail(email, 'verify')
+        anon().call('email_verify', {'token': token or ''})
     code2, _ = c.login(email, pw)
     return c, email, pw, code in (200, 201) and code2 == 200
 
@@ -165,16 +169,31 @@ def run(A):
     check(code == 200 and any(('penerima-' + RUN) in r for m in MAILS for r in m['to']), 'admin: kirim email uji lewat SMTP', j)
 
     # ------------------------------------------------------------------ verifikasi email & reset sandi
-    U, email, pw, ok = new_user('akun')
-    check(ok, 'daftar & masuk pengguna uji', email)
+    # 1.25: daftar manual → email verifikasi, akun belum bisa masuk sampai tautan dibuka.
+    U = anon()
+    email = f'flow-akun-{RUN}@contoh.test'
+    pw = 'Alur-Uji-2026!' + RUN
     MAILS.clear()
-    code, j = U.call('email_verify_request')
+    code, j = U.call('register', {'email': email, 'password': pw})
+    check(code == 200 and j.get('verification_required'), 'daftar manual → wajib verifikasi email', j)
+    code, j = U.call('session', get=True)
+    check(not j.get('user'), 'belum masuk sebelum verifikasi', j.get('user'))
+    token1 = wait_mail(email, 'verify')
+    code, j = U.call('login', {'email': email, 'password': pw})
+    check(code == 403 and j.get('code') == 'email_unverified', 'masuk ditolak sebelum verifikasi', (code, j))
+    code, j = anon().call('email_verify_resend', {'email': email})
+    code2, j2 = anon().call('email_verify_resend', {'email': 'tidak-ada-' + email})
     token = wait_mail(email, 'verify')
-    check(code == 200 and token, 'kirim tautan verifikasi email', j)
+    check(code == 200 and token and j.get('message') == j2.get('message'), 'kirim ulang tautan (jawaban sama untuk email tak dikenal)', j)
+    code, j = anon().call('email_verify', {'token': token1 or ''})
+    check(code in (404, 410, 422), 'tautan lama batal setelah kirim ulang', (code, j))
+    check(bool(token1), 'kirim tautan verifikasi email', email)
     code, j = anon().call('email_verify', {'token': token or ''})
     check(code == 200, 'verifikasi email dengan token', j)
     code, j = anon().call('email_verify', {'token': token or ''})
     check(code in (404, 410, 422), 'token verifikasi tidak bisa dipakai ulang', (code, j))
+    code, _ = U.login(email, pw)
+    check(code == 200, 'daftar & masuk pengguna uji', email)
     code, j = U.call('session', get=True)
     check((j.get('user') or {}).get('email_verified') in (True, 1) or (j.get('user') or {}).get('email_verified_at'), 'status email terverifikasi', j.get('user'))
 
@@ -511,7 +530,7 @@ def run(A):
     check(code in (200, 409), 'hapus akun (atau ditolak bila masih owner tim berisi anggota)', (code, j))
     if code == 200:
         code, _ = Client().login(email, pw4)
-        check(code == 401, 'akun terhapus tidak bisa masuk', code)
+        check(code in (401, 429), 'akun terhapus tidak bisa masuk', code)  # 429: batas login per email (10/menit) ikut menolak
     code, j = X.call('logout')
     check(code == 200, 'keluar', j)
     code, j = X.call('session', get=True)

@@ -5,7 +5,7 @@ namespace App\Libraries;
 use Config\ChatAI;
 
 /**
- * Kuota token bulanan (UTC).
+ * Kuota token bulanan (bulan kalender WIB; kuota paket workspace mengikuti Period::workspace).
  * Reservasi memakai transaksi InnoDB + SELECT ... FOR UPDATE pada baris user
  * sehingga dua request paralel dari user yang sama tidak lolos bersamaan.
  * Kunci token_inflight punya expires_at; kunci kedaluwarsa (stale) direkonsiliasi
@@ -24,9 +24,10 @@ final class Quota
         return ['requests' => (int) $row['requests'], 'used' => (int) $row['used'], 'unavailable' => (int) $row['unavailable'], 'pending' => (int) $row['pending']];
     }
 
+    /** Pemakaian token paket workspace pada periode kuota berjalan (bulan WIB, atau siklus Free sejak pemakaian pertama). */
     public static function workspaceUsedThisMonth(int $workspaceId): int
     {
-        [, $start, $end] = Util::monthRange();
+        [, $start, $end] = Period::workspace($workspaceId);
 
         $q = db_connect()->table('token_usage')->selectSum('total_tokens', 't')
             ->where('workspace_id', $workspaceId)->where('status', 'available')
@@ -50,8 +51,8 @@ final class Quota
         $limit = (int) ($user['monthly_token_limit'] ?? 0);
         $inflight = db_connect()->table('token_inflight')->where('user_id', $user['id'])->countAllResults() > 0;
         $full = [
-            'month'                => gmdate('Y-m'),
-            'timezone'             => 'UTC',
+            'month'                => Util::localMonth(),
+            'timezone'             => 'Asia/Jakarta (WIB)',
             'monthly_token_limit'  => $limit ?: null,
             'used_tokens'          => $usage['used'],
             'requests'             => $usage['requests'],
@@ -99,6 +100,7 @@ final class Quota
             if (! TokenWallet::canUse($workspaceId)) {
                 throw new ApiException(TokenWallet::exhaustedMessage(), 402, ['code' => 'plan_tokens_exhausted', 'store' => true]);
             }
+            Period::touch($workspaceId); // siklus kuota Free dimulai pada pemakaian pertama
             $db->table('token_usage')->insert([
                 'user_id' => $user['id'], 'workspace_id' => $workspaceId, 'provider_id' => $providerId, 'model_id' => $modelId,
                 'conversation_id' => $conversationId, 'status' => 'pending', 'reserved_tokens' => $estimate, 'created_at' => Util::now(),

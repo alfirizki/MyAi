@@ -149,7 +149,7 @@ class StoreApi extends BaseApi
         }
         $awaiting = $this->db->table('invoices')->where(['gateway' => 'manual', 'status' => 'open'])->where('proof_uploaded_at IS NOT NULL')->countAllResults();
 
-        return ['month' => gmdate('Y-m'), 'sales' => $byKind, 'packs' => $packs, 'wallets' => $wallets, 'recent' => $recent, 'awaiting_review' => $awaiting, 'vouchers' => Vouchers::all()];
+        return ['month' => Util::localMonth(), 'sales' => $byKind, 'packs' => $packs, 'wallets' => $wallets, 'recent' => $recent, 'awaiting_review' => $awaiting, 'vouchers' => Vouchers::all()];
     }
 
     public function packSave(): array

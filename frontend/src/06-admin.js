@@ -12,7 +12,7 @@ const ADMIN_PAGES = [
   { page: 'api', label: 'API key', icon: 'key', desc: 'Layanan API OpenAI-compatible (/v1): kunci pelanggan, pemakaian, dan pencabutan.' },
   { page: 'skills', label: 'Skill AI', icon: 'wand-magic-sparkles', desc: 'Mode khusus: instruksi sistem, format keluaran, dan kapabilitas (gambar, riset web).' },
   { group: 'Analitik & bisnis' },
-  { page: 'report', label: 'Laporan token', icon: 'chart-column', desc: 'Pemakaian token aktual per pengguna, provider, dan model (UTC).' },
+  { page: 'report', label: 'Laporan token', icon: 'chart-column', desc: 'Pemakaian token aktual per pengguna, provider, dan model (WIB).' },
   { page: 'store', label: 'Toko', icon: 'store', desc: 'Katalog paket token, penjualan bulan ini, dan saldo token tambahan per workspace.' },
   { page: 'announcements', label: 'Pengumuman', icon: 'bullhorn', desc: 'Pesan siaran ke pengguna: banner di aplikasi, pusat notifikasi, dan email opsional. Bisa dijadwalkan dan ditargetkan per paket.' },
   { page: 'tickets', label: 'Tiket bantuan', icon: 'life-ring', desc: 'Pertanyaan & keluhan pelanggan: balas, tutup, dan lacak status.' },
@@ -103,7 +103,7 @@ function mountAdmin() {
           onclick: () => { setNav(false); navigate(adminPath(item.page)); },
         }, icon(item.icon), item.label, counts[item.page] !== undefined ? h('span', { class: 'nav-count' + (item.page === 'update' ? ' is-alert' : ''), text: String(counts[item.page]) }) : null)),
       h('div', { class: 'nav-bottom' },
-        h('div', { class: 'user-chip' }, avatar(state.user.email, 'sm'), h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: state.user.role_label || 'Administrator' }))),
+        h('div', { class: 'user-chip' }, selfAvatar('sm'), h('span', { class: 'uc-text' }, h('strong', { text: state.user.email }), h('small', { text: state.user.role_label || 'Administrator' }))),
         btn('Keluar', { icon: 'right-from-bracket', class: 'ghost block', onClick: logout })));
   }
 
@@ -185,7 +185,7 @@ function groupRows(rows, key, labelFn) {
   }
   return [...map.values()].sort((a, b) => b.total_tokens - a.total_tokens);
 }
-const currentMonth = () => new Date().toISOString().slice(0, 7);
+const currentMonth = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7); // bulan WIB
 
 /* ---------- overview */
 async function adminOverview() {
@@ -211,7 +211,7 @@ async function adminOverview() {
 
   const byUser = groupRows(rows, 'user_id', (r) => r.email || 'User #' + r.user_id).slice(0, 6);
   const auditRows = (val(audit)?.rows || []).slice(0, 6);
-  const usage = card('Pemakaian token bulan ini', 'Per pengguna · ' + currentMonth() + ' UTC', rows.length ? h('div', { class: 'stack' }, legend(), stackedBars(byUser, 'label')) : emptyState('chart-column', 'Belum ada pemakaian bulan ini', null),
+  const usage = card('Pemakaian token bulan ini', 'Per pengguna · ' + currentMonth() + ' WIB', rows.length ? h('div', { class: 'stack' }, legend(), stackedBars(byUser, 'label')) : emptyState('chart-column', 'Belum ada pemakaian bulan ini', null),
     btn('Laporan lengkap', { class: 'sm ghost', icon: 'arrow-right', onClick: () => navigate('/dashboard/laporan-token') }));
   const activity = card('Aktivitas admin terbaru', 'Dari audit log immutable', auditRows.length ? h('div', { class: 'timeline' }, auditRows.map((r) =>
     h('div', { class: 'tl-item ok' }, h('span', { class: 'tl-dot' }), h('div', { class: 'tl-text' }, h('span', null, h('strong', { text: r.action.replace(/_/g, ' ') }), ' · ', (r.target_type || '-') + (r.target_id ? ' #' + r.target_id : '')),
@@ -302,9 +302,20 @@ async function adminUsers(ctx) {
     const list = data.users.filter((u) => (!query || u.email.toLowerCase().includes(query)) &&
       (filter === 'all' || (filter === 'inactive' ? !Number(u.active) : filter === 'staff' ? ['support', 'finance', 'moderator'].includes(u.role) && Number(u.active) : u.role === filter && Number(u.active))));
     holder.replaceChildren(list.length ? table([
-      { label: 'Pengguna', render: (u) => h('div', { class: 'cell-user' }, avatar(u.email, 'sm'), h('span', { class: 'truncate', text: u.email }), Number(u.id) === Number(state.user.id) ? badge('Anda', 'accent', true) : null) },
+      { label: 'Pengguna', render: (u) => h('div', { class: 'cell-user' }, avatar(u.email, 'sm', u.avatar_url),
+        h('div', { class: 'stack xs cell-user-text' }, h('span', { class: 'truncate', text: u.email }), h('small', { class: 'muted truncate', text: u.profile || 'Profil belum lengkap' })),
+        Number(u.id) === Number(state.user.id) ? badge('Anda', 'accent', true) : null,
+        state.user.role === 'admin' ? iconBtn('envelope', 'Ganti email ' + u.email, () => adminEmailDialog(u, (email) => { u.email = email; render(); }), 'sm') : null) },
       { label: 'Peran', render: (u) => u.ctlRole },
-      { label: 'Status', render: (u) => u.ctlActive },
+      { label: 'Status', render: (u) => h('div', { class: 'stack xs' }, u.ctlActive,
+        u.email_verified_at ? null : h('div', { class: 'row nowrap' }, badge(Number(u.verify_required) ? 'Menunggu verifikasi' : 'Email belum verifikasi', 'warning', true),
+          state.user.role === 'admin' ? iconBtn('circle-check', 'Verifikasi manual ' + u.email, async () => {
+            if (!await confirmDialog({ title: 'Verifikasi email manual?', text: 'Tandai ' + u.email + ' sebagai terverifikasi. Akun yang menunggu verifikasi langsung bisa masuk.', confirmLabel: 'Verifikasi' })) return;
+            await api('admin_user_verify', { id: u.id });
+            u.email_verified_at = new Date().toISOString();
+            toast('Email ' + u.email + ' ditandai terverifikasi.', 'success');
+            render();
+          }, 'sm') : null)) },
       { label: 'Batas token/bulan', render: (u) => u.ctlQuota },
       { label: 'Pemakaian bulan ini', render: (u) => {
         const used = usage.get(Number(u.id)) || 0;
@@ -358,7 +369,7 @@ async function adminUsers(ctx) {
   renderSeg();
   render();
   return [
-    callout('info', 'circle-info', null, 'Batas berlaku per bulan UTC. Kosong/0 berarti tak terbatas. Batas bersifat lunak — satu permintaan dapat melampaui sisa token.'),
+    callout('info', 'circle-info', null, 'Batas berlaku per bulan kalender WIB. Kosong/0 berarti tak terbatas. Batas bersifat lunak — satu permintaan dapat melampaui sisa token.'),
     h('section', { class: 'card card-pad stack' }, h('div', { class: 'toolbar' }, h('div', { class: 'input-wrap' }, icon('magnifying-glass'), search), seg, h('div', { class: 'spacer' }), h('span', { class: 'muted small', text: data.users.length + ' akun' })), holder),
   ];
 }
@@ -388,7 +399,7 @@ async function adminReport() {
   const provF = selectEl([['', 'Semua provider'], ...data.providers.map((p) => [p.id, p.name])], '');
   const modelF = selectEl([['', 'Semua model'], ...data.models.map((m) => [m.id, m.name])], '');
   const submit = btn('Tampilkan', { icon: 'filter', class: 'primary', type: 'submit' });
-  const form = h('form', { class: 'grid cols-4' }, field('Bulan (UTC)', month), field('Pengguna', userF), field('Provider', provF), field('Model', modelF), h('div', { class: 'form-actions' }, submit));
+  const form = h('form', { class: 'grid cols-4' }, field('Bulan (WIB)', month), field('Pengguna', userF), field('Provider', provF), field('Model', modelF), h('div', { class: 'form-actions' }, submit));
   const output = h('div', { class: 'stack lg' });
   let lastResult = null;
   const exportBtn = btn('Ekspor CSV', { icon: 'file-csv', disabled: true, onClick: () => {

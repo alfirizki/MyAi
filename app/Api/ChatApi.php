@@ -494,7 +494,7 @@ class ChatApi extends BaseApi
             $format = '';
         }
         if ($format !== '') {
-            [, $start, $end] = Util::monthRange();
+            [, $start, $end] = \App\Libraries\Period::workspace($wsId);
             $docsUsed = $this->db->table('generated_documents d')->join('workspace_members w', 'w.user_id = d.user_id AND w.workspace_id = ' . $wsId)
                 ->where('d.created_at >=', $start)->where('d.created_at <', $end)->countAllResults();
             Entitlements::assert($wsId, 'generated_documents', $docsUsed, 1, 'Pembuatan dokumen');
@@ -517,7 +517,7 @@ class ChatApi extends BaseApi
         }
 
         // Susun prompt.
-        $system = 'Anda adalah asisten AI yang membantu dalam Bahasa Indonesia kecuali pengguna memakai bahasa lain. Jawab akurat, ringkas, dan gunakan Markdown bila membantu. Tanggal hari ini (UTC): ' . gmdate('Y-m-d') . '.';
+        $system = 'Anda adalah asisten AI yang membantu dalam Bahasa Indonesia kecuali pengguna memakai bahasa lain. Jawab akurat, ringkas, dan gunakan Markdown bila membantu. Tanggal & jam sekarang: ' . \App\Libraries\Period::wib(\App\Libraries\Util::now()) . ' (zona waktu WIB/GMT+7).';
         if (Settings::get('ai.memory_enabled')) {
             if (! $reuse && ($fact = \App\Libraries\Memory::extractRemember($text)) !== null && (int) ($user['memory_enabled'] ?? 1) === 1) {
                 \App\Libraries\Memory::add((int) $user['id'], $fact, 'chat');

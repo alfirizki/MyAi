@@ -193,6 +193,6 @@ final class Vouchers
 
     private static function fmtDate(string $utc): string
     {
-        return gmdate('d-m-Y H:i', strtotime($utc . ' UTC')) . ' UTC';
+        return Period::wib($utc);
     }
 }

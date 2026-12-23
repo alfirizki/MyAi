@@ -20,6 +20,7 @@ final class Settings
         'app.name'                    => ['Nama aplikasi', 'text', ''],
         'app.tagline'                 => ['Slogan (judul landing page & meta deskripsi)', 'text', ''],
         'app.registration_open'       => ['Registrasi publik dibuka', 'bool', true],
+        'auth.require_email_verification' => ['Wajib verifikasi email sebelum login untuk pendaftaran manual (Google otomatis terverifikasi; aktif hanya bila layanan email sudah dikonfigurasi)', 'bool', true],
         'app.support_email'           => ['Email kontak (ditampilkan di landing page)', 'text', ''],
         'auth.google_client_id'       => ['Google OAuth Client ID', 'text', ''],
         'auth.google_client_secret'   => ['Google OAuth Client Secret', 'secret', ''],

@@ -447,8 +447,8 @@ async function adminAnnouncementsPage() {
           iconBtn('trash-can', 'Hapus', async () => { if (await confirmDialog({ title: 'Hapus pengumuman?', text: a.title, confirmLabel: 'Hapus', danger: true })) render(await api('admin_announcement_delete', { id: a.id })); }, 'sm danger')) },
       ], d.announcements) : emptyState('bullhorn', 'Belum ada pengumuman', 'Pengumuman tampil sebagai banner di aplikasi dan di pusat notifikasi pengguna.'));
   };
-  const toLocal = (v) => { if (!v) return ''; const dt = new Date(String(v).replace(' ', 'T') + 'Z'); const p = (n) => String(n).padStart(2, '0'); return dt.getFullYear() + '-' + p(dt.getMonth() + 1) + '-' + p(dt.getDate()) + 'T' + p(dt.getHours()) + ':' + p(dt.getMinutes()); };
-  const toIso = (v) => v ? new Date(v).toISOString() : '';
+  const toLocal = utcToWibInput; // input tanggal memakai WIB
+  const toIso = wibInputToUtc;
   function editor(a, d) {
     const title = input('text', { maxlength: 160, value: a?.title || '' });
     const body = h('textarea', { rows: 5, maxlength: 4000 });
