@@ -70,9 +70,16 @@ final class SelfTest
             imagefill($img, 0, 0, imagecolorallocate($img, 255, 255, 255));
             imagettftext($img, 44, 0, 30, 100, imagecolorallocate($img, 0, 0, 0), $font, 'VERIFIKASI 2026');
             imagepng($img, $tmp . '/ocr.png');
+            $t0 = microtime(true);
             [$text, $ocr] = AttachmentService::extract($tmp . '/ocr.png', 'png', true);
+            $secs = microtime(true) - $t0;
+            $speed = sprintf(' · %.1f dtk, %d inti CPU', $secs, AttachmentService::cpuCount());
+            if (! str_contains(strtoupper($text), 'VERIFIKASI')) {
+                return ['fail', 'Hasil OCR: "' . trim($text) . '"' . $speed];
+            }
 
-            return str_contains(strtoupper($text), 'VERIFIKASI') ? 'Terbaca: "' . trim($text) . '"' : ['fail', 'Hasil OCR: "' . trim($text) . '"'];
+            // Gambar uji ini kecil; bila sudah >3 dtk, OCR foto/scan halaman penuh bisa puluhan detik per halaman.
+            return $secs > 3 ? ['warn', 'Terbaca, tetapi lambat' . $speed . ': upload gambar/PDF scan akan terasa lama'] : 'Terbaca: "' . trim($text) . '"' . $speed;
         });
         $self->check('pdf_text', 'Ekstraksi teks PDF', static function () use ($tmp) {
             $doc = DocumentService::generate('pdf', "# Uji\n\nKalimat verifikasi ekstraksi PDF.", 'Uji');

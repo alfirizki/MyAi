@@ -129,6 +129,19 @@ Buka http://localhost:8080, lalu masuk sebagai admin. Tambahkan provider di **Da
 
 ---
 
+### Server kecil / Termux (Android)
+
+`php spark serve` bawaan hanya melayani **satu permintaan dalam satu waktu**. Selama ada upload yang sedang di-OCR atau jawaban AI yang sedang mengalir, permintaan lain ikut menunggu dan aplikasi terasa "macet". Jalankan beberapa worker:
+
+```bash
+cd ~/myai && PHP_CLI_SERVER_WORKERS=4 php spark serve --host 127.0.0.1 --port 8080
+```
+
+Catatan untuk HP:
+- Upload gambar dan **PDF hasil scan** memakai OCR (tesseract), yang di prosesor HP bisa makan 5–20 detik per halaman. Halaman PDF di-OCR paralel sesuai jumlah inti CPU. PDF yang berisi teks asli, Word, Excel, dan PowerPoint tidak di-OCR dan jauh lebih cepat.
+- `php spark chatai:verify` menampilkan lama OCR dan jumlah inti CPU, sehingga kecepatan perangkat bisa dicek.
+- Batas memori proses berat diatur dengan `chatai.heavyMemoryLimit` di `.env` (bawaan 512M).
+
 ## Deploy ke produksi
 
 1. Upload proyek ke mis. `/var/www/chatai`. **Document root harus `public/`**, jangan root proyek.

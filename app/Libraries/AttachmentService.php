@@ -265,16 +265,71 @@ final class AttachmentService
         return [$text, false];
     }
 
-    private static function run(array $cmd, int $timeout = 60): ?string
+    /** Lingkungan proses anak (Termux: pustaka sistem dari prefix Termux). @return array<string,string>|null */
+    private static function childEnv(array $extra = []): ?array
     {
-        $timeoutBin = self::binary('timeout');
-        $wrapped = $timeoutBin ? [$timeoutBin, (string) $timeout] : [];
         $env = null;
         if (is_dir('/data/data/com.termux/files/usr/lib')) {
             $env = getenv();
             unset($env['LD_PRELOAD']);
             $env['LD_LIBRARY_PATH'] = '/data/data/com.termux/files/usr/lib';
         }
+
+        return $extra ? array_merge($env ?? getenv(), $extra) : $env;
+    }
+
+    /** Jumlah inti CPU (untuk OCR paralel). */
+    public static function cpuCount(): int
+    {
+        static $n = null;
+        if ($n === null) {
+            $info = @file_get_contents('/proc/cpuinfo');
+            $n = $info ? preg_match_all('/^processor\s*:/m', $info) : 0;
+            if ($n < 1 && ($bin = self::binary('nproc'))) {
+                $n = (int) trim((string) self::run([$bin], 5));
+            }
+            $n = max(1, $n);
+        }
+
+        return $n;
+    }
+
+    /**
+     * Jalankan beberapa perintah sekaligus (maks. $parallel bersamaan). Keluaran tiap perintah ditulis ke file oleh
+     * perintah itu sendiri; fungsi ini hanya menunggu. Proses melewati $timeout detik dihentikan.
+     */
+    private static function runParallel(array $cmds, int $parallel, int $timeout, array $extraEnv = []): void
+    {
+        $env = self::childEnv($extraEnv);
+        $queue = $cmds;
+        $running = [];
+        while ($queue || $running) {
+            while ($queue && count($running) < $parallel) {
+                $proc = proc_open(array_shift($queue), [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, null, $env);
+                if (is_resource($proc)) {
+                    $running[] = [$proc, microtime(true)];
+                }
+            }
+            usleep(50_000);
+            foreach ($running as $k => [$proc, $started]) {
+                $st = proc_get_status($proc);
+                if (! $st['running']) {
+                    proc_close($proc);
+                    unset($running[$k]);
+                } elseif (microtime(true) - $started > $timeout) {
+                    proc_terminate($proc, 9);
+                    proc_close($proc);
+                    unset($running[$k]);
+                }
+            }
+        }
+    }
+
+    private static function run(array $cmd, int $timeout = 60): ?string
+    {
+        $timeoutBin = self::binary('timeout');
+        $wrapped = $timeoutBin ? [$timeoutBin, (string) $timeout] : [];
+        $env = self::childEnv();
         $proc = proc_open(array_merge($wrapped, $cmd), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
         if (! is_resource($proc)) {
             return null;
@@ -326,10 +381,14 @@ final class AttachmentService
             self::run([$pdftoppm, '-r', '200', '-gray', '-png', '-l', (string) config(ChatAI::class)->ocrMaxPages, $path, $dir . '/p'], 120);
             $pages = glob($dir . '/p*.png') ?: [];
             sort($pages, SORT_NATURAL);
+            // Halaman di-OCR paralel (1 thread per proses agar tidak berebut CPU): jauh lebih cepat di HP 8 inti.
+            $parallel = max(1, min(count($pages), 4, self::cpuCount() - 1));
+            $cmds = array_map(static fn ($page) => [$tesseract, $page, $page, '-l', config(ChatAI::class)->ocrLanguages], $pages);
+            self::runParallel($cmds, $parallel, 120, ['OMP_THREAD_LIMIT' => '1']);
             $text = [];
             foreach ($pages as $i => $page) {
-                $out = self::run([$tesseract, $page, '-', '-l', config(ChatAI::class)->ocrLanguages], 90);
-                if ($out !== null && trim($out) !== '') {
+                $out = @file_get_contents($page . '.txt');
+                if ($out !== false && trim($out) !== '') {
                     $text[] = '--- Halaman ' . ($i + 1) . " ---\n" . trim($out);
                 }
             }

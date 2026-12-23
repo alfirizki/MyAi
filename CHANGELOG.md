@@ -4,6 +4,14 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.25.5] - 2026-12-30
+
+**Upload gambar/PDF scan lebih cepat.**
+
+- OCR PDF hasil scan memproses beberapa halaman sekaligus sesuai jumlah inti CPU (1 thread per proses tesseract). PDF scan 3 halaman: 10,1 → 5,7 detik di server uji 4 inti; di HP 8 inti selisihnya lebih besar.
+- `chatai:verify` menampilkan lama OCR dan jumlah inti CPU, dan memberi peringatan bila OCR lambat.
+- README: panduan server kecil/Termux. Jalankan `PHP_CLI_SERVER_WORKERS=4 php spark serve` agar upload atau chat yang sedang diproses tidak membuat seluruh aplikasi menunggu.
+
 ## [1.25.4] - 2026-12-30
 
 **Upload "Respons server bukan JSON (HTTP 500)".**
