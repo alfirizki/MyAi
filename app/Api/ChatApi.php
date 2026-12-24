@@ -572,7 +572,8 @@ class ChatApi extends BaseApi
             $system .= "\n\n## Skill aktif: " . $skill['name'] . "\n" . $skill['system_prompt'];
         }
         if ($format !== '') {
-            $system .= "\n\nPengguna meminta keluaran berupa dokumen " . strtoupper($format) . '. ' . DocumentService::instruction($format);
+            $system .= "\n\nPengguna meminta keluaran berupa dokumen " . strtoupper($format) . '. '
+                . (\App\Libraries\DocSpec::enabled($format) ? \App\Libraries\DocSpec::instruction($format) : DocumentService::instruction($format));
         }
         $messages = [['role' => 'system', 'content' => $system]];
         if ($conv) {
@@ -665,6 +666,10 @@ class ChatApi extends BaseApi
         }
         $ctx['messages'] = $messages;
         $ctx['maxTokens'] = $cfg->chatMaxOutputTokens;
+        if (\App\Libraries\DocSpec::enabled($format)) {
+            // Spesifikasi JSON lebih panjang dari Markdown.
+            $ctx['maxTokens'] = max($ctx['maxTokens'], min(64000, max(2000, (int) Settings::get('office.max_tokens'))));
+        }
         $ctx['usageId'] = Quota::reserve($user, $wsId, (int) $model['pid'], (int) $model['id'], $conv ? (int) $conv['id'] : null, (int) ceil($chars / 3.5) + $ctx['maxTokens']);
 
         return $ctx;
@@ -827,6 +832,8 @@ class ChatApi extends BaseApi
             $docFile = ['name' => UserStorage::fileName($conv['title'], 'gambar') . '.' . $ext, 'stored_name' => $stored, 'mime' => $result['image']['mime'], 'size' => strlen($result['image']['bytes']), 'kind' => 'image'];
         } elseif (! empty($result['sheet_doc'])) {
             $docFile = $result['sheet_doc'];
+        } elseif ($format !== '' && \App\Libraries\DocSpec::enabled($format) && ($spec = $this->specDocument($ctx, $emit, $model, $answer, $format, $conv, $user, $result)) !== null) {
+            [$docFile, $content] = $spec;
         } elseif ($format !== '') {
             try {
                 if ($emit) {
@@ -870,6 +877,93 @@ class ChatApi extends BaseApi
     }
 
     /** Catatan riset untuk tampilan: admin melihat penyebab teknis, pengguna biasa pesan umum. */
+    /**
+     * Mesin dokumen JSON: ambil blok docspec dari jawaban → rakit → periksa → minta AI memperbaiki masalah (maks.
+     * office.spec_repairs putaran). null = tidak ada spesifikasi yang bisa dirakit (pakai mesin Markdown lama);
+     * $answer lalu diganti teks tanpa blok JSON agar mesin lama tidak merender JSON mentah.
+     *
+     * @return array{0:array,1:string}|null [docFile, isi pesan]
+     */
+    private function specDocument(array $ctx, ?callable $emit, array $model, string &$answer, string $format, array $conv, array $user, array &$result): ?array
+    {
+        [$spec, $rest, $err] = \App\Libraries\DocSpec::extract($answer);
+        if ($spec === null && $err === null) {
+            return null;   // AI menjawab dengan Markdown biasa → mesin lama
+        }
+        $rounds = max(0, min(3, (int) Settings::get('office.spec_repairs')));
+        $stored = Util::token(20) . '.' . $format;
+        $path = UserStorage::dir((int) $user['id'], 'documents') . DIRECTORY_SEPARATOR . $stored;
+        $colors = \App\Libraries\Presentation::colorRequest((string) $ctx['text']);
+        $built = false;
+        $found = 0;
+        $problems = [];
+        $lastReply = $answer;
+        for ($round = 0; ; $round++) {
+            if ($spec !== null) {
+                if ($emit) {
+                    $emit('status', $round === 0 ? 'Merakit & memeriksa dokumen ' . strtoupper($format) . '…' : 'Merakit ulang dokumen (perbaikan ' . $round . ')…');
+                }
+                try {
+                    $problems = \App\Libraries\DocSpec::build($format, $spec, $path, (string) $conv['title'], $colors);
+                    $built = is_file($path) && filesize($path) > 0;
+                } catch (\Throwable $e) {
+                    log_message('warning', '[docspec] gagal merakit {f}: {e}', ['f' => $format, 'e' => $e->getMessage()]);
+                    $problems = ['Dokumen gagal dirakit: ' . mb_substr($e->getMessage(), 0, 200)];
+                    $built = false;
+                }
+            } else {
+                $problems = ['Blok docspec tidak bisa dibaca: ' . $err . '. Kirim ulang JSON yang valid dan lebih ringkas.'];
+            }
+            if ($round === 0) {
+                $found = count($problems);
+            }
+            if (! $problems || $round >= $rounds) {
+                break;
+            }
+            if ($emit) {
+                $emit('status', 'Pemeriksaan menemukan ' . count($problems) . ' masalah, AI sedang memperbaiki…');
+            }
+            $msgs = $ctx['messages'];
+            $msgs[] = ['role' => 'assistant', 'content' => mb_substr($lastReply, 0, 120000)];
+            $msgs[] = ['role' => 'user', 'content' => \App\Libraries\DocSpec::repairPrompt($format, $problems)];
+            try {
+                $fix = ProviderClient::chat(self::providerOf($model), $model['upstream'], $msgs, $ctx['maxTokens'], 240);
+            } catch (\Throwable $e) {
+                log_message('warning', '[docspec] perbaikan gagal: {e}', ['e' => $e->getMessage()]);
+                break;
+            }
+            foreach (['prompt_tokens', 'completion_tokens', 'total_tokens'] as $k) {
+                if (isset($fix['usage'][$k])) {
+                    $result['usage'][$k] = (int) ($result['usage'][$k] ?? 0) + (int) $fix['usage'][$k];
+                }
+            }
+            [$newSpec, , $newErr] = \App\Libraries\DocSpec::extract((string) $fix['content']);
+            if ($newSpec === null) {
+                if ($spec !== null) {
+                    break;   // perbaikan tidak terbaca: pertahankan versi yang sudah dirakit
+                }
+                $err = $newErr ?? 'tidak ada blok docspec';
+                continue;
+            }
+            $spec = $newSpec;
+            $lastReply = (string) $fix['content'];
+        }
+        if (! $built) {
+            @unlink($path);
+            $answer = $rest;
+
+            return null;
+        }
+        $answer = $rest !== '' ? $rest : \App\Libraries\DocSpec::summary($format, $spec);
+        $note = $found === 0 ? '_Diperiksa otomatis: tidak ditemukan masalah._'
+            : ($problems ? '_Diperiksa otomatis: ' . ($found - count($problems) > 0 ? ($found - count($problems)) . ' masalah diperbaiki, ' : '') . count($problems) . " catatan tersisa:_\n" . implode("\n", array_map(static fn ($p) => '- ' . $p, array_slice($problems, 0, 6)))
+                : '_Diperiksa otomatis: ' . $found . ' masalah ditemukan dan sudah diperbaiki._');
+        $name = UserStorage::fileName($spec['title'] ?? $conv['title'], 'dokumen') . '.' . $format;
+
+        return [['kind' => 'document', 'name' => $name, 'stored_name' => $stored, 'mime' => DocumentService::FORMATS[$format], 'size' => (int) filesize($path)],
+            'Dokumen ' . strtoupper($format) . " siap diunduh.\n\n" . $answer . "\n\n" . $note];
+    }
+
     /**
      * Tambah sheet rekap ke file Excel lampiran: profil struktur → spesifikasi dari AI (JSON, maks. 2 percobaan)
      * → tulis sheet berumus → simpan sebagai dokumen hasil. null = gagal (chat biasa dipakai sebagai cadangan).

@@ -4,6 +4,25 @@ Format versi: `MAYOR.MINOR.PATCH` ([Semantic Versioning](https://semver.org/lang
 Naikkan **MINOR** untuk fitur baru, **PATCH** untuk perbaikan, **MAYOR** untuk perubahan yang butuh langkah manual.
 Setiap rilis: ubah file `VERSION` dan tambahkan bagian baru di paling atas berkas ini. Dashboard → Pembaruan menampilkan catatan rilis di bawah.
 
+## [1.34.0] - 2027-01-12
+
+**Mesin dokumen JSON dengan pemeriksaan dan perbaikan otomatis untuk Excel, Word, dan PowerPoint.**
+
+- AI tidak lagi menulis isi dokumen sebagai Markdown. AI menyerahkan penjelasan singkat dan satu blok `docspec` berisi JSON yang menjelaskan dokumen secara eksplisit. Blok JSON tidak tampil di chat; selama ditulis, chat hanya menampilkan "Menyusun spesifikasi dokumen…".
+- **Excel (`SpecWorkbook`)**: kontrol penuh per sel.
+  - Posisi tabel (`at`), rumus dengan penanda `{r}`, `{first}`/`{last}`, dan `{first:id}` untuk merujuk tabel lain, serta rujukan antar-sheet.
+  - Sel bebas bergaya (title, label, kpi, input biru untuk asumsi, total), sel gabungan, format bersyarat, validasi data (daftar pilihan atau rentang angka), grafik dari tabel atau rentang sel, lebar kolom, dan pane beku.
+  - Nilai rumus ikut disimpan, jadi pratinjau di HP langsung menampilkan angka.
+- **Word dan PowerPoint**: blok JSON (heading, paragraf, daftar bertingkat, tabel, grafik, callout; atau slide dengan layout eksplisit: stats, chart, timeline, process, columns, cards, actions, quote, section, dan lainnya) diterjemahkan ke mesin desain yang sudah ada, termasuk tema, gaya, dan grafik asli.
+- **Pemeriksaan otomatis setelah dirakit**:
+  - Excel: setiap rumus dihitung untuk mencari `#DIV/0!`, `#REF!`, `#NAME?`, rumus yang ditolak, dan id tabel yang salah.
+  - PowerPoint: slide terlalu padat, butir atau judul terlalu panjang, tabel terlalu besar, dan grafik tanpa angka.
+  - Word: heading yang melompat level, bagian kosong, dan tabel terlalu lebar.
+  - Temuan dikirim balik ke AI untuk diperbaiki (bawaan 2 putaran). Hasilnya dicatat di bawah jawaban, misalnya "2 masalah ditemukan dan sudah diperbaiki".
+- Bila AI tidak menyerahkan JSON yang valid, mesin Markdown lama dipakai otomatis.
+- Pengaturan baru di **Pengaturan sistem → AI & Riset web → Pembuatan dokumen**: aktif/nonaktif, jumlah putaran perbaikan, dan batas token dokumen (bawaan 12.000).
+- KPI PowerPoint kini mengenali satuan berupa kata, misalnya "-3,2 poin | Prevalensi".
+
 ## [1.33.0] - 2027-01-11
 
 **Chat bisa menambahkan sheet rekap/resume langsung ke file Excel yang dilampirkan.**

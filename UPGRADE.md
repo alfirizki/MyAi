@@ -59,6 +59,8 @@ Catatan versi 1.13.0: jalankan `php spark migrate --all` (migrasi `000018`). Unt
 
 Catatan versi 1.14.0: jalankan `php spark migrate --all` (migrasi `000019`). Halaman `/syarat`, `/privasi`, `/refund`, dan `/status` langsung aktif; tinjau teks legalnya. Model embedding/gambar dari provider perlu diubah jenisnya di **Dashboard → Model** dan dicentang **Dapat dipilih** agar muncul di API. Opsional: Turnstile, referral, dan PPN di Pengaturan sistem (README → *Layanan pelanggan*). Bila memakai Cloudflare Turnstile, CSP otomatis mengizinkan `challenges.cloudflare.com`.
 
+Catatan versi 1.34.0: tanpa migrasi. Mesin dokumen JSON aktif otomatis (Pengaturan sistem → AI & Riset web → Pembuatan dokumen). Membuat dokumen kini memakai lebih banyak token: batas jawaban 12.000 dan 1–2 permintaan perbaikan bila ada masalah. Pakai model yang kuat untuk skill Office/Presentasi.
+
 Catatan versi 1.33.0: tanpa migrasi. Lampirkan file Excel lalu minta "tambahkan sheet resume/rekap per …"; sheet baru berumus ditambahkan ke file asli. File Excel berisi rumus ke workbook lain kini tetap terbaca.
 
 Catatan versi 1.32.1: tanpa migrasi. SearXNG otomatis memakai engine cadangan bila engine bawaan server gagal.

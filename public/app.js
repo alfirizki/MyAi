@@ -809,6 +809,14 @@ function codeBlock(code, lang) {
     h('pre', null, h('code', { text: code })));
 }
 
+/** Blok ```docspec (spesifikasi JSON dokumen) tidak ditampilkan saat jawaban sedang ditulis. */
+function hideDocspec(text) {
+  return String(text || '').replace(/```\s*docspec[\s\S]*?(```|$)/g, (m) => {
+    const kb = Math.max(1, Math.round(m.length / 1024));
+    return '\n> ⚙️ *Menyusun spesifikasi dokumen… (' + kb + ' KB)*\n';
+  });
+}
+
 function renderMarkdown(source) {
   const root = h('div', { class: 'md' });
   const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
@@ -2106,7 +2114,7 @@ async function mountChat() {
     const paint = () => {
       frame = 0;
       if (!state$.live) { state$.live = messageEl('assistant', '', [], null, { skill: state$.meta?.skill || skillCode }); state$.live.classList.add('is-streaming'); typing.replaceWith(state$.live); }
-      state$.live.querySelector('.msg-content').replaceChildren(renderMarkdown(state$.text));
+      state$.live.querySelector('.msg-content').replaceChildren(renderMarkdown(hideDocspec(state$.text)));
       scrollBottom();
     };
     try {
@@ -4247,6 +4255,10 @@ async function adminSystem(ctx) {
       ['research.deep_enabled', { hint: 'Dipicu kata seperti "riset mendalam", "kajian", "laporan riset", "analisis mendalam", "studi literatur". AI merencanakan sub-pertanyaan, mencari beberapa putaran, menilai celah informasi, lalu menulis laporan bersitasi. Lebih lama (±30–75 detik) dan memakai ±2.000 token tambahan.' }],
       ['research.deep_rounds', { hint: '1 = satu putaran pencarian; 2 (disarankan) = ditambah pencarian lanjutan untuk celah informasi; 3 = paling lengkap.' }],
       ['research.read_pages', { hint: 'Isi halaman teratas dibaca agar jawaban tidak hanya berdasar cuplikan pendek. 0–5; makin banyak makin akurat tapi lebih lambat (±1–3 detik per halaman).' }]], researchExtra),
+    section('Pembuatan dokumen', 'Untuk Excel, Word, dan PowerPoint, AI menyerahkan spesifikasi JSON (posisi tabel, rumus, gaya sel, format bersyarat, validasi, grafik, tata letak slide). Server merakit file, lalu memeriksanya: rumus dihitung untuk mencari #REF!/#DIV/0!, slide yang terlalu padat, dan tabel yang terlalu lebar. Masalah yang ditemukan dikirim balik ke AI untuk diperbaiki. Bila AI tidak menyerahkan JSON yang valid, mesin Markdown lama dipakai.', [
+      ['office.spec_engine', { hint: 'Matikan untuk kembali ke mesin Markdown lama (lebih hemat token, kurang fleksibel).' }],
+      ['office.spec_repairs', { hint: 'Setiap putaran memakai satu permintaan AI tambahan (±2.000–8.000 token). 0 = periksa saja tanpa memperbaiki; 2 disarankan.' }],
+      ['office.max_tokens', { hint: 'Spesifikasi JSON lebih panjang dari Markdown. 12.000 cukup untuk workbook/deck berukuran sedang; turunkan bila model Anda punya batas output kecil.' }]]),
     section('Pembuatan gambar', 'Dipakai skill Gambar (endpoint /images/generations, OpenAI-compatible).', [['image.model', { span: true, placeholder: 'gpt-image-1' }], ['image.provider_id', { hint: 'ID provider dari halaman Provider; 0 = provider model utama.' }], 'image.size']),
     section('Layanan API', 'Endpoint OpenAI-compatible ' + location.origin + '/v1 untuk pelanggan. Akses per workspace diatur lewat fitur paket "Akses API".', [
       'api.enabled', ['api.billing_mode', { labels: { quota: 'Kuota paket (token termasuk langganan)', credit: 'Bayar per token (saldo prabayar)' }, hint: 'Bayar per token: atur harga tiap model di halaman Model, pelanggan top up saldo lewat QRIS/transfer.' }],
@@ -4274,7 +4286,7 @@ async function adminSystem(ctx) {
 /* Tab Pengaturan sistem: [id, label, ikon, judul kartu]. Kartu yang belum terdaftar masuk tab "Lainnya". */
 const SETTINGS_TABS = [
   ['umum', 'Umum', 'sliders', ['Aplikasi', 'Privasi & fitur AI', 'Status layanan', 'Halaman legal']],
-  ['ai', 'AI & Riset web', 'wand-magic-sparkles', ['Riset web', 'Pembuatan gambar', 'Moderasi konten', 'Audit konten']],
+  ['ai', 'AI & Riset web', 'wand-magic-sparkles', ['Riset web', 'Pembuatan dokumen', 'Pembuatan gambar', 'Moderasi konten', 'Audit konten']],
   ['bayar', 'Pembayaran', 'credit-card', ['Pembayaran', 'QRIS otomatis (API DANA)', 'Midtrans (opsional)', 'Kwitansi & pengingat', 'Pajak (PPN) & faktur', 'Referral / afiliasi']],
   ['keamanan', 'Login & keamanan', 'shield-halved', ['Login Google', 'Keamanan: anti-robot', 'Jaringan, IP & domain']],
   ['notif', 'Email & notifikasi', 'bell', ['Email (SMTP)', 'Alert']],

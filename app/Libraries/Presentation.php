@@ -360,6 +360,10 @@ final class Presentation
         if (preg_match('/^\s*([~±+\-−]?\s*(?:Rp\.?\s*|US\$\s*|\$\s*)?[\d][\d.,]*\s*(?:%|x|×|[kKmMbBjJtT]\w{0,6}|rb|ribu|juta|miliar|triliun|jt|M|T|K)?\+?)\s*(?:\||—|–|-|:)\s*(.{3,120})$/u', $item, $m)) {
             return [trim($m[1]), trim($m[2])];
         }
+        // "-3,2 poin | Prevalensi", "1.240 balita | Dipantau": satuan berupa kata hanya dengan pemisah "|" (tegas KPI).
+        if (preg_match('/^\s*([~±+\-−]?\s*[\d][\d.,]*\s*\p{L}{1,10}\+?)\s*\|\s*(.{3,120})$/u', $item, $m)) {
+            return [trim($m[1]), trim($m[2])];
+        }
 
         return null;
     }
